@@ -1,0 +1,787 @@
+{
+  "schemaVersion": "1.0.0",
+  "site": {
+    "id": "ccic-sv",
+    "name": "CCIC-SV Sanctuary & Streaming Booth",
+    "zones": [
+      "Stage",
+      "Front Rack",
+      "Control Booth",
+      "Sanctuary",
+      "Streaming Booth",
+      "Cloud"
+    ]
+  },
+  "devices": [
+    {
+      "id": "stage_pc",
+      "name": "Stage PC / Laptop",
+      "zone": "Stage",
+      "category": "source",
+      "notes": "Video goes over long SDI run; audio feeds Yamaha TF1 CH 1.",
+      "ports": [
+        {
+          "id": "hdmi_out",
+          "label": "HDMI Out",
+          "direction": "output",
+          "medium": "digital",
+          "protocol": "HDMI"
+        },
+        {
+          "id": "audio_out",
+          "label": "Audio Out",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "CH 1"
+        }
+      ]
+    },
+    {
+      "id": "sdi_conv_front",
+      "name": "SDI Converter (Front Rack)",
+      "zone": "Front Rack",
+      "category": "converter",
+      "notes": "Embedded SDI audio is carried on the wire but kept muted/unused in switcher/OBS.",
+      "ports": [
+        {
+          "id": "hdmi_in",
+          "label": "HDMI In",
+          "direction": "input",
+          "medium": "digital",
+          "protocol": "HDMI"
+        },
+        {
+          "id": "sdi_out",
+          "label": "SDI Out",
+          "direction": "output",
+          "medium": "digital",
+          "protocol": "SDI"
+        }
+      ]
+    },
+    {
+      "id": "sdi_conv_back",
+      "name": "SDI Converter / Decoder (Back)",
+      "zone": "Control Booth",
+      "category": "converter",
+      "ports": [
+        {
+          "id": "sdi_in",
+          "label": "SDI In",
+          "direction": "input",
+          "medium": "digital",
+          "protocol": "SDI"
+        },
+        {
+          "id": "hdmi_out",
+          "label": "HDMI Out",
+          "direction": "output",
+          "medium": "digital",
+          "protocol": "HDMI"
+        }
+      ]
+    },
+    {
+      "id": "propresenter_pc",
+      "name": "PC + ProPresenter (Song Slides)",
+      "zone": "Control Booth",
+      "category": "source",
+      "ports": [
+        {
+          "id": "hdmi_out",
+          "label": "HDMI Out",
+          "direction": "output",
+          "medium": "digital",
+          "protocol": "HDMI"
+        }
+      ]
+    },
+    {
+      "id": "blackmagic_switcher",
+      "name": "Blackmagic Switcher",
+      "zone": "Control Booth",
+      "category": "switcher",
+      "ports": [
+        {
+          "id": "in_stage",
+          "label": "Input 1 (Stage)",
+          "direction": "input",
+          "medium": "digital",
+          "protocol": "HDMI"
+        },
+        {
+          "id": "in_slides",
+          "label": "Input 2 (ProPresenter)",
+          "direction": "input",
+          "medium": "digital",
+          "protocol": "HDMI"
+        },
+        {
+          "id": "hdmi_out",
+          "label": "Program HDMI Out",
+          "direction": "output",
+          "medium": "digital",
+          "protocol": "HDMI"
+        }
+      ]
+    },
+    {
+      "id": "ndi_encoder",
+      "name": "HDMI-to-NDI Encoder",
+      "zone": "Control Booth",
+      "category": "converter",
+      "ports": [
+        {
+          "id": "hdmi_in",
+          "label": "HDMI In",
+          "direction": "input",
+          "medium": "digital",
+          "protocol": "HDMI"
+        },
+        {
+          "id": "ndi_out",
+          "label": "NDI Stream Out",
+          "direction": "output",
+          "medium": "ip",
+          "protocol": "IP (NDI Video)"
+        }
+      ]
+    },
+    {
+      "id": "sanctuary_lan",
+      "name": "Sanctuary Network Switch",
+      "zone": "Sanctuary",
+      "category": "network",
+      "notes": "Carries NDI video broadcast and Dante primary audio traffic.",
+      "ports": [
+        {
+          "id": "ndi_in",
+          "label": "NDI In",
+          "direction": "input",
+          "medium": "ip",
+          "protocol": "IP (NDI Video)"
+        },
+        {
+          "id": "ndi_tv_out",
+          "label": "NDI TV Broadcast Out",
+          "direction": "output",
+          "medium": "ip",
+          "protocol": "IP (NDI Video)"
+        },
+        {
+          "id": "ndi_obs_out",
+          "label": "NDI OBS Out",
+          "direction": "output",
+          "medium": "ip",
+          "protocol": "IP (NDI Video)"
+        },
+        {
+          "id": "dante_primary",
+          "label": "Dante Primary Link",
+          "direction": "bidirectional",
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)"
+        }
+      ]
+    },
+    {
+      "id": "ndi_decoders_6tv",
+      "name": "NDI-to-HDMI Decoders (x6)",
+      "zone": "Sanctuary",
+      "category": "converter",
+      "notes": "Local decoders at each sanctuary TV converting NDI back to HDMI.",
+      "ports": [
+        {
+          "id": "ndi_in",
+          "label": "NDI In",
+          "direction": "input",
+          "medium": "ip",
+          "protocol": "IP (NDI Video)"
+        },
+        {
+          "id": "hdmi_out",
+          "label": "HDMI Out (x6)",
+          "direction": "output",
+          "medium": "digital",
+          "protocol": "HDMI"
+        }
+      ]
+    },
+    {
+      "id": "sanctuary_tvs",
+      "name": "6 Sanctuary TVs",
+      "zone": "Sanctuary",
+      "category": "display",
+      "ports": [
+        {
+          "id": "hdmi_in",
+          "label": "HDMI In (x6)",
+          "direction": "input",
+          "medium": "digital",
+          "protocol": "HDMI"
+        }
+      ]
+    },
+    {
+      "id": "yamaha_tf1",
+      "name": "Yamaha TF1 Digital Mixing Console",
+      "zone": "Control Booth",
+      "category": "mixer",
+      "ports": [
+        {
+          "id": "ch_1",
+          "label": "PC CH 1",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "CH 1"
+        },
+        {
+          "id": "ch_5",
+          "label": "Guitar Input",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "CH 5"
+        },
+        {
+          "id": "ch_22",
+          "label": "RX2 Wireless Mic",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "CH 22"
+        },
+        {
+          "id": "ch_23_24",
+          "label": "Key / Piano L/R",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "CH 23/24"
+        },
+        {
+          "id": "ch_25",
+          "label": "Pastor WL1",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "CH 25"
+        },
+        {
+          "id": "ch_26",
+          "label": "Vox 1 RX1/WL2",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "CH 26"
+        },
+        {
+          "id": "ch_27_32",
+          "label": "Vox 2",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "CH 27/32"
+        },
+        {
+          "id": "master_out",
+          "label": "Master Out",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio"
+        },
+        {
+          "id": "aux_1",
+          "label": "AUX 1",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio"
+        },
+        {
+          "id": "matrix_1_2_dante",
+          "label": "Matrix 1/2 (Dante Tx)",
+          "direction": "output",
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "Matrix 1/2"
+        }
+      ]
+    },
+    {
+      "id": "stage_mics",
+      "name": "Stage Mics & Instruments",
+      "zone": "Stage",
+      "category": "source",
+      "ports": [
+        {
+          "id": "out_ch5",
+          "label": "Guitar",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "CH 5"
+        },
+        {
+          "id": "out_ch22",
+          "label": "Wireless 2.11",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "CH 22"
+        },
+        {
+          "id": "out_ch23_24",
+          "label": "Piano Mic",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "CH 23/24"
+        },
+        {
+          "id": "out_ch25",
+          "label": "Pastor WL1",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "CH 25"
+        },
+        {
+          "id": "out_ch26",
+          "label": "Vox 1",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "CH 26"
+        },
+        {
+          "id": "out_ch27_32",
+          "label": "Vox 2",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "CH 27/32"
+        }
+      ]
+    },
+    {
+      "id": "main_amp",
+      "name": "Main Amplifier (Front Rack)",
+      "zone": "Front Rack",
+      "category": "amplifier",
+      "ports": [
+        {
+          "id": "in",
+          "label": "Input",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio"
+        },
+        {
+          "id": "spk_out",
+          "label": "Speaker Out",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Speaker/Amp"
+        }
+      ]
+    },
+    {
+      "id": "monitor_amp",
+      "name": "Monitor Amplifier (Front Rack)",
+      "zone": "Front Rack",
+      "category": "amplifier",
+      "ports": [
+        {
+          "id": "in",
+          "label": "Input",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio"
+        },
+        {
+          "id": "spk_out",
+          "label": "Speaker Out",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Speaker/Amp"
+        }
+      ]
+    },
+    {
+      "id": "main_speakers",
+      "name": "Main Speakers (Front & Back)",
+      "zone": "Sanctuary",
+      "category": "speaker",
+      "ports": [
+        {
+          "id": "in",
+          "label": "Input",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Speaker/Amp"
+        }
+      ]
+    },
+    {
+      "id": "stage_speakers",
+      "name": "Stage / Foyer Speakers",
+      "zone": "Stage",
+      "category": "speaker",
+      "ports": [
+        {
+          "id": "in",
+          "label": "Input",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Speaker/Amp"
+        }
+      ]
+    },
+    {
+      "id": "obs_pc",
+      "name": "Live Streaming Windows PC (OBS Studio)",
+      "zone": "Streaming Booth",
+      "category": "streaming",
+      "ports": [
+        {
+          "id": "ndi_in",
+          "label": "NDI Video Source",
+          "direction": "input",
+          "medium": "ip",
+          "protocol": "IP (NDI Video)"
+        },
+        {
+          "id": "dante_rx",
+          "label": "Dante Rx Audio",
+          "direction": "input",
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)"
+        },
+        {
+          "id": "stream_out",
+          "label": "RTMP Out",
+          "direction": "output",
+          "medium": "ip",
+          "protocol": "RTMP"
+        }
+      ]
+    },
+    {
+      "id": "youtube_studio",
+      "name": "YouTube Studio",
+      "zone": "Cloud",
+      "category": "streaming",
+      "ports": [
+        {
+          "id": "ingest",
+          "label": "Live Ingest",
+          "direction": "input",
+          "medium": "ip",
+          "protocol": "RTMP"
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "c1",
+      "from": "stage_pc.hdmi_out",
+      "to": "sdi_conv_front.hdmi_in",
+      "medium": "digital",
+      "protocol": "HDMI",
+      "domains": [
+        "video"
+      ]
+    },
+    {
+      "id": "c2",
+      "from": "sdi_conv_front.sdi_out",
+      "to": "sdi_conv_back.sdi_in",
+      "medium": "digital",
+      "protocol": "SDI",
+      "notes": "Long SDI run; embedded audio kept muted.",
+      "domains": [
+        "video"
+      ]
+    },
+    {
+      "id": "c3",
+      "from": "sdi_conv_back.hdmi_out",
+      "to": "blackmagic_switcher.in_stage",
+      "medium": "digital",
+      "protocol": "HDMI",
+      "domains": [
+        "video"
+      ]
+    },
+    {
+      "id": "c4",
+      "from": "propresenter_pc.hdmi_out",
+      "to": "blackmagic_switcher.in_slides",
+      "medium": "digital",
+      "protocol": "HDMI",
+      "domains": [
+        "video"
+      ]
+    },
+    {
+      "id": "c5",
+      "from": "blackmagic_switcher.hdmi_out",
+      "to": "ndi_encoder.hdmi_in",
+      "medium": "digital",
+      "protocol": "HDMI",
+      "domains": [
+        "video"
+      ]
+    },
+    {
+      "id": "c6",
+      "from": "ndi_encoder.ndi_out",
+      "to": "sanctuary_lan.ndi_in",
+      "medium": "ip",
+      "protocol": "IP (NDI Video)",
+      "domains": [
+        "video"
+      ]
+    },
+    {
+      "id": "c7",
+      "from": "sanctuary_lan.ndi_tv_out",
+      "to": "ndi_decoders_6tv.ndi_in",
+      "medium": "ip",
+      "protocol": "IP (NDI Video)",
+      "domains": [
+        "video"
+      ]
+    },
+    {
+      "id": "c8",
+      "from": "ndi_decoders_6tv.hdmi_out",
+      "to": "sanctuary_tvs.hdmi_in",
+      "medium": "digital",
+      "protocol": "HDMI",
+      "domains": [
+        "video"
+      ]
+    },
+    {
+      "id": "c9",
+      "from": "sanctuary_lan.ndi_obs_out",
+      "to": "obs_pc.ndi_in",
+      "medium": "ip",
+      "protocol": "IP (NDI Video)",
+      "domains": [
+        "video"
+      ]
+    },
+    {
+      "id": "c10",
+      "from": "stage_pc.audio_out",
+      "to": "yamaha_tf1.ch_1",
+      "medium": "analog",
+      "protocol": "Analog Audio",
+      "domains": [
+        "audio"
+      ]
+    },
+    {
+      "id": "c11",
+      "from": "stage_mics.out_ch5",
+      "to": "yamaha_tf1.ch_5",
+      "medium": "analog",
+      "protocol": "Analog Audio",
+      "domains": [
+        "audio"
+      ]
+    },
+    {
+      "id": "c12",
+      "from": "stage_mics.out_ch22",
+      "to": "yamaha_tf1.ch_22",
+      "medium": "analog",
+      "protocol": "Analog Audio",
+      "domains": [
+        "audio"
+      ]
+    },
+    {
+      "id": "c13",
+      "from": "stage_mics.out_ch23_24",
+      "to": "yamaha_tf1.ch_23_24",
+      "medium": "analog",
+      "protocol": "Analog Audio",
+      "domains": [
+        "audio"
+      ]
+    },
+    {
+      "id": "c14",
+      "from": "stage_mics.out_ch25",
+      "to": "yamaha_tf1.ch_25",
+      "medium": "analog",
+      "protocol": "Analog Audio",
+      "domains": [
+        "audio"
+      ]
+    },
+    {
+      "id": "c15",
+      "from": "stage_mics.out_ch26",
+      "to": "yamaha_tf1.ch_26",
+      "medium": "analog",
+      "protocol": "Analog Audio",
+      "domains": [
+        "audio"
+      ]
+    },
+    {
+      "id": "c16",
+      "from": "stage_mics.out_ch27_32",
+      "to": "yamaha_tf1.ch_27_32",
+      "medium": "analog",
+      "protocol": "Analog Audio",
+      "domains": [
+        "audio"
+      ]
+    },
+    {
+      "id": "c17",
+      "from": "yamaha_tf1.master_out",
+      "to": "main_amp.in",
+      "medium": "analog",
+      "protocol": "Analog Audio",
+      "domains": [
+        "audio"
+      ]
+    },
+    {
+      "id": "c18",
+      "from": "main_amp.spk_out",
+      "to": "main_speakers.in",
+      "medium": "analog",
+      "protocol": "Speaker/Amp",
+      "domains": [
+        "audio"
+      ]
+    },
+    {
+      "id": "c19",
+      "from": "yamaha_tf1.aux_1",
+      "to": "monitor_amp.in",
+      "medium": "analog",
+      "protocol": "Analog Audio",
+      "domains": [
+        "audio"
+      ]
+    },
+    {
+      "id": "c20",
+      "from": "monitor_amp.spk_out",
+      "to": "stage_speakers.in",
+      "medium": "analog",
+      "protocol": "Speaker/Amp",
+      "domains": [
+        "audio"
+      ]
+    },
+    {
+      "id": "c21",
+      "from": "yamaha_tf1.matrix_1_2_dante",
+      "to": "sanctuary_lan.dante_primary",
+      "medium": "ip",
+      "protocol": "IP (Dante Audio)",
+      "domains": [
+        "audio"
+      ]
+    },
+    {
+      "id": "c22",
+      "from": "sanctuary_lan.dante_primary",
+      "to": "obs_pc.dante_rx",
+      "medium": "ip",
+      "protocol": "IP (Dante Audio)",
+      "domains": [
+        "audio"
+      ]
+    },
+    {
+      "id": "c23",
+      "from": "obs_pc.stream_out",
+      "to": "youtube_studio.ingest",
+      "medium": "ip",
+      "protocol": "RTMP",
+      "domains": [
+        "audio",
+        "video",
+        "stream"
+      ]
+    }
+  ],
+  "views": [
+    {
+      "id": "all",
+      "label": "All signals",
+      "domains": [
+        "audio",
+        "video",
+        "control",
+        "stream"
+      ],
+      "media": [
+        "analog",
+        "digital",
+        "ip"
+      ]
+    },
+    {
+      "id": "audio_video",
+      "label": "Audio + Video",
+      "domains": [
+        "audio",
+        "video"
+      ],
+      "media": [
+        "analog",
+        "digital",
+        "ip"
+      ]
+    },
+    {
+      "id": "video",
+      "label": "Video Only",
+      "domains": [
+        "video"
+      ],
+      "media": [
+        "digital",
+        "ip"
+      ]
+    },
+    {
+      "id": "audio",
+      "label": "Audio Only",
+      "domains": [
+        "audio"
+      ],
+      "media": [
+        "analog",
+        "ip"
+      ]
+    },
+    {
+      "id": "ip_only",
+      "label": "Over IP (NDI + Dante)",
+      "domains": [
+        "audio",
+        "video",
+        "control",
+        "stream"
+      ],
+      "media": [
+        "ip"
+      ]
+    }
+  ]
+}
