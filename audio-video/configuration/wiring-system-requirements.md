@@ -26,7 +26,7 @@ The UI is a static, read-only viewer for wiring topology. Maintainers update top
 
 ### 3.1 Devices
 
-Represent physical and virtual equipment. Each device must have a stable unique ID, name, zone/location, category, and optional notes.
+Represent physical and virtual equipment. The configuration must identify the site with a stable ID, name, and list of zones. Each device must have a stable unique ID, name, zone/location selected from the site's zones, category, and optional notes.
 
 The initial system includes representative equipment in these groups:
 
@@ -37,21 +37,23 @@ The initial system includes representative equipment in these groups:
 
 ### 3.2 Ports and Channels
 
-Define explicit input and output ports for each device. A port must have a stable ID, display name, and direction (`input` or `output`). Include applicable connector/interface, channel or bus identifier, supported domain, protocol/signal type, and optional notes. The model must support physical interfaces, logical audio channels/buses, and network interfaces.
+Define explicit ports for each device. A port must have a stable ID, display name, and direction (`input`, `output`, or `bidirectional`). Include applicable medium, connector/interface or protocol, channel or bus identifier, and optional notes. The model must support physical interfaces, logical audio channels/buses, and network interfaces. Signal domains are defined on connections.
 
 Examples include a PC audio channel (PC CH 1), a mixer input channel (CH 5), a stereo key input (Key L/R CH 23/24), and a mixer output bus (Matrix 1/2), as well as HDMI, SDI, and network interfaces.
 
 ### 3.3 Connections
 
-Represent each connection as a directed link from an output port to an input port. Each connection must include:
+Represent each connection as a directed link from an output-capable port to an input-capable port. Each connection must include:
 
 - Source and destination device/port references
-- One or more domains: `audio`, `video`, `control`, and/or `stream`
+- One or more domains, stored as a list: `audio`, `video`, `control`, and/or `stream`
 - Medium: `analog`, `digital`, or `ip`
 - Protocol/signal label, such as `HDMI`, `SDI`, `NDI`, `Dante`, `Analog Audio`, or `RTMP`
 - Optional operational notes
 
 A connection may carry multiple domains. For example, an OBS-to-YouTube RTMP connection may be tagged `audio`, `video`, and `stream`. Domain tags describe the signal function; medium and protocol describe how it is transported. A connection is eligible for a domain filter when it has any selected domain.
+
+Named filter presets may be stored with the configuration, separately from layout metadata. The default **All signals** preset includes all four domains; the **Audio + Video**, **Audio only**, and **Video only** presets select their corresponding domains.
 
 Document relevant signal behavior, including:
 
@@ -100,8 +102,9 @@ Configuration files must support adding, changing, and removing devices, ports, 
 
 ## 5. Validation and Version Control
 
-- Define the data format with a JSON Schema and provide a local validation command.
-- The validator must check schema compliance and cross-file/device/port references.
+- Store the canonical Phase 1 wiring configuration in `ccic-sv-setup.json` and define its structure in `setup.schema.json` using JSON Schema 2020-12.
+- Provide a local validation command for the configuration.
+- The validator must check schema compliance, unique identifiers, site-zone membership, connection domains, and device/port references and directions. Cross-reference checks may require validation beyond JSON Schema.
 - Maintainers must run validation before committing configuration changes.
 - GitHub Actions must validate configuration changes in CI.
 - Store configuration and documentation in Git so wiring and channel changes have a reviewable commit history.
