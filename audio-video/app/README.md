@@ -33,7 +33,7 @@ The local Vite editor API is development-only. A built or hosted static site is 
 
 ## GitHub Pages deployment
 
-The workflow in `.github/workflows/deploy-pages.yml` runs tests and configuration validation, builds the static viewer, and deploys it when changes reach `main`. Pull requests run the checks and build without deploying. In the repository's **Settings → Pages**, set **Build and deployment → Source** to **GitHub Actions**. The project site URL is <https://binnneal.github.io/ccic-sv/> after the first successful deployment. The hosted viewer is read-only; configuration edits and PR submission require the local editor.
+The workflow in `.github/workflows/deploy-pages.yml` runs tests and configuration validation, builds the static viewer, and deploys it when changes reach `main`. Pull requests run the checks and build without deploying. In the repository's **Settings → Pages**, set **Build and deployment → Source** to **GitHub Actions**. If a run failed before enabling Pages, go to **Actions → Validate and deploy CCIC-SV wiring viewer → Run workflow**, select `main`, and start it again. The project site URL is <https://binnneal.github.io/ccic-sv/> after the first successful deployment. The hosted viewer is read-only; configuration edits and PR submission require the local editor.
 
 The setup, logical positions, and physical regions/placements are kept separately in `../configuration/ccic-sv-setup.json`, `../configuration/logical-layout.json`, and `../configuration/physical-layout.json`.
 
