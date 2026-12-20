@@ -1,0 +1,40 @@
+# CCIC-SV Wiring Viewer
+
+Web UI for browsing and locally editing the device inventory, logical signal-flow diagram, and provisional physical layout.
+
+## Run locally
+
+```sh
+npm install
+npm test
+npm run validate
+npm run dev
+```
+
+`npm run validate` checks the setup against the JSON Schema, validates IDs, zones, and connection endpoints, and checks logical and physical layout references and containment. `npm run build` creates a static site in `dist/`.
+
+## Editing and publishing
+
+Run `npm run dev` from this directory and keep it running while using the local editor. It binds to `127.0.0.1`; device groups and ports can be added, edited, and removed, and physical placements can be moved from the floor-plan context menu. Changes are validated and saved to the local JSON configuration files. The repository-status banner shows configuration changes that have not been submitted. The app never commits or pushes automatically; an explicit **Review config-only PR** action can submit only the approved configuration files to GitHub. If you opened the page in read-only mode before starting the server, reload it once the server is available.
+
+To enable pull-request submission, create a fine-grained personal access token limited to this repository with **Contents: Read and write** and **Pull requests: Read and write** permissions. Keep the token out of source files and configuration. In the terminal where the local editor will run, enter it without echoing and start the editor:
+
+```sh
+printf 'Fine-grained PAT: '
+read -s CCIC_GITHUB_TOKEN
+printf '\n'
+export CCIC_GITHUB_TOKEN
+npm run dev
+```
+
+The local server reads the token from its environment; the browser never receives it. The PR preview shows the exact changed contents of the three approved configuration files and checks that neither the local files nor GitHub's base branch changed after preview.
+
+The local Vite editor API is development-only. A built or hosted static site is read-only; it can display the committed configuration but cannot save edits.
+
+The setup, logical positions, and physical regions/placements are kept separately in `../configuration/ccic-sv-setup.json`, `../configuration/logical-layout.json`, and `../configuration/physical-layout.json`.
+
+The physical plan starts from approximate dimensions of 45 ft × 82 ft: 18 ft stage/chancel, 55 ft seating, and 9 ft rear area. The AV bench placement follows the team's note. These positions are provisional, not an as-built survey or code-compliance drawing. Drag positions to explore the layout and export the separate layout JSON; resetting restores the committed defaults.
+
+The Physical view opens by default; tabs are ordered Physical, Logical, Device. The inventory supports search, sortable columns, and type/location filters. The logical wiring view supports domain presets, medium and protocol filters, signal tracing, and left-to-right or top-to-bottom DAG flow. Switching direction transposes the current node positions, and non-loop signal connections are validated to prevent backward flow. Device edits do not directly change connection topology; renaming an ID updates its connection endpoints and layout references.
+
+Google Sheets synchronization and raw device/software configuration import are not included in this starter implementation.

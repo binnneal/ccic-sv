@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "1.0.0",
+  "schemaVersion": "1.1.0",
   "site": {
     "id": "ccic-sv",
     "name": "CCIC-SV Sanctuary & Streaming Booth",
@@ -14,11 +14,11 @@
   },
   "devices": [
     {
-      "id": "stage_pc",
-      "name": "Stage PC / Laptop",
+      "id": "stage_laptop",
+      "name": "Stage Laptop",
       "zone": "Stage",
       "category": "source",
-      "notes": "Video goes over long SDI run; audio feeds Yamaha TF1 CH 1.",
+      "notes": "Laptop (Placeholder) connected to the HDMI cable on stage",
       "ports": [
         {
           "id": "hdmi_out",
@@ -84,9 +84,10 @@
     },
     {
       "id": "propresenter_pc",
-      "name": "PC + ProPresenter (Song Slides)",
+      "name": "ProPresenter PC",
       "zone": "Control Booth",
       "category": "source",
+      "notes": "Physical computer hosting the ProPresenter application.",
       "ports": [
         {
           "id": "hdmi_out",
@@ -102,6 +103,7 @@
       "name": "Blackmagic Switcher",
       "zone": "Control Booth",
       "category": "switcher",
+      "notes": "Program HDMI feeds the NDI encoder for streaming; program SDI feeds the SDI-to-HDMI adapter group for the sanctuary TVs.",
       "ports": [
         {
           "id": "in_stage",
@@ -123,6 +125,13 @@
           "direction": "output",
           "medium": "digital",
           "protocol": "HDMI"
+        },
+        {
+          "id": "sdi_out",
+          "label": "Program SDI Out",
+          "direction": "output",
+          "medium": "digital",
+          "protocol": "SDI"
         }
       ]
     },
@@ -153,19 +162,12 @@
       "name": "Sanctuary Network Switch",
       "zone": "Sanctuary",
       "category": "network",
-      "notes": "Carries NDI video broadcast and Dante primary audio traffic.",
+      "notes": "Carries NDI video for OBS and Dante primary audio traffic; NDI is not used for TV distribution.",
       "ports": [
         {
           "id": "ndi_in",
           "label": "NDI In",
           "direction": "input",
-          "medium": "ip",
-          "protocol": "IP (NDI Video)"
-        },
-        {
-          "id": "ndi_tv_out",
-          "label": "NDI TV Broadcast Out",
-          "direction": "output",
           "medium": "ip",
           "protocol": "IP (NDI Video)"
         },
@@ -186,18 +188,19 @@
       ]
     },
     {
-      "id": "ndi_decoders_6tv",
-      "name": "NDI-to-HDMI Decoders (x6)",
+      "id": "sdi_hdmi_adapters_6tv",
+      "name": "SDI-to-HDMI Adapters",
       "zone": "Sanctuary",
       "category": "converter",
-      "notes": "Local decoders at each sanctuary TV converting NDI back to HDMI.",
+      "quantity": 6,
+      "notes": "Grouped adapters, one at each sanctuary TV. Individual SDI outputs and cable mapping are not specified.",
       "ports": [
         {
-          "id": "ndi_in",
-          "label": "NDI In",
+          "id": "sdi_in",
+          "label": "SDI In (x6)",
           "direction": "input",
-          "medium": "ip",
-          "protocol": "IP (NDI Video)"
+          "medium": "digital",
+          "protocol": "SDI"
         },
         {
           "id": "hdmi_out",
@@ -210,9 +213,10 @@
     },
     {
       "id": "sanctuary_tvs",
-      "name": "6 Sanctuary TVs",
+      "name": "Sanctuary TVs",
       "zone": "Sanctuary",
       "category": "display",
+      "quantity": 6,
       "ports": [
         {
           "id": "hdmi_in",
@@ -441,38 +445,75 @@
     },
     {
       "id": "obs_pc",
-      "name": "Live Streaming Windows PC (OBS Studio)",
+      "name": "Live Streaming PC",
       "zone": "Streaming Booth",
-      "category": "streaming",
+      "category": "source",
+      "notes": "Physical computer hosting OBS Studio.",
+      "ports": [
+        {
+          "id": "ethernet",
+          "label": "Ethernet",
+          "direction": "bidirectional",
+          "medium": "ip",
+          "protocol": "Ethernet"
+        }
+      ]
+    }
+  ],
+  "softwareEndpoints": [
+    {
+      "id": "propresenter_app",
+      "name": "ProPresenter",
+      "kind": "application",
+      "hostDeviceId": "propresenter_pc",
+      "ports": [
+        {
+          "id": "hdmi_out",
+          "label": "Slide Video Output",
+          "direction": "output",
+          "medium": "digital",
+          "protocol": "HDMI",
+          "hostPortId": "hdmi_out"
+        }
+      ]
+    },
+    {
+      "id": "obs_studio",
+      "name": "OBS Studio",
+      "kind": "application",
+      "hostDeviceId": "obs_pc",
       "ports": [
         {
           "id": "ndi_in",
           "label": "NDI Video Source",
           "direction": "input",
           "medium": "ip",
-          "protocol": "IP (NDI Video)"
+          "protocol": "IP (NDI Video)",
+          "hostPortId": "ethernet"
         },
         {
           "id": "dante_rx",
           "label": "Dante Rx Audio",
           "direction": "input",
           "medium": "ip",
-          "protocol": "IP (Dante Audio)"
+          "protocol": "IP (Dante Audio)",
+          "hostPortId": "ethernet"
         },
         {
           "id": "stream_out",
           "label": "RTMP Out",
           "direction": "output",
           "medium": "ip",
-          "protocol": "RTMP"
+          "protocol": "RTMP",
+          "hostPortId": "ethernet"
         }
       ]
     },
     {
       "id": "youtube_studio",
       "name": "YouTube Studio",
+      "kind": "service",
       "zone": "Cloud",
-      "category": "streaming",
       "ports": [
         {
           "id": "ingest",
@@ -487,7 +528,7 @@
   "connections": [
     {
       "id": "c1",
-      "from": "stage_pc.hdmi_out",
+      "from": "stage_laptop.hdmi_out",
       "to": "sdi_conv_front.hdmi_in",
       "medium": "digital",
       "protocol": "HDMI",
@@ -518,7 +559,7 @@
     },
     {
       "id": "c4",
-      "from": "propresenter_pc.hdmi_out",
+      "from": "propresenter_app.hdmi_out",
       "to": "blackmagic_switcher.in_slides",
       "medium": "digital",
       "protocol": "HDMI",
@@ -548,17 +589,18 @@
     },
     {
       "id": "c7",
-      "from": "sanctuary_lan.ndi_tv_out",
-      "to": "ndi_decoders_6tv.ndi_in",
-      "medium": "ip",
-      "protocol": "IP (NDI Video)",
+      "from": "blackmagic_switcher.sdi_out",
+      "to": "sdi_hdmi_adapters_6tv.sdi_in",
+      "medium": "digital",
+      "protocol": "SDI",
+      "notes": "Grouped route; exact SDI output fan-out and cable mapping to the six adapters are not specified.",
       "domains": [
         "video"
       ]
     },
     {
       "id": "c8",
-      "from": "ndi_decoders_6tv.hdmi_out",
+      "from": "sdi_hdmi_adapters_6tv.hdmi_out",
       "to": "sanctuary_tvs.hdmi_in",
       "medium": "digital",
       "protocol": "HDMI",
@@ -569,7 +611,7 @@
     {
       "id": "c9",
       "from": "sanctuary_lan.ndi_obs_out",
-      "to": "obs_pc.ndi_in",
+      "to": "obs_studio.ndi_in",
       "medium": "ip",
       "protocol": "IP (NDI Video)",
       "domains": [
@@ -578,7 +620,7 @@
     },
     {
       "id": "c10",
-      "from": "stage_pc.audio_out",
+      "from": "stage_laptop.audio_out",
       "to": "yamaha_tf1.ch_1",
       "medium": "analog",
       "protocol": "Analog Audio",
@@ -699,7 +741,7 @@
     {
       "id": "c22",
       "from": "sanctuary_lan.dante_primary",
-      "to": "obs_pc.dante_rx",
+      "to": "obs_studio.dante_rx",
       "medium": "ip",
       "protocol": "IP (Dante Audio)",
       "domains": [
@@ -708,7 +750,7 @@
     },
     {
       "id": "c23",
-      "from": "obs_pc.stream_out",
+      "from": "obs_studio.stream_out",
       "to": "youtube_studio.ingest",
       "medium": "ip",
       "protocol": "RTMP",

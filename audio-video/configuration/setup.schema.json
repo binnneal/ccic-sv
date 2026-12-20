@@ -7,6 +7,7 @@
     "schemaVersion",
     "site",
     "devices",
+    "softwareEndpoints",
     "connections"
   ],
   "properties": {
@@ -73,6 +74,11 @@
           "model": {
             "type": "string"
           },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Count of interchangeable physical units represented by this device record. Omit when the count has not been recorded; do not identify individual units."
+          },
           "notes": {
             "type": "string"
           },
@@ -123,6 +129,127 @@
             }
           }
         }
+      }
+    },
+    "softwareEndpoints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "ports"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "application",
+              "service"
+            ]
+          },
+          "hostDeviceId": {
+            "type": "string"
+          },
+          "zone": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "ports": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "label",
+                "direction",
+                "medium",
+                "protocol"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "direction": {
+                  "type": "string",
+                  "enum": [
+                    "input",
+                    "output",
+                    "bidirectional"
+                  ]
+                },
+                "medium": {
+                  "type": "string",
+                  "enum": [
+                    "analog",
+                    "digital",
+                    "ip"
+                  ]
+                },
+                "protocol": {
+                  "type": "string"
+                },
+                "channel": {
+                  "type": "string"
+                },
+                "hostPortId": {
+                  "type": "string"
+                },
+                "notes": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "application"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            "then": {
+              "required": [
+                "hostDeviceId"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "service"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            "then": {
+              "required": [
+                "zone"
+              ]
+            }
+          }
+        ]
       }
     },
     "connections": {

@@ -1,0 +1,94 @@
+{
+  "layoutVersion": "1.0.0",
+  "siteId": "ccic-sv",
+  "layoutType": "logical",
+  "flowDirection": "left-to-right",
+  "coordinateSystem": {
+    "units": "diagram",
+    "origin": "top-left",
+    "xAxis": "right",
+    "yAxis": "down"
+  },
+  "canvas": {
+    "width": 1680,
+    "height": 980
+  },
+  "positions": {
+    "sdi_conv_front": {
+      "x": 315,
+      "y": 400
+    },
+    "sdi_conv_back": {
+      "x": 525,
+      "y": 310
+    },
+    "propresenter_pc": {
+      "x": 105,
+      "y": 310
+    },
+    "blackmagic_switcher": {
+      "x": 735,
+      "y": 310
+    },
+    "ndi_encoder": {
+      "x": 945,
+      "y": 400
+    },
+    "sanctuary_lan": {
+      "x": 1155,
+      "y": 400
+    },
+    "sdi_hdmi_adapters_6tv": {
+      "x": 945,
+      "y": 580
+    },
+    "sanctuary_tvs": {
+      "x": 1155,
+      "y": 580
+    },
+    "yamaha_tf1": {
+      "x": 315,
+      "y": 580
+    },
+    "stage_mics": {
+      "x": 105,
+      "y": 490
+    },
+    "main_amp": {
+      "x": 525,
+      "y": 490
+    },
+    "monitor_amp": {
+      "x": 525,
+      "y": 670
+    },
+    "main_speakers": {
+      "x": 735,
+      "y": 490
+    },
+    "stage_speakers": {
+      "x": 735,
+      "y": 670
+    },
+    "obs_pc": {
+      "x": 105,
+      "y": 670
+    },
+    "obs_studio": {
+      "x": 1365,
+      "y": 490
+    },
+    "youtube_studio": {
+      "x": 1575,
+      "y": 490
+    },
+    "stage_laptop": {
+      "x": 105,
+      "y": 130
+    },
+    "propresenter_app": {
+      "x": 105,
+      "y": 850
+    }
+  }
+}

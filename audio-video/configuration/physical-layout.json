@@ -1,0 +1,176 @@
+{
+  "layoutVersion": "1.0.0",
+  "siteId": "ccic-sv",
+  "status": "provisional",
+  "coordinateSystem": {
+    "units": "ft",
+    "origin": "parent-center",
+    "xAxis": "right",
+    "yAxis": "up",
+    "screenFrontEdge": "top",
+    "audienceRight": "right-while-facing-stage"
+  },
+  "canvas": {
+    "width": 45,
+    "height": 82
+  },
+  "assumptions": [
+    "Preliminary diagram only; dimensions and placements are not an as-built survey or code-compliance drawing.",
+    "The 82 ft length is modeled as 18 ft stage/chancel, 55 ft seating, and 9 ft rear foyer/AV area.",
+    "The auditorium width is provisionally modeled as 45 ft.",
+    "The AV bench is shown in the last seating row, left of the center aisle, as described by the team.",
+    "Grouped displays and speakers are shown as one marker; individual unit locations are not represented."
+  ],
+  "regions": [
+    {
+      "id": "auditorium",
+      "label": "Auditorium",
+      "parentId": "canvas",
+      "x": 0,
+      "y": 0,
+      "width": 45,
+      "height": 82,
+      "zone": "Sanctuary"
+    },
+    {
+      "id": "stage",
+      "label": "Stage / chancel",
+      "parentId": "auditorium",
+      "x": 0,
+      "y": 32,
+      "width": 45,
+      "height": 18,
+      "zone": "Stage"
+    },
+    {
+      "id": "seating",
+      "label": "Seating",
+      "parentId": "auditorium",
+      "x": 0,
+      "y": -4.5,
+      "width": 45,
+      "height": 55,
+      "zone": "Sanctuary"
+    },
+    {
+      "id": "rear_foyer",
+      "label": "Rear foyer / AV area",
+      "parentId": "auditorium",
+      "x": 0,
+      "y": -36.5,
+      "width": 45,
+      "height": 9
+    },
+    {
+      "id": "front_rack",
+      "label": "Front rack · provisional",
+      "parentId": "auditorium",
+      "x": -15,
+      "y": 18.5,
+      "width": 7,
+      "height": 5,
+      "zone": "Front Rack"
+    },
+    {
+      "id": "av_bench",
+      "label": "AV bench · last row, left of center aisle",
+      "parentId": "seating",
+      "x": -9,
+      "y": -23.5,
+      "width": 8,
+      "height": 4,
+      "zone": "Control Booth"
+    }
+  ],
+  "aisles": {
+    "centerWidth": 5.5,
+    "sideWidth": 3
+  },
+  "seatingRows": {
+    "count": 16,
+    "pitch": 3.25
+  },
+  "placements": {
+    "sdi_conv_front": {
+      "parentId": "front_rack",
+      "x": 0,
+      "y": 0
+    },
+    "sdi_conv_back": {
+      "parentId": "av_bench",
+      "x": -2,
+      "y": 0.9
+    },
+    "propresenter_pc": {
+      "parentId": "av_bench",
+      "x": 0,
+      "y": 0.9
+    },
+    "blackmagic_switcher": {
+      "parentId": "av_bench",
+      "x": 2,
+      "y": 0.9
+    },
+    "ndi_encoder": {
+      "parentId": "av_bench",
+      "x": -2,
+      "y": -0.9
+    },
+    "yamaha_tf1": {
+      "parentId": "av_bench",
+      "x": 0,
+      "y": -0.9
+    },
+    "obs_pc": {
+      "parentId": "av_bench",
+      "x": 2,
+      "y": -0.9
+    },
+    "sanctuary_lan": {
+      "parentId": "rear_foyer",
+      "x": 16,
+      "y": 0
+    },
+    "sdi_hdmi_adapters_6tv": {
+      "parentId": "seating",
+      "x": -0.2,
+      "y": 0.4
+    },
+    "sanctuary_tvs": {
+      "parentId": "seating",
+      "x": -0.2,
+      "y": 2
+    },
+    "stage_mics": {
+      "parentId": "stage",
+      "x": 0,
+      "y": 4
+    },
+    "main_amp": {
+      "parentId": "front_rack",
+      "x": -1.5,
+      "y": -1
+    },
+    "monitor_amp": {
+      "parentId": "front_rack",
+      "x": 1.5,
+      "y": -1
+    },
+    "main_speakers": {
+      "parentId": "seating",
+      "x": 18,
+      "y": 0,
+      "note": "Grouped front/back speakers; individual locations are not represented."
+    },
+    "stage_speakers": {
+      "parentId": "stage",
+      "x": 15,
+      "y": -4
+    },
+    "stage_laptop": {
+      "parentId": "stage",
+      "x": -10,
+      "y": 0
+    }
+  }
+}
