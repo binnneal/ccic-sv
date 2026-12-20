@@ -156,7 +156,7 @@ function renderApp() {
         </a>
         <div class="header-meta">
           <div class="repo-status" id="repo-status" role="status" aria-live="polite"></div>
-          <a class="source-link" href="../configuration/README.md">Configuration source <span aria-hidden="true">↗</span></a>
+          <a class="source-link" href="https://github.com/binnneal/ccic-sv/tree/main/audio-video/configuration">Configuration source <span aria-hidden="true">↗</span></a>
         </div>
       </header>
 

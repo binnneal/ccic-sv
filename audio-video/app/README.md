@@ -31,6 +31,10 @@ The local server reads the token from its environment; the browser never receive
 
 The local Vite editor API is development-only. A built or hosted static site is read-only; it can display the committed configuration but cannot save edits.
 
+## GitHub Pages deployment
+
+The workflow in `.github/workflows/deploy-pages.yml` runs tests and configuration validation, builds the static viewer, and deploys it when changes reach `main`. Pull requests run the checks and build without deploying. In the repository's **Settings → Pages**, set **Build and deployment → Source** to **GitHub Actions**. The project site URL is <https://binnneal.github.io/ccic-sv/> after the first successful deployment. The hosted viewer is read-only; configuration edits and PR submission require the local editor.
+
 The setup, logical positions, and physical regions/placements are kept separately in `../configuration/ccic-sv-setup.json`, `../configuration/logical-layout.json`, and `../configuration/physical-layout.json`.
 
 The physical plan starts from approximate dimensions of 45 ft × 82 ft: 18 ft stage/chancel, 55 ft seating, and 9 ft rear area. The AV bench placement follows the team's note. These positions are provisional, not an as-built survey or code-compliance drawing. Drag positions to explore the layout and export the separate layout JSON; resetting restores the committed defaults.
