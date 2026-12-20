@@ -1,0 +1,87 @@
+# CCIC-SV Site Baseline & Provisional Assumptions
+
+**Status:** Provisional site reference (verify on site)  
+**Authoritative configuration files:** [ccic-sv-setup.json](ccic-sv-setup.json), [logical-layout.json](logical-layout.json), [physical-layout.json](physical-layout.json)
+
+> [!NOTE]
+> The JSON files above are the authoritative source of truth for installed equipment, ports, channels, connections, and layouts. This document records the initial CCIC-SV venue assumptions, starter routing baseline, data provenance, and open on-site confirmations so they remain decoupled from the generic [product and UI specifications](../specs/README.md).
+
+---
+
+## 1. Starter Equipment Baseline
+
+### Physical Device Groups
+The initial CCIC-SV sanctuary inventory covers these physical groups (grouped quantities represent interchangeable units, not individually tracked IDs):
+
+- **Sources & Computers:** Stage Laptop, Stage Mics & Instruments, ProPresenter PC, Live Streaming Windows PC
+- **Converters & Encoders:** SDI Converter (Front Rack, HDMI-to-SDI), SDI Converter / Decoder (Back, SDI-to-HDMI, currently bypassed), ProPresenter HDMI-to-SDI Converter, SDI-to-HDMI Converter for Magewell, Magewell HDMI-to-NDI Encoder, SDI-to-HDMI Adapters (`quantity: 6`)
+- **Switching & Network:** Blackmagic Smart Videohub 12×12 Switcher, Sanctuary Network Switch
+- **Audio:** Yamaha Tio1608-D Stage Box (Dante), Yamaha TF1 Digital Mixing Console, Main Amplifier, Monitor Amplifier, Main Speakers, Stage / Foyer Speakers
+- **Displays:** Sanctuary TVs (`quantity: 6`)
+
+### Software & Service Endpoints
+Modeled in `softwareEndpoints` rather than physical inventory:
+- **ProPresenter** (`application`, hosted on `propresenter_pc`)
+- **OBS Studio** (`application`, hosted on `obs_pc`, receiving NDI video over the sanctuary network and Dante audio from TF1)
+- **YouTube Studio** (`service`, external `Cloud` ingest endpoint)
+
+---
+
+## 2. Starter Signal-Path Baseline
+
+1. **Stage & ProPresenter Video to Switcher:**
+   - Stage Laptop outputs HDMI only (no separate audio or Dante link), passing through the front-rack HDMI-to-SDI converter and long-run SDI directly to a Blackmagic SDI input (bypassing the back-rack SDI-to-HDMI decoder). Embedded SDI audio is muted/unused.
+   - ProPresenter PC HDMI passes through its own HDMI-to-SDI converter to a second Blackmagic SDI input.
+2. **Switcher to Live Stream (OBS → YouTube):**
+   - The Blackmagic Smart Videohub 12×12 is an SDI router with Ethernet control only (not an NDI encoder).
+   - A Blackmagic SDI output feeds an SDI-to-HDMI converter → Magewell HDMI-to-NDI encoder → NDI over the sanctuary network → Streaming PC / OBS Studio.
+   - OBS Studio streams combined audio/video to YouTube Studio over RTMP.
+3. **Switcher to Sanctuary TVs:**
+   - A Blackmagic SDI output feeds the grouped six SDI-to-HDMI adapters, whose HDMI outputs feed the six grouped sanctuary TVs.
+   - NDI is **not** used for sanctuary TV distribution; do not introduce NDI-to-HDMI TV decoders or invent unconfirmed SDI fan-out / cable mappings.
+4. **Audio Inputs to Yamaha TF1:**
+   - Streaming PC provides USB audio to TF1 **CH 1/2**.
+   - Yamaha Tio1608-D stage box receives analog stage microphones/instruments and feeds Dante via the sanctuary network switch to the TF1.
+   - The starter model preserves key audio channel/bus concepts including **PC CH 1**, **CH 5**, **CH 22**, **Key L/R CH 23/24**, **WL1 CH 25**, **RX1/WL2 CH 26**, **Vox2 CH 27/32**, **AUX 1**, **Master**, and **Matrix 1/2** as structured port metadata.
+   - The imported TF1 patch assigns USB audio to CH 1/2 and Dante to CH 3–21 and CH 23–24, marks legacy analog inputs CH 22 and CH 25–32 as deprecated, and includes stereo AUX buses and Matrix 1/2 Dante outputs. Treat imported labels as draft patch data until verified directly on the console.
+5. **Audio Outputs from Yamaha TF1:**
+   - **Master** → Main Amplifier → Main Speakers.
+   - **AUX 1** (draft) → Monitor Amplifier → Stage / Foyer Speakers (pending confirmation against **AUX 7 (Floor)**).
+   - **Matrix 1/2** → Dante over sanctuary network → OBS Studio.
+
+---
+
+## 3. Provisional Sanctuary Floor-Plan Model
+
+All dimensions and placements in [physical-layout.json](physical-layout.json) are provisional planning estimates (not an as-built survey or code-compliance drawing):
+
+| Measurement | Planning range | Nominal starter value |
+| --- | ---: | ---: |
+| Sanctuary wall-to-wall width | 42–50 ft | 45 ft |
+| Back wall to rear chancel wall total length | 75–90 ft | 82 ft |
+| Stage-front edge to rear AV booth / seating depth | 55–65 ft | 60 ft |
+
+- **Length split (82 ft):** ~18 ft stage/chancel (top), ~55 ft seating, ~9 ft rear foyer/AV area (bottom).
+- **Seating visual context:** ~14–16 rows (starter: 16 rows at 3.25 ft pitch), two ~14–16 ft seating banks, ~5–6 ft center aisle (starter: 5.5 ft), and side egress aisles (starter: 3 ft).
+- **AV bench placement:** Provisionally placed in the last seating row on the audience-left side of the center aisle, housing the **ProPresenter PC**, **Live Streaming Windows PC**, and **Yamaha TF1**. Front-rack, rear-foyer, and all other device placements remain provisional until surveyed.
+
+---
+
+## 4. Pending On-Site Confirmations
+
+Tracked in `ingestionMetadata.pendingConfirmations` inside [ccic-sv-setup.json](ccic-sv-setup.json); do not convert into verified facts until checked on site:
+
+- [ ] Verify exact channel patch list for the Yamaha Tio1608-D stage box (`stage_box`).
+- [ ] Verify whether `monitor_amp` is fed by Yamaha TF1 `AUX 7 (Floor)` or `AUX 1`.
+- [ ] Verify Blackmagic Smart Videohub 12×12 SDI output assignments and fan-out to the six sanctuary TVs and Magewell converter.
+- [ ] Survey exact sanctuary dimensions, rack positions, and AV bench coordinates to replace provisional values.
+
+---
+
+## 5. Baseline Verification Checklist
+
+When updating the starter CCIC-SV configuration, confirm:
+- TV distribution routes from Blackmagic SDI output → grouped SDI-to-HDMI adapters → grouped sanctuary TVs (no NDI-to-HDMI decoders or invented SDI fan-out links).
+- Stage video bypasses the back-rack SDI-to-HDMI decoder; Streaming PC feeds USB audio to TF1 CH 1/2; TF1 Matrix 1/2 feeds OBS over Dante; OBS feeds YouTube Studio over RTMP.
+- Provisional 45 ft × 82 ft room dimensions (18 / 55 / 9 ft split) and AV bench occupants (ProPresenter PC, Streaming PC, TF1) remain labeled provisional until surveyed.
+- `ingestionMetadata` provenance and unresolved `pendingConfirmations` are preserved across edits.

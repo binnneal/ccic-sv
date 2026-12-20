@@ -41,4 +41,4 @@ The physical plan starts from approximate dimensions of 45 ft × 82 ft: 18 ft st
 
 The Physical view opens by default; tabs are ordered Physical, Logical, Device. The inventory supports search, sortable columns, and type/location filters. The logical wiring view supports domain presets, medium and protocol filters, signal tracing, and left-to-right or top-to-bottom DAG flow. Switching direction transposes the current node positions, and non-loop signal connections are validated to prevent backward flow. Device edits do not directly change connection topology; renaming an ID updates its connection endpoints and layout references.
 
-Google Sheets synchronization and raw device/software configuration import are not included in this starter implementation.
+Raw device/software configuration import is not included in this Phase 1 implementation. For full product goals, CUJs, and UI/data specifications, see [audio-video/specs](../specs/README.md).

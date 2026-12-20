@@ -4,7 +4,9 @@ This directory is the home for the church service audio and video team's setup a
 
 ## Contents
 
-- [Configuration](configuration/README.md) - equipment, signal flow, and system settings.
+- [Specifications](specs/README.md) - product goals, CUJs, detailed UI spec, and data/validation contracts for the GitHub Pages wiring viewer and local editor.
+- [Configuration](configuration/README.md) - equipment, signal flow, layouts, and site baseline notes.
+- [Web App](app/README.md) - static GitHub Pages viewer (<https://binnneal.github.io/ccic-sv/>) and local configuration editor.
 - [References](references/README.md) - quick-reference material and technical documentation.
 - [Standard operating procedures](sops/README.md) - repeatable setup, operation, and shutdown procedures.
 - [Checklists](checklists/README.md) - service-day and event checklists.

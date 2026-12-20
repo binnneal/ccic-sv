@@ -2,7 +2,8 @@
 
 Store current audio/video system configuration notes here, such as equipment inventories, signal-flow diagrams, and documented settings. Keep each document scoped to a system or setup and include its owner and last-reviewed date.
 
-- [Wiring System Requirements](wiring-system-requirements.md) - Phase 1 requirements for the data model and interactive wiring UI.
+- [Site Baseline & Assumptions](site-baseline.md) - CCIC-SV starter equipment baseline, provisional sanctuary dimensions, routing intent, and pending on-site confirmations.
+- [Product & UI Specifications](../specs/README.md) - overall product goals, CUJs, detailed UI spec, and data/validation contracts.
 - [CCIC-SV setup data](ccic-sv-setup.json) - physical device groups, software endpoints, ports, connections, and view presets.
 - [JSON Schema](setup.schema.json) - structure for validating the setup data.
 - [Logical layout](logical-layout.json) - logical-diagram canvas and physical/software endpoint positions.
