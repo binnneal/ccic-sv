@@ -48,6 +48,53 @@ test("sanctuary TVs use grouped SDI-to-HDMI adapters instead of NDI decoders", (
   ));
 });
 
+test("SDI-only Blackmagic routes ProPresenter through conversion and Magewell NDI to the Streaming PC", () => {
+  const switcher = setup.devices.find((device) => device.id === "blackmagic_switcher");
+  const streamingPc = setup.devices.find((device) => device.id === "obs_pc");
+  const obs = setup.softwareEndpoints.find((endpoint) => endpoint.id === "obs_studio");
+  const routes = new Set(setup.connections.map(({ from, to }) => `${from} -> ${to}`));
+  assert.ok(switcher.ports.filter((port) => port.direction === "input").every((port) => port.protocol === "SDI"));
+  assert.equal(switcher.ports.some((port) => port.id === "hdmi_out"), false);
+  assert.ok(routes.has("sdi_conv_front.sdi_out -> blackmagic_switcher.in_stage"));
+  assert.ok(routes.has("propresenter_app.hdmi_out -> propresenter_sdi_conv.hdmi_in"));
+  assert.ok(routes.has("propresenter_sdi_conv.sdi_out -> blackmagic_switcher.in_slides"));
+  assert.ok(routes.has("blackmagic_switcher.sdi_out -> sdi_hdmi_magewell_conv.sdi_in"));
+  assert.ok(routes.has("sdi_hdmi_magewell_conv.hdmi_out -> ndi_encoder.hdmi_in"));
+  assert.ok(routes.has("ndi_encoder.ndi_out -> sanctuary_lan.ndi_in"));
+  assert.ok(routes.has("sanctuary_lan.ndi_obs_out -> obs_pc.ndi_in"));
+  assert.ok(streamingPc.ports.some((port) => port.id === "ndi_in" && port.protocol === "IP (NDI Video)"));
+  assert.equal(obs.ports.find((port) => port.id === "ndi_in").hostPortId, "ndi_in");
+  assert.equal(setup.connections.some((connection) => connection.to === "sdi_conv_back.sdi_in"), false);
+});
+
+test("Streaming PC feeds TF1 CH 1/2 over USB while the Stage Laptop remains video-only", () => {
+  const laptop = setup.devices.find((device) => device.id === "stage_laptop");
+  const streamingPc = setup.devices.find((device) => device.id === "obs_pc");
+  const mixer = setup.devices.find((device) => device.id === "yamaha_tf1");
+  assert.deepEqual(laptop.ports.map((port) => port.id), ["hdmi_out"]);
+  assert.ok(streamingPc.ports.some((port) => port.id === "usb_audio_out" && port.protocol === "USB Audio"));
+  for (const channelId of ["ch_1", "ch_2"]) {
+    assert.ok(mixer.ports.some((port) => port.id === channelId && port.protocol === "USB Audio"));
+    assert.ok(setup.connections.some((connection) =>
+      connection.from === "obs_pc.usb_audio_out" &&
+      connection.to === `yamaha_tf1.${channelId}` &&
+      connection.protocol === "USB Audio"
+    ));
+  }
+  assert.ok(setup.views.find((view) => view.id === "audio").media.includes("digital"));
+});
+
+test("ingested Yamaha Tio1608-D stage-box inventory and Dante routing validate", () => {
+  const stageBox = setup.devices.find((device) => device.id === "stage_box");
+  assert.equal(stageBox.category, "stagebox");
+  assert.ok(stageBox.notes.includes("Yamaha Tio1608-D"));
+  assert.ok(setup.connections.some((connection) =>
+    connection.from === "stage_box.dante_primary" &&
+    connection.to === "sanctuary_lan.dante_primary"
+  ));
+  assert.ok(setup.ingestionMetadata.pendingConfirmations.some((item) => item.includes("exact channel patch")));
+});
+
 test("invalid connection references are reported", () => {
   const invalidSetup = structuredClone(setup);
   invalidSetup.connections[0].to = "missing_device.missing_port";
@@ -124,8 +171,10 @@ test("top-to-bottom logical layout places every non-loop connection downward", (
   const entities = getLogicalEntities(setup);
   const flowDirection = "top-to-bottom";
   const positions = createLogicalPositions(entities, setup.connections, flowDirection);
+  const loopIds = getLogicalLoopConnectionIds(entities, setup.connections);
 
   for (const connection of setup.connections) {
+    if (loopIds.has(connection.id)) continue;
     const sourceId = connection.from.slice(0, connection.from.lastIndexOf("."));
     const destinationId = connection.to.slice(0, connection.to.lastIndexOf("."));
     assert.ok(positions[sourceId].y < positions[destinationId].y, connection.id);

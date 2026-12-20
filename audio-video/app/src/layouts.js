@@ -1,4 +1,4 @@
-export const logicalCanvas = { width: 1680, height: 980 };
+export const logicalCanvas = { width: 1890, height: 980 };
 export const logicalFlowDirections = ["left-to-right", "top-to-bottom"];
 
 export function getLogicalCanvas(flowDirection = "left-to-right") {

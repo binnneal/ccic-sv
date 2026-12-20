@@ -58,7 +58,8 @@ const state = {
   spaceDown: false,
   contextMenu: null,
   placementCandidateId: null,
-  pendingPlacement: null
+  pendingPlacement: null,
+  showSidePanel: true
 };
 
 rebuildDeviceIndexes();
@@ -190,6 +191,10 @@ function renderApp() {
   if (state.page === "inventory") renderInventory(workspace);
   if (state.page === "logical") renderLogical(workspace);
   if (state.page === "physical") renderPhysical(workspace);
+  workspace.querySelector("[data-action='toggle-side-panel']")?.addEventListener("click", () => {
+    state.showSidePanel = !state.showSidePanel;
+    renderApp();
+  });
   renderRepositoryStatus();
 }
 
@@ -790,9 +795,11 @@ window.addEventListener("beforeunload", (event) => {
 
 function renderInventory(workspace) {
   workspace.innerHTML = `
-    <section class="filter-card">${deviceFilterControlsMarkup()}</section>
+    <section class="filter-card">${deviceFilterControlsMarkup()}
+      <button type="button" class="secondary-button" data-action="toggle-side-panel" aria-controls="inspector" aria-expanded="${state.showSidePanel}">${state.showSidePanel ? "Hide" : "Show"} details panel</button>
+    </section>
 
-    <div class="content-grid inventory-grid">
+    <div class="content-grid inventory-grid ${state.showSidePanel ? "" : "panel-hidden"}">
       <section class="surface table-surface">
         <div class="surface-heading">
           <div><p class="eyebrow">EQUIPMENT REGISTER</p><h2>All device groups</h2><span class="result-count" id="inventory-result-count"></span></div>
@@ -915,7 +922,7 @@ function renderInventoryTable(workspace) {
   const selectionColumn = editorState.available;
   body.innerHTML = visible.length
     ? visible.map((device) => `
-      <tr class="${state.selectedDeviceId === device.id ? "selected" : ""} ${state.selectedDeviceIds.has(device.id) ? "batch-selected" : ""}" data-device-row="${escapeHtml(device.id)}" tabindex="0" aria-label="Inspect ${escapeHtml(device.name)}">
+      <tr class="${state.selectedDeviceId === device.id ? "selected" : ""} ${state.selectedDeviceIds.has(device.id) ? "batch-selected" : ""}" data-device-row="${escapeHtml(device.id)}" tabindex="0" aria-label="Inspect ${escapeHtml(device.name)}"${device.notes ? ` title="${escapeHtml(device.notes)}"` : ""}>
         ${selectionColumn ? `<td class="selection-column"><input type="checkbox" data-select-device="${escapeHtml(device.id)}" aria-label="Select ${escapeHtml(device.name)}" ${state.selectedDeviceIds.has(device.id) ? "checked" : ""}></td>` : ""}
         <td><span class="device-name-cell">${escapeHtml(device.name)}${device.quantity > 1 ? `<span class="quantity-chip">×${device.quantity}</span>` : ""}</span><small>${escapeHtml(device.model ?? "Equipment group")}</small></td>
         <td><span class="category-pill category-${safeClass(device.category)}">${escapeHtml(titleCase(device.category))}</span></td>
@@ -1059,9 +1066,10 @@ function renderLogical(workspace) {
         <button type="button" class="secondary-button" data-action="fit">Fit</button>
         <button type="button" class="secondary-button" data-action="reset-layout">Reset layout</button>
         <button type="button" class="secondary-button" data-action="export-layout">Export layout</button>
+        <button type="button" class="secondary-button" data-action="toggle-side-panel" aria-controls="inspector" aria-expanded="${state.showSidePanel}">${state.showSidePanel ? "Hide" : "Show"} details panel</button>
       </div>
     </section>
-    <div class="content-grid canvas-grid">
+    <div class="content-grid canvas-grid ${state.showSidePanel ? "" : "panel-hidden"}">
       <section class="surface canvas-surface">
         <div class="canvas-caption"><span><strong>Signal flow</strong> · ${state.logicalFlowDirection === "left-to-right" ? "Left-to-right" : "Top-to-bottom"} DAG layers</span><span id="logical-count"></span></div>
         ${logicalCanvasMarkup()}
@@ -1282,15 +1290,16 @@ function renderPhysical(workspace) {
         ${editorState.available ? `<button type="button" class="secondary-button" data-action="add-region">＋ Add region</button>` : ""}
         <button type="button" class="secondary-button" data-action="reset-layout">Reset layout</button>
         <button type="button" class="secondary-button" data-action="export-layout">Export layout</button>
+        <button type="button" class="secondary-button" data-action="toggle-side-panel" aria-controls="physical-sidebar" aria-expanded="${state.showSidePanel}">${state.showSidePanel ? "Hide" : "Show"} details panel</button>
       </div>
     </section>
-    <div class="content-grid physical-grid">
+    <div class="content-grid physical-grid ${state.showSidePanel ? "" : "panel-hidden"}">
       <section class="surface physical-surface">
         <div class="canvas-caption"><span><strong>Approximate floor plan</strong> · ${physical.canvas.width} × ${physical.canvas.height} ${escapeHtml(physical.coordinateSystem.units)} · provisional</span><span>↑ Stage/front · right is audience-right · Drag a marker to adjust · Right-click to place</span></div>
         ${physicalCanvasMarkup()}
         <p class="gesture-hint">Click a region or device to inspect · Shift-drag to select objects · Shift-click to add/remove · Scroll to pan · Ctrl/⌘ + scroll or pinch to zoom · Space + drag to pan</p>
       </section>
-      <aside class="surface physical-sidebar">
+      <aside class="surface physical-sidebar" id="physical-sidebar">
         <div class="surface-heading compact"><div><p class="eyebrow">PLACED EQUIPMENT</p><h2>Device groups</h2></div><span id="physical-device-count"></span></div>
         <div id="physical-device-list" class="physical-device-list"></div>
         <div class="unplaced-card" id="unplaced-card"></div>
@@ -1345,7 +1354,7 @@ function renderPhysicalScene(workspace) {
     return `<g class="plan-region region-${safeClass(region.id)} ${selected ? "selected-region" : ""}" data-region-id="${escapeHtml(region.id)}" tabindex="-1" role="button" aria-label="Select region: ${escapeHtml(region.label)}">
       <rect x="${x}" y="${y}" width="${region.width}" height="${region.height}" rx="${isRoot ? 0.3 : 0.25}"></rect>
       ${!["auditorium", "av_bench", "front_rack"].includes(region.id) ? `<text x="${x + 0.65}" y="${y + 1.4}" class="region-label">${escapeHtml(region.label)}</text>` : ""}
-      <title>${escapeHtml(region.label)}</title>
+      <title>${escapeHtml(region.label)}${region.notes ? ` · ${escapeHtml(region.notes)}` : ""}</title>
     </g>`;
   }).join("");
 
@@ -1386,7 +1395,7 @@ function renderPhysicalScene(workspace) {
       ${converter ? `<circle class="marker-hit-area" r="1.2"></circle>` : ""}
       <circle class="marker-disc" r="${converter ? "0.58" : "0.9"}"></circle>
       ${converter ? "" : `<text class="marker-label" x="0" y="0.3">${escapeHtml(label)}</text>`}
-      <title>${escapeHtml(`${device.name}${quantity} · ${device.zone}`)}${placement.note ? ` · ${escapeHtml(placement.note)}` : ""}</title>
+      <title>${escapeHtml(`${device.name}${quantity} · ${device.zone}`)}${device.notes ? ` · ${escapeHtml(device.notes)}` : ""}${placement.note ? ` · ${escapeHtml(placement.note)}` : ""}</title>
     </g>`;
   }).join("");
   const frontRack = physical.regions.find((region) => region.id === "front_rack");
@@ -1611,7 +1620,7 @@ function renderPhysicalList(workspace, physical) {
   const placed = visibleDevices.filter((device) => placedIds.has(device.id));
   workspace.querySelector("#physical-device-count").textContent = `${placed.length} / ${placedIds.size}`;
   list.innerHTML = placed.length ? placed.map((device) => `
-    <button type="button" class="placed-device ${isCanvasObjectSelected("device", device.id) ? "active" : ""}" data-focus-device="${escapeHtml(device.id)}">
+    <button type="button" class="placed-device ${isCanvasObjectSelected("device", device.id) ? "active" : ""}" data-focus-device="${escapeHtml(device.id)}"${device.notes ? ` title="${escapeHtml(device.notes)}"` : ""}>
       <span class="device-index">${escapeHtml(physicalShortLabel(device))}</span>
       <span class="placed-name">${escapeHtml(device.name)}${device.quantity > 1 ? `<small>×${device.quantity}</small>` : ""}<small>${escapeHtml(device.zone)}</small></span>
     </button>
@@ -1622,7 +1631,7 @@ function renderPhysicalList(workspace, physical) {
   const unplacedCard = workspace.querySelector("#unplaced-card");
   unplacedCard.hidden = !unplaced.length;
   unplacedCard.innerHTML = unplaced.length
-    ? `<p class="eyebrow">OUTSIDE THIS FLOOR PLAN</p><strong>${unplaced.map((device) => escapeHtml(device.name)).join(", ")}</strong><small>Cloud or remote equipment has no auditorium position.</small>`
+    ? `<p class="eyebrow">NOT PLACED ON FLOOR PLAN</p><strong>${unplaced.map((device) => escapeHtml(device.name)).join(", ")}</strong><small>These device groups do not have a physical placement yet.</small>`
     : "";
 }
 
@@ -1788,13 +1797,13 @@ function renderInspector(inspector) {
     ${device.notes ? `<p class="notes-block">${escapeHtml(device.notes)}</p>` : ""}
     <div class="inspector-section"><div class="section-title"><h3>Ports</h3><span>${device.ports.length}</span></div>
       ${device.ports.length ? `<ul class="port-list">${device.ports.map((port) => `
-        <li><div><strong>${escapeHtml(port.label)}</strong><small>${escapeHtml(port.channel ?? port.id)}${port.hostPortId ? ` · Host port: ${escapeHtml(hostPortById.get(port.hostPortId)?.label ?? port.hostPortId)}` : ""}${port.notes ? ` · ${escapeHtml(port.notes)}` : ""}</small></div>
+        <li${port.notes ? ` title="${escapeHtml(port.notes)}"` : ""}><div><strong>${escapeHtml(port.label)}</strong><small>${escapeHtml(port.channel ?? port.id)}${port.hostPortId ? ` · Host port: ${escapeHtml(hostPortById.get(port.hostPortId)?.label ?? port.hostPortId)}` : ""}${port.notes ? ` · ${escapeHtml(port.notes)}` : ""}</small></div>
           <span class="port-meta">${escapeHtml(titleCase(port.direction))}<br>${escapeHtml(port.protocol)}</span></li>
       `).join("")}</ul>` : `<p class="muted-copy">No ports have been defined.</p>`}
     </div>
     <div class="inspector-section"><div class="section-title"><h3>Connected signals</h3><span>${connections.length}</span></div>
       ${connections.length ? `<ul class="connection-list">${connections.map((item) => `
-        <li><button type="button" data-connection-select="${escapeHtml(item.id)}"><span class="protocol-dot ${protocolClass(item.protocol)}"></span>
+        <li><button type="button" data-connection-select="${escapeHtml(item.id)}"${item.notes ? ` title="${escapeHtml(item.notes)}"` : ""}><span class="protocol-dot ${protocolClass(item.protocol)}"></span>
           <span><strong>${escapeHtml(item.protocol)}</strong><small>${escapeHtml(item.from)} → ${escapeHtml(item.to)}</small></span><span class="arrow">↗</span></button></li>
       `).join("")}</ul>` : `<p class="muted-copy">No connections configured.</p>`}
     </div>
@@ -2522,6 +2531,7 @@ function protocolClass(protocol) {
   if (normalized.includes("dante")) return "dante";
   if (normalized.includes("sdi")) return "sdi";
   if (normalized.includes("hdmi")) return "hdmi";
+  if (normalized.includes("usb")) return "usb";
   if (normalized.includes("analog") || normalized.includes("speaker")) return "analog";
   if (normalized.includes("rtmp")) return "rtmp";
   return "other";

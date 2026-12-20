@@ -148,6 +148,8 @@ input:focus, select:focus { border-color: #6ea18e; box-shadow: 0 0 0 3px rgba(83
 .text-button:hover { color: #244e40; text-decoration: underline; }
 
 .content-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; align-items: start; }
+.content-grid.panel-hidden { grid-template-columns: minmax(0, 1fr); }
+.panel-hidden > .inspector, .physical-grid.panel-hidden > .physical-sidebar { display: none; }
 .surface { border: 1px solid #e5e8e1; border-radius: 14px; background: var(--paper); box-shadow: var(--shadow); overflow: hidden; }
 .table-surface { min-width: 0; }
 .surface-heading { display: flex; align-items: end; justify-content: space-between; padding: 17px 18px 13px; }
@@ -186,6 +188,7 @@ input:focus, select:focus { border-color: #6ea18e; box-shadow: 0 0 0 3px rgba(83
 .category-amplifier { color: #885949; background: #f6ede9; }
 .category-speaker { color: #596a75; background: #edf1f3; }
 .category-network { color: #3d7784; background: #e9f4f5; }
+.category-stagebox { color: #4a756b; background: #e9f3ef; }
 .category-streaming { color: #a15765; background: #f8ecef; }
 .category-display { color: #567346; background: #eef4e8; }
 .table-foot { display: flex; justify-content: space-between; gap: 12px; padding: 11px 18px; color: #78847c; font-size: 11px; }
@@ -231,6 +234,7 @@ input:focus, select:focus { border-color: #6ea18e; box-shadow: 0 0 0 3px rgba(83
 .connection-list .arrow { color: #9aa59e; font-size: 13px; }
 .protocol-dot { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; background: #85918a; }
 .protocol-dot.hdmi { background: #587ca8; }
+.protocol-dot.usb { background: #628b4b; }
 .protocol-dot.sdi { background: #be8d47; }
 .protocol-dot.ndi { background: #378779; }
 .protocol-dot.dante { background: #8c69b3; }
@@ -267,6 +271,7 @@ input:focus, select:focus { border-color: #6ea18e; box-shadow: 0 0 0 3px rgba(83
 .zone-label { fill: #87948b; font: 700 11px "DM Sans", sans-serif; letter-spacing: 1.35px; }
 .wire { fill: none; stroke: #83998f; stroke-width: 2; opacity: 0.64; cursor: pointer; }
 .wire.hdmi { stroke: #547ca9; }
+.wire.usb { stroke: #628b4b; stroke-dasharray: 6 3; }
 .wire.sdi { stroke: #bd8a43; stroke-dasharray: 9 4; }
 .wire.ndi { stroke: #3b8f80; stroke-dasharray: 8 4; }
 .wire.dante { stroke: #8867ae; stroke-dasharray: 2 4; stroke-linecap: round; }
@@ -296,6 +301,7 @@ input:focus, select:focus { border-color: #6ea18e; box-shadow: 0 0 0 3px rgba(83
 .legend-item { display: inline-flex; align-items: center; gap: 7px; color: #68766d; font-size: 10px; }
 .protocol-line { display: inline-block; width: 20px; height: 0; border-top: 2px solid #83998f; }
 .protocol-line.hdmi { border-color: #547ca9; }
+.protocol-line.usb { border-color: #628b4b; border-top-style: dashed; }
 .protocol-line.sdi { border-color: #bd8a43; border-top-style: dashed; }
 .protocol-line.ndi { border-color: #3b8f80; border-top-style: dashed; }
 .protocol-line.dante { border-color: #8867ae; border-top-style: dotted; }

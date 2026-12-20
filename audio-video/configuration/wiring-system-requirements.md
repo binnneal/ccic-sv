@@ -41,17 +41,21 @@ Illustrative equipment groups include:
 
 - Physical computers: Stage/Speaker Laptop, ProPresenter PC, OBS streaming PC.
 - Software endpoints: ProPresenter, OBS Studio, YouTube Studio.
-- Converters and distribution: SDI converters/decoder, HDMI-to-NDI encoder, grouped SDI-to-HDMI adapters, sanctuary TVs.
+- Converters and distribution: stage HDMI-to-SDI converter, SDI-to-HDMI converter for Magewell, Magewell HDMI-to-NDI encoder, grouped SDI-to-HDMI TV adapters, sanctuary TVs.
 - Video switching: Blackmagic switcher.
-- Audio: Yamaha TF1 mixer, amplifiers, main/monitor/stage/foyer speakers.
+- Audio: Yamaha TF1 mixer, Dante stage box, amplifiers, main/monitor/stage/foyer speakers.
 
-The initial inventory should also be reconstructible from this list of physical groups: Stage Laptop; Stage Mics & Instruments; SDI Converter (Front Rack); SDI Converter / Decoder (Back); ProPresenter PC; Blackmagic Switcher; HDMI-to-NDI Encoder; Sanctuary Network Switch; SDI-to-HDMI Adapters (quantity 6); Sanctuary TVs (quantity 6); Yamaha TF1 Digital Mixing Console; Main Amplifier; Monitor Amplifier; Main Speakers; Stage / Foyer Speakers; and Live Streaming Windows PC. Represent ProPresenter, OBS Studio, and YouTube Studio as software/service endpoints, not extra physical inventory rows. The live-streaming PC is the physical host for OBS Studio and is the intended physical group for the user's “YouTube PC” bench reference unless a separate computer is later confirmed; do not create duplicate PC records based only on those names. The YouTube Studio service is external. Grouped quantities do not imply individually tracked units.
+The `stagebox` category is supported for a physical Dante stage box. The confirmed stage box is a Yamaha Tio1608-D. The configuration routes stage microphone/instrument analog inputs into it, then represents its Dante link through the network switch to the TF1; the exact channel patch remains pending confirmation.
+
+The initial inventory should also be reconstructible from this list of physical groups: Stage Laptop; Stage Mics & Instruments; Stage Box (Dante); SDI Converter (Front Rack); SDI Converter / Decoder (Back, bypassed in the current route); ProPresenter PC; ProPresenter HDMI-to-SDI Converter; Blackmagic Switcher; SDI-to-HDMI Converter for Magewell; Magewell HDMI-to-NDI Encoder; Sanctuary Network Switch; SDI-to-HDMI Adapters (quantity 6); Sanctuary TVs (quantity 6); Yamaha TF1 Digital Mixing Console; Main Amplifier; Monitor Amplifier; Main Speakers; Stage / Foyer Speakers; and Live Streaming Windows PC. Represent ProPresenter, OBS Studio, and YouTube Studio as software/service endpoints, not extra physical inventory rows. The live-streaming PC is the physical host for OBS Studio and receives the NDI video input from the network; it also provides USB audio to TF1 CH 1/2. The YouTube Studio service is external. Grouped quantities do not imply individually tracked units.
 
 ### 3.2 Ports and Channels
 
 Define explicit ports for each device. A port must have a stable ID, display name, and direction (`input`, `output`, or `bidirectional`). Include applicable medium, connector/interface or protocol, channel or bus identifier, and optional notes. The model must support physical interfaces, logical audio channels/buses, and network interfaces. Signal domains are defined on connections.
 
 The model must support, at minimum, the starter audio labels **PC CH 1**, **CH 5**, **CH 22**, **Key L/R CH 23/24**, **WL1 CH 25**, **RX1/WL2 CH 26**, **Vox2 CH 27/32**, **AUX 1**, **Master**, and **Matrix 1/2**, plus HDMI, SDI, and network interfaces. Preserve the channel/bus identifier as structured port metadata, not only as display text. These names describe the required concepts; spelling and additional descriptive labels in the maintained configuration remain authoritative.
+
+The ingested TF1 patch uses USB audio from the Streaming PC for CH 1/2 and Dante for channels CH 3–21 and CH 23–24, while legacy analog inputs CH 22 and CH 25–32 are marked deprecated in the configuration. It also records stereo AUX buses, Matrix 1/2 Dante outputs, and other outputs from the pasted TF1 map. Treat these labels as the current imported patch data, not as independently verified console settings.
 
 ### 3.3 Connections
 
@@ -60,7 +64,7 @@ Represent each connection as a directed link from an output-capable port to an i
 - Source and destination device/port references
 - One or more domains, stored as a list: `audio`, `video`, `control`, and/or `stream`
 - Medium: `analog`, `digital`, or `ip`
-- Protocol/signal label, such as `HDMI`, `SDI`, `NDI`, `Dante`, `Analog Audio`, or `RTMP`
+- Protocol/signal label, such as `HDMI`, `SDI`, `NDI`, `Dante`, `USB Audio`, `Analog Audio`, or `RTMP`
 - Optional operational notes
 
 A connection may carry multiple domains. For example, an OBS-to-YouTube RTMP connection may be tagged `audio`, `video`, and `stream`. Domain tags describe the signal function; medium and protocol describe how it is transported. A connection is eligible for a domain filter when it has any selected domain.
@@ -69,21 +73,23 @@ Named filter presets may be stored with the configuration, separately from layou
 
 Use optional notes to document relevant signal behavior where confirmed by the maintained configuration. Illustrative behaviors include:
 
-- Long-run SDI transport between the front and back racks.
+- Long-run SDI transport from the front converter directly to the Blackmagic SDI input; the back-rack SDI-to-HDMI converter is bypassed.
 - Blackmagic program SDI output routed through the grouped SDI-to-HDMI adapters to the six sanctuary TVs. The exact SDI output fan-out and cable mapping are not yet specified.
-- Blackmagic program HDMI output converted to NDI over the network for OBS streaming; NDI is not used for TV distribution.
+- Blackmagic SDI output converted to HDMI, then to NDI by the Magewell encoder; NDI travels over the network to the Streaming PC. NDI is not used for TV distribution.
 - Embedded SDI audio is muted/unused.
 - Yamaha TF1 Matrix 1/2 routes via Dante to OBS.
 
 The initial signal-path baseline is:
 
-1. Stage Laptop video passes through the front-rack HDMI-to-SDI converter, the long SDI run, and the back-rack SDI-to-HDMI converter to the Blackmagic Switcher stage input. ProPresenter PC HDMI feeds the switcher's ProPresenter input.
-2. The switcher's program HDMI output feeds the HDMI-to-NDI encoder; NDI travels over the sanctuary network to OBS. This is the streaming-video path.
-3. The switcher's program SDI output feeds the grouped six SDI-to-HDMI adapters, whose HDMI outputs feed the six grouped sanctuary TVs. This is the TV path; do not substitute NDI decoders or invent individual SDI fan-out/cable mappings that have not been confirmed.
-4. Stage Laptop audio feeds TF1 **PC CH 1**. The instrument/microphone group feeds TF1 **CH 5**, **CH 22**, **CH 23/24**, **CH 25**, **CH 26**, and **CH 27/32** according to the configured source labels.
-5. TF1 **Master** feeds the main amplifier and main speakers. TF1 **AUX 1** feeds the monitor amplifier and stage/foyer speakers. TF1 **Matrix 1/2** is sent over Dante through the network to OBS. OBS sends the program stream to the external YouTube Studio ingest endpoint using RTMP.
+1. Stage Laptop video passes through the front-rack HDMI-to-SDI converter and long SDI run directly to the Blackmagic SDI input. Bypass the back-rack SDI-to-HDMI decoder on this route. ProPresenter PC HDMI passes through its own HDMI-to-SDI converter to a second Blackmagic SDI input.
+2. The Blackmagic Smart Videohub 12×12 has SDI inputs/outputs and Ethernet control only. Its SDI output feeds an SDI-to-HDMI converter, then the Magewell HDMI-to-NDI encoder; NDI travels over the sanctuary network to the Streaming PC NDI input, where OBS Studio runs.
+3. A Blackmagic SDI output feeds the grouped six SDI-to-HDMI adapters, whose HDMI outputs feed the six grouped sanctuary TVs. This is the TV path; do not substitute NDI decoders or invent individual SDI output assignments/cable mappings that have not been confirmed.
+4. The Stage Laptop provides video over HDMI only. The Streaming PC provides USB audio to TF1 **CH 1/2**. The confirmed Yamaha Tio1608-D stage box receives analog stage microphone/instrument inputs and sends them over Dante through the network to the TF1; its exact channel patch remains unconfirmed.
+5. TF1 **Master** feeds the main amplifier and main speakers. The draft routes TF1 **AUX 1** to the monitor amplifier and stage/foyer speakers, pending confirmation against **AUX 7 (Floor)**. TF1 **Matrix 1/2** is sent over Dante through the network to OBS. OBS sends the program stream to the external YouTube Studio ingest endpoint using RTMP.
 
 This is the starter routing intent, not permission to assume undocumented connector assignments, cable counts, or fan-out details. Keep uncertain details in notes and mark them as unconfirmed.
+
+When importing a manually updated configuration, preserve its `ingestionMetadata` provenance and pending confirmations. Resolve structural schema errors, but do not convert unresolved equipment/routing statements into verified facts. The Blackmagic Switcher is identified as the Smart Videohub 12×12; it is an SDI router with Ethernet control only, not an NDI encoder. The monitor amplifier route remains pending confirmation between TF1 AUX 1 and AUX 7 (Floor).
 
 ### 3.4 Physical Layout
 
@@ -144,6 +150,8 @@ Configuration files must support adding, changing, and removing devices, ports, 
 - Provide a clear fallback appearance for additional protocols.
 - Clicking a device, connection, or physical region must update the right-side inspector with that object's properties. Preserve its existing metadata, signal path, and notes.
 - Support a marquee drag selection on both the logical and physical canvases. Show a property summary for every selected object in the right-side inspector, including common attributes such as protocol/endpoints for connections and parent/coordinates/dimensions for regions. Shift-click may add or remove individual objects from the selection.
+- Show device, port, region, placement, and connection notes in hover tooltips where an object is represented in the UI; tooltips supplement, not replace, the full inspector details.
+- Allow the right-side panel to be hidden and restored in each view to reclaim canvas/table space; clearly label the toggle and preserve the current selection.
 - Allow highlighting of upstream/downstream paths.
 
 ### 4.4 Navigation and Layout

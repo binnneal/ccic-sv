@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "1.1.0",
+  "schemaVersion": "1.4.0-draft",
   "site": {
     "id": "ccic-sv",
     "name": "CCIC-SV Sanctuary & Streaming Booth",
@@ -10,7 +10,8 @@
       "Sanctuary",
       "Streaming Booth",
       "Cloud"
-    ]
+    ],
+    "notes": "Main auditorium Chinese Sunday service context: estimated ~45'x82' (~3,700 sq ft), ~190-210 seats."
   },
   "devices": [
     {
@@ -18,7 +19,7 @@
       "name": "Stage Laptop",
       "zone": "Stage",
       "category": "source",
-      "notes": "Laptop (Placeholder) connected to the HDMI cable on stage",
+      "notes": "Stage Laptop has HDMI output only; no separate audio or Dante/network interface is configured.",
       "ports": [
         {
           "id": "hdmi_out",
@@ -26,20 +27,12 @@
           "direction": "output",
           "medium": "digital",
           "protocol": "HDMI"
-        },
-        {
-          "id": "audio_out",
-          "label": "Audio Out",
-          "direction": "output",
-          "medium": "analog",
-          "protocol": "Analog Audio",
-          "channel": "CH 1"
         }
       ]
     },
     {
       "id": "sdi_conv_front",
-      "name": "SDI Converter (Front Rack)",
+      "name": "HDMI to SDI Converter",
       "zone": "Front Rack",
       "category": "converter",
       "notes": "Embedded SDI audio is carried on the wire but kept muted/unused in switcher/OBS.",
@@ -62,9 +55,10 @@
     },
     {
       "id": "sdi_conv_back",
-      "name": "SDI Converter / Decoder (Back)",
+      "name": "SDI to HDMI Converter",
       "zone": "Control Booth",
       "category": "converter",
+      "notes": "Bypassed in the current stage-video route; the long SDI run connects directly to the SDI-only Blackmagic router.",
       "ports": [
         {
           "id": "sdi_in",
@@ -99,36 +93,22 @@
       ]
     },
     {
-      "id": "blackmagic_switcher",
-      "name": "Blackmagic Switcher",
+      "id": "propresenter_sdi_conv",
+      "name": "ProPresenter HDMI-to-SDI Converter",
       "zone": "Control Booth",
-      "category": "switcher",
-      "notes": "Program HDMI feeds the NDI encoder for streaming; program SDI feeds the SDI-to-HDMI adapter group for the sanctuary TVs.",
+      "category": "converter",
+      "notes": "Converts ProPresenter HDMI output to SDI for the Blackmagic SDI input; exact model not recorded.",
       "ports": [
         {
-          "id": "in_stage",
-          "label": "Input 1 (Stage)",
+          "id": "hdmi_in",
+          "label": "HDMI In",
           "direction": "input",
-          "medium": "digital",
-          "protocol": "HDMI"
-        },
-        {
-          "id": "in_slides",
-          "label": "Input 2 (ProPresenter)",
-          "direction": "input",
-          "medium": "digital",
-          "protocol": "HDMI"
-        },
-        {
-          "id": "hdmi_out",
-          "label": "Program HDMI Out",
-          "direction": "output",
           "medium": "digital",
           "protocol": "HDMI"
         },
         {
           "id": "sdi_out",
-          "label": "Program SDI Out",
+          "label": "SDI Out",
           "direction": "output",
           "medium": "digital",
           "protocol": "SDI"
@@ -136,10 +116,65 @@
       ]
     },
     {
-      "id": "ndi_encoder",
-      "name": "HDMI-to-NDI Encoder",
+      "id": "blackmagic_switcher",
+      "name": "Blackmagic Switcher",
+      "zone": "Control Booth",
+      "category": "switcher",
+      "notes": "Identified as the Blackmagic Smart Videohub 12×12. It has SDI inputs/outputs and Ethernet control only; it does not encode NDI. An SDI output feeds the TV adapters and an SDI-to-HDMI converter for Magewell; exact output assignments are not recorded.",
+      "ports": [
+        {
+          "id": "in_stage",
+          "label": "Input 1 (Stage)",
+          "direction": "input",
+          "medium": "digital",
+          "protocol": "SDI"
+        },
+        {
+          "id": "in_slides",
+          "label": "Input 2 (ProPresenter)",
+          "direction": "input",
+          "medium": "digital",
+          "protocol": "SDI"
+        },
+        {
+          "id": "sdi_out",
+          "label": "SDI Output (Routed Feed)",
+          "direction": "output",
+          "medium": "digital",
+          "protocol": "SDI"
+        }
+      ]
+    },
+    {
+      "id": "sdi_hdmi_magewell_conv",
+      "name": "SDI-to-HDMI Converter (Magewell Feed)",
       "zone": "Control Booth",
       "category": "converter",
+      "notes": "Converts a Blackmagic SDI output to HDMI for the Magewell NDI encoder; exact model and router output assignment are not recorded.",
+      "ports": [
+        {
+          "id": "sdi_in",
+          "label": "SDI In",
+          "direction": "input",
+          "medium": "digital",
+          "protocol": "SDI"
+        },
+        {
+          "id": "hdmi_out",
+          "label": "HDMI Out",
+          "direction": "output",
+          "medium": "digital",
+          "protocol": "HDMI"
+        }
+      ]
+    },
+    {
+      "id": "ndi_encoder",
+      "name": "Magewell HDMI-to-NDI Encoder",
+      "zone": "Control Booth",
+      "category": "converter",
+      "model": "Magewell",
+      "notes": "Generates the NDI video stream from HDMI supplied by the SDI-to-HDMI converter; exact model not recorded.",
       "ports": [
         {
           "id": "hdmi_in",
@@ -162,7 +197,7 @@
       "name": "Sanctuary Network Switch",
       "zone": "Sanctuary",
       "category": "network",
-      "notes": "Carries NDI video for OBS and Dante primary audio traffic; NDI is not used for TV distribution.",
+      "notes": "Carries Magewell NDI video to the Streaming PC and Dante primary audio traffic between Stage Box, Yamaha TF1, and OBS; NDI is not used for TV distribution.",
       "ports": [
         {
           "id": "ndi_in",
@@ -228,88 +263,611 @@
       ]
     },
     {
+      "id": "stage_box",
+      "name": "Stage Box (Dante)",
+      "zone": "Stage",
+      "category": "stagebox",
+      "notes": "Model: Yamaha Tio1608-D. Collects stage mics and instruments via analog XLR/TRS and sends them to Yamaha TF1 over Dante; exact channel patch remains to be verified.",
+      "ports": [
+        {
+          "id": "in_ch5",
+          "label": "Ac 1 / Guitar In",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "IN 5"
+        },
+        {
+          "id": "in_ch6",
+          "label": "Ac 2 In",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "IN 6"
+        },
+        {
+          "id": "in_ch17",
+          "label": "Vox 1 In",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "IN 17"
+        },
+        {
+          "id": "in_ch18",
+          "label": "Vox 2 In",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "IN 18"
+        },
+        {
+          "id": "in_ch19",
+          "label": "Vox 3 In",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "IN 19"
+        },
+        {
+          "id": "in_ch20",
+          "label": "Vox 4 In",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "IN 20"
+        },
+        {
+          "id": "in_ch23",
+          "label": "Key L In",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "IN 23"
+        },
+        {
+          "id": "in_ch24",
+          "label": "Key R In",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "IN 24"
+        },
+        {
+          "id": "dante_primary",
+          "label": "Dante Primary (Tx/Rx)",
+          "direction": "bidirectional",
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)"
+        }
+      ]
+    },
+    {
       "id": "yamaha_tf1",
       "name": "Yamaha TF1 Digital Mixing Console",
       "zone": "Control Booth",
       "category": "mixer",
+      "notes": "USB audio from the Streaming PC feeds CH 1/2. Dante channels CH 3–21 and CH 23/24 are active. Legacy analog duplicates are marked _old. Matrix 1 & 2 are Dante-patched to OBS.",
       "ports": [
         {
+          "id": "dante_in",
+          "label": "Dante Primary Link",
+          "direction": "bidirectional",
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)"
+        },
+        {
           "id": "ch_1",
-          "label": "PC CH 1",
+          "label": "Streaming PC L",
           "direction": "input",
-          "medium": "analog",
-          "protocol": "Analog Audio",
+          "medium": "digital",
+          "protocol": "USB Audio",
           "channel": "CH 1"
         },
         {
-          "id": "ch_5",
-          "label": "Guitar Input",
+          "id": "ch_2",
+          "label": "Streaming PC R",
           "direction": "input",
-          "medium": "analog",
-          "protocol": "Analog Audio",
+          "medium": "digital",
+          "protocol": "USB Audio",
+          "channel": "CH 2"
+        },
+        {
+          "id": "ch_3",
+          "label": "Vox 3",
+          "direction": "input",
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "CH 3"
+        },
+        {
+          "id": "ch_4",
+          "label": "Vox 4",
+          "direction": "input",
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "CH 4"
+        },
+        {
+          "id": "ch_5",
+          "label": "Ac 1",
+          "direction": "input",
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
           "channel": "CH 5"
         },
         {
-          "id": "ch_22",
-          "label": "RX2 Wireless Mic",
+          "id": "ch_6",
+          "label": "Ac 2",
           "direction": "input",
-          "medium": "analog",
-          "protocol": "Analog Audio",
-          "channel": "CH 22"
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "CH 6"
         },
         {
-          "id": "ch_23_24",
-          "label": "Key / Piano L/R",
+          "id": "ch_7",
+          "label": "Keys L",
           "direction": "input",
-          "medium": "analog",
-          "protocol": "Analog Audio",
-          "channel": "CH 23/24"
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "CH 7"
         },
         {
-          "id": "ch_25",
-          "label": "Pastor WL1",
+          "id": "ch_8",
+          "label": "Keys R",
           "direction": "input",
-          "medium": "analog",
-          "protocol": "Analog Audio",
-          "channel": "CH 25"
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "CH 8"
         },
         {
-          "id": "ch_26",
-          "label": "Vox 1 RX1/WL2",
+          "id": "ch_9",
+          "label": "MC 1",
           "direction": "input",
-          "medium": "analog",
-          "protocol": "Analog Audio",
-          "channel": "CH 26"
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "CH 9"
         },
         {
-          "id": "ch_27_32",
+          "id": "ch_10",
+          "label": "PA Bit",
+          "direction": "input",
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "CH 10"
+        },
+        {
+          "id": "ch_11",
+          "label": "Violin",
+          "direction": "input",
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "CH 11"
+        },
+        {
+          "id": "ch_12",
+          "label": "Bass",
+          "direction": "input",
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "CH 12"
+        },
+        {
+          "id": "ch_13",
+          "label": "ch13",
+          "direction": "input",
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "CH 13"
+        },
+        {
+          "id": "ch_14",
+          "label": "ch sp",
+          "direction": "input",
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "CH 14"
+        },
+        {
+          "id": "ch_15",
+          "label": "KICK In",
+          "direction": "input",
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "CH 15"
+        },
+        {
+          "id": "ch_16",
+          "label": "KICK out",
+          "direction": "input",
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "CH 16"
+        },
+        {
+          "id": "ch_17",
+          "label": "Vox 1",
+          "direction": "input",
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "CH 17"
+        },
+        {
+          "id": "ch_18",
           "label": "Vox 2",
           "direction": "input",
-          "medium": "analog",
-          "protocol": "Analog Audio",
-          "channel": "CH 27/32"
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "CH 18"
         },
         {
-          "id": "master_out",
-          "label": "Master Out",
-          "direction": "output",
+          "id": "ch_19",
+          "label": "Vox 3",
+          "direction": "input",
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "CH 19"
+        },
+        {
+          "id": "ch_20",
+          "label": "Vox 4",
+          "direction": "input",
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "CH 20"
+        },
+        {
+          "id": "ch_21",
+          "label": "Ac 1",
+          "direction": "input",
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "CH 21"
+        },
+        {
+          "id": "ch_22_old",
+          "label": "Ac 2_old",
+          "direction": "input",
           "medium": "analog",
-          "protocol": "Analog Audio"
+          "protocol": "Analog Audio",
+          "channel": "CH 22",
+          "status": "deprecated"
+        },
+        {
+          "id": "ch_23",
+          "label": "Key L",
+          "direction": "input",
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "CH 23"
+        },
+        {
+          "id": "ch_24",
+          "label": "Key R",
+          "direction": "input",
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "CH 24"
+        },
+        {
+          "id": "ch_25_old",
+          "label": "WL 1_old",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "CH 25",
+          "status": "deprecated"
+        },
+        {
+          "id": "ch_26_old",
+          "label": "WL 2_old",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "CH 26",
+          "status": "deprecated"
+        },
+        {
+          "id": "ch_27_old",
+          "label": "Vox 1_old",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "CH 27",
+          "status": "deprecated"
+        },
+        {
+          "id": "ch_28_old",
+          "label": "Bg 1_old",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "CH 28",
+          "status": "deprecated"
+        },
+        {
+          "id": "ch_29_old",
+          "label": "RX 2_old",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "CH 29",
+          "status": "deprecated"
+        },
+        {
+          "id": "ch_30_old",
+          "label": "RX 3_old",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "CH 30",
+          "status": "deprecated"
+        },
+        {
+          "id": "ch_31_old",
+          "label": "Bg 2_old",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "CH 31",
+          "status": "deprecated"
+        },
+        {
+          "id": "ch_32_old",
+          "label": "Vox 2_old",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "CH 32",
+          "status": "deprecated"
+        },
+        {
+          "id": "stin_1_l",
+          "label": "AUX (L)",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "STIN1L"
+        },
+        {
+          "id": "stin_1_r",
+          "label": "AUX (R)",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "STIN1R"
         },
         {
           "id": "aux_1",
-          "label": "AUX 1",
+          "label": "Aux 1",
           "direction": "output",
           "medium": "analog",
-          "protocol": "Analog Audio"
+          "protocol": "Analog Audio",
+          "channel": "AUX 1"
         },
         {
-          "id": "matrix_1_2_dante",
-          "label": "Matrix 1/2 (Dante Tx)",
+          "id": "aux_2",
+          "label": "Aux 2",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "AUX 2"
+        },
+        {
+          "id": "aux_3",
+          "label": "Aux 3",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "AUX 3"
+        },
+        {
+          "id": "aux_4",
+          "label": "Aux 4",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "AUX 4"
+        },
+        {
+          "id": "aux_5",
+          "label": "Aux 5",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "AUX 5"
+        },
+        {
+          "id": "aux_6",
+          "label": "Aux 6",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "AUX 6"
+        },
+        {
+          "id": "aux_7",
+          "label": "Floor",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "AUX 7"
+        },
+        {
+          "id": "aux_8",
+          "label": "Aux 8",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "AUX 8"
+        },
+        {
+          "id": "aux_9",
+          "label": "Hall (L)",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "AUX 9"
+        },
+        {
+          "id": "aux_10",
+          "label": "Hall (R)",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "AUX 10"
+        },
+        {
+          "id": "aux_11",
+          "label": "ROOM (L)",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "AUX 11"
+        },
+        {
+          "id": "aux_12",
+          "label": "ROOM (R)",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "AUX 12"
+        },
+        {
+          "id": "aux_13",
+          "label": "PLATE (L)",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "AUX 13"
+        },
+        {
+          "id": "aux_14",
+          "label": "PLATE (R)",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "AUX 14"
+        },
+        {
+          "id": "aux_15",
+          "label": "ST 3K/4K (L)",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "AUX 15"
+        },
+        {
+          "id": "aux_16",
+          "label": "ST 3K/4K (R)",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "AUX 16"
+        },
+        {
+          "id": "aux_17",
+          "label": "Aux 17/18 (L)",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "AUX 17"
+        },
+        {
+          "id": "aux_18",
+          "label": "Aux 17/18 (R)",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "AUX 18"
+        },
+        {
+          "id": "aux_19",
+          "label": "Aux 19/20 (L)",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "AUX 19"
+        },
+        {
+          "id": "aux_20",
+          "label": "Aux 19/20 (R)",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "AUX 20"
+        },
+        {
+          "id": "matrix_1",
+          "label": "Matrix 1 (Dante Tx)",
           "direction": "output",
           "medium": "ip",
           "protocol": "IP (Dante Audio)",
-          "channel": "Matrix 1/2"
+          "channel": "MTRX1"
+        },
+        {
+          "id": "matrix_2",
+          "label": "Matrix 2 (Dante Tx)",
+          "direction": "output",
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "MTRX2"
+        },
+        {
+          "id": "matrix_3",
+          "label": "Matrix 3",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "MTRX3"
+        },
+        {
+          "id": "matrix_4",
+          "label": "Matrix 4",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "MTRX4"
+        },
+        {
+          "id": "st_l",
+          "label": "Stereo L",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "ST L"
+        },
+        {
+          "id": "st_r",
+          "label": "Stereo R",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "ST R"
+        },
+        {
+          "id": "sub",
+          "label": "Sub",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "SUB"
+        },
+        {
+          "id": "moni_l",
+          "label": "Monitor L",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "MONI L"
+        },
+        {
+          "id": "moni_r",
+          "label": "Monitor R",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "MONI R"
         }
       ]
     },
@@ -321,51 +879,43 @@
       "ports": [
         {
           "id": "out_ch5",
-          "label": "Guitar",
+          "label": "Guitar / Ac 1",
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
           "channel": "CH 5"
         },
         {
-          "id": "out_ch22",
-          "label": "Wireless 2.11",
+          "id": "out_ch6",
+          "label": "Ac 2",
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "CH 22"
+          "channel": "CH 6"
         },
         {
-          "id": "out_ch23_24",
-          "label": "Piano Mic",
-          "direction": "output",
-          "medium": "analog",
-          "protocol": "Analog Audio",
-          "channel": "CH 23/24"
-        },
-        {
-          "id": "out_ch25",
-          "label": "Pastor WL1",
-          "direction": "output",
-          "medium": "analog",
-          "protocol": "Analog Audio",
-          "channel": "CH 25"
-        },
-        {
-          "id": "out_ch26",
+          "id": "out_ch17",
           "label": "Vox 1",
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "CH 26"
+          "channel": "CH 17"
         },
         {
-          "id": "out_ch27_32",
+          "id": "out_ch18",
           "label": "Vox 2",
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "CH 27/32"
+          "channel": "CH 18"
+        },
+        {
+          "id": "out_ch23_24",
+          "label": "Key / Piano L/R",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "CH 23/24"
         }
       ]
     },
@@ -448,7 +998,7 @@
       "name": "Live Streaming PC",
       "zone": "Streaming Booth",
       "category": "source",
-      "notes": "Physical computer hosting OBS Studio.",
+      "notes": "Physical Streaming PC receives NDI video from the network and hosts OBS Studio; it also provides USB audio to TF1 CH 1/2.",
       "ports": [
         {
           "id": "ethernet",
@@ -456,6 +1006,21 @@
           "direction": "bidirectional",
           "medium": "ip",
           "protocol": "Ethernet"
+        },
+        {
+          "id": "ndi_in",
+          "label": "NDI Video In",
+          "direction": "input",
+          "medium": "ip",
+          "protocol": "IP (NDI Video)"
+        },
+        {
+          "id": "usb_audio_out",
+          "label": "USB Audio Out (L/R)",
+          "direction": "output",
+          "medium": "digital",
+          "protocol": "USB Audio",
+          "channel": "CH 1/2"
         }
       ]
     }
@@ -489,7 +1054,7 @@
           "direction": "input",
           "medium": "ip",
           "protocol": "IP (NDI Video)",
-          "hostPortId": "ethernet"
+          "hostPortId": "ndi_in"
         },
         {
           "id": "dante_rx",
@@ -539,20 +1104,10 @@
     {
       "id": "c2",
       "from": "sdi_conv_front.sdi_out",
-      "to": "sdi_conv_back.sdi_in",
-      "medium": "digital",
-      "protocol": "SDI",
-      "notes": "Long SDI run; embedded audio kept muted.",
-      "domains": [
-        "video"
-      ]
-    },
-    {
-      "id": "c3",
-      "from": "sdi_conv_back.hdmi_out",
       "to": "blackmagic_switcher.in_stage",
       "medium": "digital",
-      "protocol": "HDMI",
+      "protocol": "SDI",
+      "notes": "Long SDI run connects directly to Blackmagic; back SDI-to-HDMI decoder is bypassed. Embedded audio is kept muted.",
       "domains": [
         "video"
       ]
@@ -560,7 +1115,7 @@
     {
       "id": "c4",
       "from": "propresenter_app.hdmi_out",
-      "to": "blackmagic_switcher.in_slides",
+      "to": "propresenter_sdi_conv.hdmi_in",
       "medium": "digital",
       "protocol": "HDMI",
       "domains": [
@@ -568,8 +1123,29 @@
       ]
     },
     {
+      "id": "c4b",
+      "from": "propresenter_sdi_conv.sdi_out",
+      "to": "blackmagic_switcher.in_slides",
+      "medium": "digital",
+      "protocol": "SDI",
+      "domains": [
+        "video"
+      ]
+    },
+    {
       "id": "c5",
-      "from": "blackmagic_switcher.hdmi_out",
+      "from": "blackmagic_switcher.sdi_out",
+      "to": "sdi_hdmi_magewell_conv.sdi_in",
+      "medium": "digital",
+      "protocol": "SDI",
+      "notes": "SDI output assignment for the Magewell feed is not specified.",
+      "domains": [
+        "video"
+      ]
+    },
+    {
+      "id": "c5b",
+      "from": "sdi_hdmi_magewell_conv.hdmi_out",
       "to": "ndi_encoder.hdmi_in",
       "medium": "digital",
       "protocol": "HDMI",
@@ -593,7 +1169,7 @@
       "to": "sdi_hdmi_adapters_6tv.sdi_in",
       "medium": "digital",
       "protocol": "SDI",
-      "notes": "Grouped route; exact SDI output fan-out and cable mapping to the six adapters are not specified.",
+      "notes": "Grouped TV route; exact SDI output assignments and cable mapping to the six adapters are not specified.",
       "domains": [
         "video"
       ]
@@ -611,7 +1187,7 @@
     {
       "id": "c9",
       "from": "sanctuary_lan.ndi_obs_out",
-      "to": "obs_studio.ndi_in",
+      "to": "obs_pc.ndi_in",
       "medium": "ip",
       "protocol": "IP (NDI Video)",
       "domains": [
@@ -620,10 +1196,22 @@
     },
     {
       "id": "c10",
-      "from": "stage_laptop.audio_out",
+      "from": "obs_pc.usb_audio_out",
       "to": "yamaha_tf1.ch_1",
-      "medium": "analog",
-      "protocol": "Analog Audio",
+      "medium": "digital",
+      "protocol": "USB Audio",
+      "notes": "Streaming PC USB audio left channel to TF1 CH 1.",
+      "domains": [
+        "audio"
+      ]
+    },
+    {
+      "id": "c10b",
+      "from": "obs_pc.usb_audio_out",
+      "to": "yamaha_tf1.ch_2",
+      "medium": "digital",
+      "protocol": "USB Audio",
+      "notes": "Streaming PC USB audio right channel to TF1 CH 2.",
       "domains": [
         "audio"
       ]
@@ -631,7 +1219,7 @@
     {
       "id": "c11",
       "from": "stage_mics.out_ch5",
-      "to": "yamaha_tf1.ch_5",
+      "to": "stage_box.in_ch5",
       "medium": "analog",
       "protocol": "Analog Audio",
       "domains": [
@@ -640,8 +1228,8 @@
     },
     {
       "id": "c12",
-      "from": "stage_mics.out_ch22",
-      "to": "yamaha_tf1.ch_22",
+      "from": "stage_mics.out_ch6",
+      "to": "stage_box.in_ch6",
       "medium": "analog",
       "protocol": "Analog Audio",
       "domains": [
@@ -651,7 +1239,7 @@
     {
       "id": "c13",
       "from": "stage_mics.out_ch23_24",
-      "to": "yamaha_tf1.ch_23_24",
+      "to": "stage_box.in_ch23",
       "medium": "analog",
       "protocol": "Analog Audio",
       "domains": [
@@ -660,8 +1248,8 @@
     },
     {
       "id": "c14",
-      "from": "stage_mics.out_ch25",
-      "to": "yamaha_tf1.ch_25",
+      "from": "stage_mics.out_ch23_24",
+      "to": "stage_box.in_ch24",
       "medium": "analog",
       "protocol": "Analog Audio",
       "domains": [
@@ -670,8 +1258,8 @@
     },
     {
       "id": "c15",
-      "from": "stage_mics.out_ch26",
-      "to": "yamaha_tf1.ch_26",
+      "from": "stage_mics.out_ch17",
+      "to": "stage_box.in_ch17",
       "medium": "analog",
       "protocol": "Analog Audio",
       "domains": [
@@ -680,8 +1268,8 @@
     },
     {
       "id": "c16",
-      "from": "stage_mics.out_ch27_32",
-      "to": "yamaha_tf1.ch_27_32",
+      "from": "stage_mics.out_ch18",
+      "to": "stage_box.in_ch18",
       "medium": "analog",
       "protocol": "Analog Audio",
       "domains": [
@@ -690,7 +1278,7 @@
     },
     {
       "id": "c17",
-      "from": "yamaha_tf1.master_out",
+      "from": "yamaha_tf1.st_l",
       "to": "main_amp.in",
       "medium": "analog",
       "protocol": "Analog Audio",
@@ -729,8 +1317,18 @@
       ]
     },
     {
-      "id": "c21",
-      "from": "yamaha_tf1.matrix_1_2_dante",
+      "id": "c21a",
+      "from": "yamaha_tf1.matrix_1",
+      "to": "sanctuary_lan.dante_primary",
+      "medium": "ip",
+      "protocol": "IP (Dante Audio)",
+      "domains": [
+        "audio"
+      ]
+    },
+    {
+      "id": "c21b",
+      "from": "yamaha_tf1.matrix_2",
       "to": "sanctuary_lan.dante_primary",
       "medium": "ip",
       "protocol": "IP (Dante Audio)",
@@ -758,6 +1356,26 @@
         "audio",
         "video",
         "stream"
+      ]
+    },
+    {
+      "id": "c24",
+      "from": "stage_box.dante_primary",
+      "to": "sanctuary_lan.dante_primary",
+      "medium": "ip",
+      "protocol": "IP (Dante Audio)",
+      "domains": [
+        "audio"
+      ]
+    },
+    {
+      "id": "c25",
+      "from": "sanctuary_lan.dante_primary",
+      "to": "yamaha_tf1.dante_in",
+      "medium": "ip",
+      "protocol": "IP (Dante Audio)",
+      "domains": [
+        "audio"
       ]
     }
   ],
@@ -809,6 +1427,7 @@
       ],
       "media": [
         "analog",
+        "digital",
         "ip"
       ]
     },
@@ -825,5 +1444,28 @@
         "ip"
       ]
     }
-  ]
+  ],
+  "ingestionMetadata": {
+    "sourceOfTruthPrecedence": [
+      "screenshots in Audio Layout (WIP) - Yong",
+      "ccic-sv-setup.json (existing repo baseline)",
+      "CCIC-SV-Audio.drawio.pdf",
+      "text notes in Audio Layout (WIP) - Yong"
+    ],
+    "sourcesProcessed": [
+      "CCIC-SV-Audio.drawio.pdf",
+      "Audio Layout (WIP) - Yong (text/placeholders only; images not rendered)",
+      "TF1 63-port JSON map (pasted)",
+      "User confirmations (Streaming PC USB audio to TF1 CH 1/2; Yamaha Tio1608-D stage box; Blackmagic Smart Videohub 12×12)"
+    ],
+    "sourcesUnreadable": [
+      "Audio-Eq-Layout",
+      "Audio Layout (WIP) - Yong embedded screenshots"
+    ],
+    "pendingConfirmations": [
+      "Verify stage_box exact channel patch list",
+      "Verify yamaha_tf1.aux_7 (Floor) vs aux_1 for monitor_amp",
+      "Verify Blackmagic SDI output assignments/fan-out to TVs and Magewell"
+    ]
+  }
 }

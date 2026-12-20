@@ -10,25 +10,33 @@
     "yAxis": "down"
   },
   "canvas": {
-    "width": 1680,
+    "width": 1890,
     "height": 980
   },
   "positions": {
     "sdi_conv_front": {
       "x": 315,
-      "y": 400
+      "y": 130
     },
     "sdi_conv_back": {
-      "x": 525,
-      "y": 310
+      "x": 315,
+      "y": 850
     },
     "propresenter_pc": {
       "x": 105,
-      "y": 310
+      "y": 400
+    },
+    "propresenter_sdi_conv": {
+      "x": 315,
+      "y": 400
     },
     "blackmagic_switcher": {
-      "x": 735,
+      "x": 525,
       "y": 310
+    },
+    "sdi_hdmi_magewell_conv": {
+      "x": 735,
+      "y": 400
     },
     "ndi_encoder": {
       "x": 945,
@@ -36,51 +44,55 @@
     },
     "sanctuary_lan": {
       "x": 1155,
-      "y": 400
+      "y": 310
     },
     "sdi_hdmi_adapters_6tv": {
-      "x": 945,
+      "x": 735,
       "y": 580
     },
     "sanctuary_tvs": {
-      "x": 1155,
+      "x": 945,
       "y": 580
     },
     "yamaha_tf1": {
+      "x": 1575,
+      "y": 444.60971054319384
+    },
+    "stage_box": {
       "x": 315,
-      "y": 580
+      "y": 760
     },
     "stage_mics": {
       "x": 105,
-      "y": 490
+      "y": 760
     },
     "main_amp": {
-      "x": 525,
-      "y": 490
+      "x": 1680,
+      "y": 310
     },
     "monitor_amp": {
-      "x": 525,
+      "x": 1680,
       "y": 670
     },
     "main_speakers": {
-      "x": 735,
-      "y": 490
+      "x": 1785,
+      "y": 310
     },
     "stage_speakers": {
-      "x": 735,
+      "x": 1785,
       "y": 670
     },
     "obs_pc": {
-      "x": 105,
-      "y": 670
+      "x": 1365,
+      "y": 310
     },
     "obs_studio": {
       "x": 1365,
-      "y": 490
+      "y": 670
     },
     "youtube_studio": {
       "x": 1575,
-      "y": 490
+      "y": 670
     },
     "stage_laptop": {
       "x": 105,
@@ -88,7 +100,7 @@
     },
     "propresenter_app": {
       "x": 105,
-      "y": 850
+      "y": 580
     }
   }
 }

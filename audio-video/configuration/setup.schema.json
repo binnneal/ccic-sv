@@ -63,6 +63,7 @@
               "source",
               "converter",
               "mixer",
+              "stagebox",
               "switcher",
               "amplifier",
               "speaker",
@@ -365,6 +366,35 @@
             "type": "array",
             "items": {
               "type": "string"
+            }
+          }
+        },
+        "ingestionMetadata": {
+          "type": "object",
+          "properties": {
+            "sourceOfTruthPrecedence": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "sourcesProcessed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "sourcesUnreadable": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "pendingConfirmations": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           }
         }
