@@ -3,14 +3,35 @@ import { setup as bundledSetup, validateSetup } from "./validation.js";
 import bundledLogicalLayout from "../../configuration/logical-layout.json";
 import bundledPhysicalLayout from "../../configuration/physical-layout.json";
 import {
+  classifyLogicalLanes,
   createLogicalPositions,
   getLogicalLoopConnectionIds,
   getLogicalCanvas,
+  LOGICAL_LANES,
   resolvePhysicalLayout,
   validateLogicalLayout
 } from "./layouts.js";
-import { applyDeviceBatchEdit, renameDeviceId } from "./configuration-editing.js";
-import { getLogicalEntities } from "./configuration-model.js";
+import {
+  addDeviceCategory,
+  applyDeviceBatchEdit,
+  renameDeviceCategory,
+  renameDeviceId
+} from "./configuration-editing.js";
+import {
+  getDeviceCategories,
+  getLogicalEntities,
+  normalizeDeviceCategory
+} from "./configuration-model.js";
+
+const PHYSICAL_VIEWBOX_MARGIN = 4;
+const SIGNAL_DOMAINS = ["audio", "video", "control", "stream"];
+let layoutSaveTimer = null;
+let queuedLayoutSave = false;
+
+function zoomModifierLabel() {
+  const platform = navigator.userAgentData?.platform ?? navigator.platform ?? navigator.userAgent ?? "";
+  return /mac|iphone|ipad|ipod/i.test(platform) ? "⌘" : "Ctrl";
+}
 
 const app = document.querySelector("#app");
 let setup = structuredClone(bundledSetup);
@@ -19,6 +40,7 @@ let physicalLayout = structuredClone(bundledPhysicalLayout);
 let deviceById = new Map();
 let entityById = new Map();
 let connectionCounts = new Map();
+let deviceDomainsById = new Map();
 const originalLogicalLayout = structuredClone(logicalLayout);
 const originalPhysicalLayout = structuredClone(physicalLayout);
 let fileVersions = null;
@@ -40,16 +62,13 @@ const state = {
   traceConnectionIds: new Set(),
   traceDirection: null,
   deviceSearch: "",
-  deviceCategory: "all",
   deviceZone: "all",
+  lastZoomedZone: "all",
   inventorySort: { field: "name", direction: 1 },
   selectedDeviceIds: new Set(),
   selectionAnchorId: null,
   inventoryPageSize: 25,
-  activePresetId: setup.views.find((view) => view.id === "all")?.id ?? setup.views[0]?.id,
-  activeMedium: "all",
-  activeProtocol: "all",
-  showUnconnected: false,
+  activeDomains: new Set(SIGNAL_DOMAINS),
   logicalPositions: structuredClone(logicalLayout.positions),
   physicalLayout: structuredClone(originalPhysicalLayout),
   logicalCamera: { x: 0, y: 0, scale: 1 },
@@ -59,7 +78,14 @@ const state = {
   contextMenu: null,
   placementCandidateId: null,
   pendingPlacement: null,
-  showSidePanel: true
+  placingDeviceId: null,
+  dragTargetRegionId: null,
+  physicalSidebarTab: "equipment",
+  inspectorPortSearch: "",
+  inspectorPortFilter: "connected",
+  showSidePanel: true,
+  logicalDetailsOpen: false,
+  logicalNeedsFit: true
 };
 
 rebuildDeviceIndexes();
@@ -76,15 +102,49 @@ document.addEventListener("pointerdown", (event) => {
 app.innerHTML = `<main class="boot-screen"><span class="brand-mark" aria-hidden="true">AV</span><p>Loading configuration…</p></main>`;
 initializeApp();
 
+function inferPortDomains(ports = []) {
+  const inferred = new Set();
+  for (const port of ports) {
+    const protocol = String(port.protocol ?? "").toLowerCase();
+    if (protocol.includes("rtmp")) {
+      inferred.add("audio");
+      inferred.add("video");
+      inferred.add("stream");
+    } else if (protocol.includes("hdmi") || protocol.includes("sdi") || protocol.includes("ndi")) {
+      inferred.add("video");
+    } else if (protocol.includes("audio") || protocol.includes("dante") || protocol.includes("speaker")) {
+      inferred.add("audio");
+    } else if (protocol.includes("control") || protocol.includes("midi") || protocol.includes("dmx")) {
+      inferred.add("control");
+    }
+  }
+  return inferred;
+}
+
 function rebuildDeviceIndexes() {
   deviceById = new Map(setup.devices.map((device) => [device.id, device]));
   entityById = new Map(getLogicalEntities(setup).map((entity) => [entity.id, entity]));
   connectionCounts = new Map();
+  const entityDomains = new Map();
   for (const connection of setup.connections) {
     for (const endpoint of [connection.from, connection.to]) {
       const deviceId = endpointDeviceId(endpoint);
       connectionCounts.set(deviceId, (connectionCounts.get(deviceId) ?? 0) + 1);
+      if (!entityDomains.has(deviceId)) entityDomains.set(deviceId, new Set());
+      for (const domain of connection.domains ?? []) entityDomains.get(deviceId).add(domain);
     }
+  }
+  for (const endpoint of setup.softwareEndpoints ?? []) {
+    if (!endpoint.hostDeviceId) continue;
+    const hosted = entityDomains.get(endpoint.id);
+    if (!hosted?.size) continue;
+    if (!entityDomains.has(endpoint.hostDeviceId)) entityDomains.set(endpoint.hostDeviceId, new Set());
+    for (const domain of hosted) entityDomains.get(endpoint.hostDeviceId).add(domain);
+  }
+  deviceDomainsById = new Map();
+  for (const device of setup.devices) {
+    const domains = entityDomains.get(device.id);
+    deviceDomainsById.set(device.id, domains?.size ? domains : inferPortDomains(device.ports));
   }
 }
 
@@ -100,6 +160,7 @@ async function initializeApp() {
       state.logicalFlowDirection = logicalLayout.flowDirection ?? "left-to-right";
       state.logicalPositions = structuredClone(logicalLayout.positions);
       state.physicalLayout = structuredClone(physicalLayout);
+      state.activeDomains = new Set(SIGNAL_DOMAINS);
       editorState.available = true;
       editorState.message = "Local editor connected · changes save to this checkout.";
     } else {
@@ -181,9 +242,20 @@ function renderApp() {
 
   for (const tab of app.querySelectorAll("[data-page]")) {
     tab.addEventListener("click", () => {
-      state.page = tab.dataset.page;
-      state.moveNode = false;
-      renderApp();
+      const targetPage = tab.dataset.page;
+      const navigate = () => {
+        flushLayoutSave();
+        state.page = targetPage;
+        state.moveNode = false;
+        state.placingDeviceId = null;
+        renderApp();
+      };
+      const dirtyForm = app.querySelector(".modal-backdrop [data-device-form][data-dirty='true'], .modal-backdrop [data-batch-edit-form][data-dirty='true'], .modal-backdrop [data-region-form][data-dirty='true']");
+      if (dirtyForm) {
+        closeModal(false, navigate);
+        return;
+      }
+      navigate();
     });
   }
 
@@ -192,7 +264,11 @@ function renderApp() {
   if (state.page === "logical") renderLogical(workspace);
   if (state.page === "physical") renderPhysical(workspace);
   workspace.querySelector("[data-action='toggle-side-panel']")?.addEventListener("click", () => {
-    state.showSidePanel = !state.showSidePanel;
+    if (state.page === "logical") {
+      state.logicalDetailsOpen = !state.logicalDetailsOpen;
+    } else {
+      state.showSidePanel = !state.showSidePanel;
+    }
     renderApp();
   });
   renderRepositoryStatus();
@@ -372,13 +448,107 @@ function showModal(title, content) {
   return backdrop.querySelector(".app-modal");
 }
 
-function closeModal(force = false) {
-  const backdrop = app.querySelector(".modal-backdrop");
-  if (!backdrop) return;
+function showConfirmOverlay({ title, message, details = [], buttons }) {
+  app.querySelector(".confirm-overlay")?.remove();
+  const overlay = document.createElement("div");
+  overlay.className = "modal-backdrop confirm-overlay";
+  const dialog = document.createElement("section");
+  dialog.className = "app-modal confirm-modal";
+  dialog.setAttribute("role", "alertdialog");
+  dialog.setAttribute("aria-modal", "true");
+  dialog.setAttribute("aria-labelledby", "confirm-modal-title");
+
+  const header = document.createElement("header");
+  header.className = "modal-header";
+  const heading = document.createElement("h2");
+  heading.id = "confirm-modal-title";
+  heading.textContent = title;
+  header.append(heading);
+
+  const body = document.createElement("div");
+  body.className = "modal-body";
+  const paragraph = document.createElement("p");
+  paragraph.textContent = message;
+  body.append(paragraph);
+
+  if (details.length) {
+    const list = document.createElement("ul");
+    list.className = "changed-file-list";
+    for (const item of details) {
+      const li = document.createElement("li");
+      li.textContent = item;
+      list.append(li);
+    }
+    body.append(list);
+  }
+
+  const actions = document.createElement("div");
+  actions.className = "form-actions";
+  const dismiss = () => overlay.remove();
+  for (const config of buttons) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = config.className ?? "secondary-button";
+    btn.textContent = config.label;
+    if (config.testId) btn.dataset.confirmAction = config.testId;
+    btn.addEventListener("click", () => {
+      dismiss();
+      config.onClick?.();
+    });
+    actions.append(btn);
+  }
+  body.append(actions);
+  dialog.append(header, body);
+  overlay.append(dialog);
+  overlay.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      dismiss();
+    }
+  });
+  app.append(overlay);
+  actions.querySelector("button")?.focus();
+}
+
+function closeModal(force = false, onClosed = null) {
+  const backdrop = app.querySelector(".modal-backdrop:not(.confirm-overlay)");
+  if (!backdrop) {
+    onClosed?.();
+    return;
+  }
   const form = backdrop.querySelector("[data-device-form], [data-batch-edit-form], [data-region-form]");
   const placementPicker = backdrop.querySelector(".placement-device-list");
-  if (!force && form?.dataset.dirty === "true" &&
-      !window.confirm("Discard the unsaved configuration edits?")) return;
+  if (!force && form?.dataset.dirty === "true") {
+    showConfirmOverlay({
+      title: "Unsaved configuration edits",
+      message: "Save your edits to the local configuration before leaving, or discard them?",
+      buttons: [
+        {
+          label: "Cancel",
+          className: "secondary-button",
+          testId: "cancel"
+        },
+        {
+          label: "Discard",
+          className: "danger-button",
+          testId: "discard",
+          onClick: () => closeModal(true, onClosed)
+        },
+        {
+          label: "Save",
+          className: "primary-button",
+          testId: "save",
+          onClick: () => {
+            form._afterSave = onClosed;
+            form.requestSubmit();
+          }
+        }
+      ]
+    });
+    return;
+  }
+  app.querySelector(".confirm-overlay")?.remove();
   backdrop.remove();
   if (form) {
     editorState.pendingChanges = false;
@@ -389,6 +559,114 @@ function closeModal(force = false) {
     state.placementCandidateId = null;
     if (state.page === "physical") renderPhysicalScene(app.querySelector("#workspace"));
   }
+  onClosed?.();
+}
+
+function renderCategoryControlMarkup({
+  label = "Type",
+  categories,
+  selectedCategory = "",
+  defaultRenameFrom = "",
+  allowUnchanged = false
+}) {
+  const renameDefault = defaultRenameFrom || selectedCategory || categories[0] || "";
+  return `
+    <div class="category-editor-field form-span-2" data-category-control data-category-mode="existing">
+      <div class="category-editor-header">
+        <span class="field-label">${escapeHtml(label)}</span>
+        <div class="category-mode-tabs" role="group" aria-label="${escapeHtml(label)} action">
+          <button type="button" class="category-mode-btn active" data-category-mode-btn="existing" aria-pressed="true">Existing</button>
+          <button type="button" class="category-mode-btn" data-category-mode-btn="new" aria-pressed="false">＋ New type</button>
+          <button type="button" class="category-mode-btn" data-category-mode-btn="rename" aria-pressed="false">Rename type</button>
+        </div>
+      </div>
+      <div class="category-mode-panel" data-category-panel="existing">
+        <select name="category" aria-label="${escapeHtml(label)}" ${allowUnchanged ? "" : "required"}>
+          ${allowUnchanged ? `<option value="" ${!selectedCategory ? "selected" : ""}>Leave unchanged</option>` : ""}
+          ${categories.map((item) => `<option value="${escapeHtml(item)}" ${item === selectedCategory ? "selected" : ""}>${escapeHtml(titleCase(item))}</option>`).join("")}
+        </select>
+      </div>
+      <div class="category-mode-panel" data-category-panel="new" hidden>
+        <input type="text" name="newCategory" maxlength="64" placeholder="e.g. Camera, Wireless Mic" aria-label="New device type name">
+        <small class="category-hint" data-new-category-preview>Enter a new type name (saved as lowercase key, e.g. wireless_mic).</small>
+      </div>
+      <div class="category-mode-panel category-rename-grid" data-category-panel="rename" hidden>
+        <label>Existing type<select name="renameCategoryFrom">${categories.map((item) => `<option value="${escapeHtml(item)}" ${item === renameDefault ? "selected" : ""}>${escapeHtml(titleCase(item))}</option>`).join("")}</select></label>
+        <label>Rename to<input type="text" name="renameCategoryTo" maxlength="64" placeholder="New type name"></label>
+        <small class="category-hint form-span-2" data-rename-category-preview></small>
+      </div>
+    </div>
+  `;
+}
+
+function bindCategoryControl(form, { allowUnchanged = false } = {}) {
+  const control = form.querySelector("[data-category-control]");
+  if (!control) return;
+  const existingSelect = control.querySelector('select[name="category"]');
+  const newInput = control.querySelector('input[name="newCategory"]');
+  const newPreview = control.querySelector("[data-new-category-preview]");
+  const renameFromSelect = control.querySelector('select[name="renameCategoryFrom"]');
+  const renameToInput = control.querySelector('input[name="renameCategoryTo"]');
+  const renamePreview = control.querySelector("[data-rename-category-preview]");
+
+  const updateNewPreview = () => {
+    const normalized = normalizeDeviceCategory(newInput.value);
+    if (!newInput.value.trim()) {
+      newPreview.textContent = "Enter a new type name (saved as lowercase key, e.g. wireless_mic).";
+      return;
+    }
+    if (!normalized) {
+      newPreview.textContent = "Use letters or numbers for the type name.";
+      return;
+    }
+    newPreview.textContent = `Saved as "${normalized}" · shown as "${titleCase(normalized)}".`;
+  };
+
+  const updateRenamePreview = () => {
+    const fromCat = renameFromSelect.value;
+    const count = setup.devices.filter((device) => device.category === fromCat).length;
+    const normalized = normalizeDeviceCategory(renameToInput.value);
+    const targetText = normalized ? ` → "${titleCase(normalized)}" (${normalized})` : "";
+    const converterNote = fromCat === "converter"
+      ? ' Note: inline converter map styling applies specifically to "converter".'
+      : "";
+    renamePreview.textContent = `Renames "${titleCase(fromCat)}"${targetText} across ${count} device group${count === 1 ? "" : "s"}.${converterNote}`;
+  };
+
+  const setMode = (mode) => {
+    control.dataset.categoryMode = mode;
+    control.querySelectorAll("[data-category-mode-btn]").forEach((btn) => {
+      const active = btn.dataset.categoryModeBtn === mode;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+    control.querySelectorAll("[data-category-panel]").forEach((panel) => {
+      panel.hidden = panel.dataset.categoryPanel !== mode;
+    });
+    existingSelect.required = !allowUnchanged && mode === "existing";
+    newInput.required = mode === "new";
+    renameToInput.required = mode === "rename";
+    if (mode === "new") {
+      updateNewPreview();
+      newInput.focus();
+    } else if (mode === "rename") {
+      if (existingSelect.value) renameFromSelect.value = existingSelect.value;
+      updateRenamePreview();
+      renameToInput.focus();
+    }
+  };
+
+  control.querySelectorAll("[data-category-mode-btn]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setMode(btn.dataset.categoryModeBtn);
+      markDeviceFormDirty(form);
+    });
+  });
+  newInput.addEventListener("input", updateNewPreview);
+  renameFromSelect.addEventListener("change", updateRenamePreview);
+  renameToInput.addEventListener("input", updateRenamePreview);
+  updateNewPreview();
+  updateRenamePreview();
 }
 
 function showDeviceForm(deviceId = null, placement = null) {
@@ -398,42 +676,100 @@ function showDeviceForm(deviceId = null, placement = null) {
   }
   const device = deviceId ? deviceById.get(deviceId) : null;
   const zones = setup.site.zones ?? [...new Set(setup.devices.map((item) => item.zone))];
-  const categories = ["source", "converter", "mixer", "switcher", "amplifier", "speaker", "network", "streaming", "display"];
+  const categories = getDeviceCategories(setup);
   const portRows = device?.ports.map(renderPortRow).join("") ?? "";
   const zone = device?.zone ?? placement?.zone ?? zones[0] ?? "";
+  const showPortFilter = (device?.ports.length ?? 0) > 6;
   const modal = showModal(device ? "Edit device group" : "Create device group", `
     <form class="device-form" data-device-form>
       <p class="form-intro">Changes are validated and saved to the local repository configuration. They are not submitted automatically.</p>
       <div class="form-grid">
         <label>Device ID<input name="id" value="${escapeHtml(device?.id ?? "")}" placeholder="generated_from_name" pattern="[a-zA-Z0-9_\\-]+"></label>
         <label>Device name<input name="name" value="${escapeHtml(device?.name ?? "")}" required maxlength="120"></label>
-        <label>Type<select name="category" required>${categories.map((item) => `<option value="${item}" ${item === device?.category ? "selected" : ""}>${escapeHtml(titleCase(item))}</option>`).join("")}</select></label>
+        ${renderCategoryControlMarkup({
+          label: "Type",
+          categories,
+          selectedCategory: device?.category ?? categories[0] ?? "source",
+          defaultRenameFrom: device?.category ?? categories[0] ?? "source",
+          allowUnchanged: false
+        })}
         <label>Location / zone<select name="zone" required>${zones.map((item) => `<option value="${escapeHtml(item)}" ${item === zone ? "selected" : ""}>${escapeHtml(item)}</option>`).join("")}</select></label>
         <label>Model<input name="model" value="${escapeHtml(device?.model ?? "")}" maxlength="120"></label>
         <label>Grouped quantity<input name="quantity" type="number" min="1" step="1" value="${device?.quantity ?? ""}" placeholder="Optional"></label>
       </div>
       <label class="form-wide">Notes<textarea name="notes" rows="3" maxlength="1000">${escapeHtml(device?.notes ?? "")}</textarea></label>
       <section class="port-editor-section">
-        <div class="form-section-heading"><div><h3>Ports</h3><p>Keep existing IDs for ports used by connections.</p></div><button type="button" class="secondary-button" data-add-port>＋ Add port</button></div>
+        <div class="form-section-heading"><div><h3>Ports (<span data-port-count>${device?.ports.length ?? 0}</span>)</h3><p>Keep existing IDs for ports used by connections.</p></div><button type="button" class="secondary-button" data-add-port>＋ Add port</button></div>
+        <div class="port-filter-bar" data-port-filter-bar ${showPortFilter ? "" : "hidden"}>
+          <input type="search" data-form-port-search placeholder="Filter ports by ID, label, channel, protocol…" aria-label="Filter editable ports">
+          <select data-form-port-direction aria-label="Filter ports by direction">
+            <option value="all">All directions</option>
+            <option value="input">Inputs</option>
+            <option value="output">Outputs</option>
+            <option value="bidirectional">Bidirectional</option>
+          </select>
+          <span class="port-filter-status" data-form-port-status></span>
+        </div>
         <div class="port-editor-list">${portRows}</div>
       </section>
       <div class="form-error" id="device-form-errors" role="alert" hidden></div>
-      <div class="form-actions"><button type="button" class="secondary-button" data-cancel-form>Cancel</button><button type="submit" class="primary-button">${editorState.saving ? "Saving…" : "Save to local config"}</button></div>
+      <div class="form-actions sticky-form-actions"><button type="button" class="secondary-button" data-cancel-form>Cancel</button><button type="submit" class="primary-button">${editorState.saving ? "Saving…" : "Save to local config"}</button></div>
     </form>
   `);
   const form = modal.querySelector("[data-device-form]");
   form.dataset.originalId = device?.id ?? "";
-  form.addEventListener("input", () => markDeviceFormDirty(form));
-  form.addEventListener("change", () => markDeviceFormDirty(form));
+  bindCategoryControl(form, { allowUnchanged: false });
+  const portSearch = modal.querySelector("[data-form-port-search]");
+  const portDirFilter = modal.querySelector("[data-form-port-direction]");
+  const portStatus = modal.querySelector("[data-form-port-status]");
+  const portFilterBar = modal.querySelector("[data-port-filter-bar]");
+  const portCount = modal.querySelector("[data-port-count]");
+  const applyFormPortFilter = () => {
+    const rows = [...modal.querySelectorAll(".port-editor-row")];
+    portCount.textContent = String(rows.length);
+    portFilterBar.hidden = rows.length <= 6 && !portSearch.value.trim() && portDirFilter.value === "all";
+    const query = portSearch.value.trim().toLowerCase();
+    const direction = portDirFilter.value;
+    let shown = 0;
+    for (const row of rows) {
+      const dirValue = row.querySelector('[data-port-field="direction"]').value;
+      const matchesDir = direction === "all" || dirValue === direction;
+      const hay = ["id", "label", "protocol", "channel", "notes"]
+        .map((field) => row.querySelector(`[data-port-field="${field}"]`)?.value ?? "")
+        .join(" ")
+        .toLowerCase();
+      const matchesQuery = !query || hay.includes(query);
+      const visible = matchesDir && matchesQuery;
+      row.hidden = !visible;
+      if (visible) shown += 1;
+    }
+    portStatus.textContent = query || direction !== "all" ? `Showing ${shown} of ${rows.length}` : `${rows.length} ports`;
+  };
+  portSearch.addEventListener("input", applyFormPortFilter);
+  portDirFilter.addEventListener("change", applyFormPortFilter);
+  form.addEventListener("input", (event) => {
+    if (event.target.matches("[data-form-port-search]")) return;
+    markDeviceFormDirty(form);
+  });
+  form.addEventListener("change", (event) => {
+    if (event.target.matches("[data-form-port-direction]")) return;
+    markDeviceFormDirty(form);
+  });
   modal.querySelector("[data-cancel-form]").addEventListener("click", () => closeModal());
   modal.querySelector("[data-add-port]").addEventListener("click", () => {
+    portSearch.value = "";
+    portDirFilter.value = "all";
     modal.querySelector(".port-editor-list").insertAdjacentHTML("beforeend", renderPortRow());
     markDeviceFormDirty(form);
-    bindPortRemoval(modal, form);
+    bindPortRemoval(modal, form, applyFormPortFilter);
+    applyFormPortFilter();
+    modal.querySelector(".port-editor-list").lastElementChild?.querySelector("input")?.focus();
   });
-  bindPortRemoval(modal, form);
+  bindPortRemoval(modal, form, applyFormPortFilter);
+  applyFormPortFilter();
   form.addEventListener("submit", (event) => {
     event.preventDefault();
+    for (const row of modal.querySelectorAll(".port-editor-row[hidden]")) row.hidden = false;
     saveDeviceForm(form, device, placement);
   });
 }
@@ -443,32 +779,50 @@ function showBatchDeviceForm() {
   const selectedDevices = setup.devices.filter((device) => state.selectedDeviceIds.has(device.id));
   if (!editorState.available || !selectedDevices.length) return;
   const zones = setup.site.zones ?? [...new Set(setup.devices.map((device) => device.zone))];
-  const categories = ["source", "converter", "mixer", "switcher", "amplifier", "speaker", "network", "streaming", "display"];
+  const categories = getDeviceCategories(setup);
+  const defaultRenameFrom = selectedDevices[0]?.category ?? categories[0] ?? "";
   const modal = showModal("Batch edit device groups", `
     <form class="device-form" data-batch-edit-form>
-      <p class="form-intro">Apply only the fields you choose to ${selectedDevices.length} selected physical device group${selectedDevices.length === 1 ? "" : "s"}. IDs, names, ports, and quantities stay unchanged.</p>
+      <p class="form-intro">Apply only the fields you choose to ${selectedDevices.length} selected physical device group${selectedDevices.length === 1 ? "" : "s"}. You can assign an existing or new type, or rename an existing type across the configuration. IDs, names, ports, and quantities stay unchanged.</p>
       <ul class="changed-file-list">${selectedDevices.map((device) => `<li>${escapeHtml(device.name)}</li>`).join("")}</ul>
       <div class="form-grid">
-        <label>Device type<select name="category"><option value="">Leave unchanged</option>${categories.map((category) => `<option value="${category}">${escapeHtml(titleCase(category))}</option>`).join("")}</select></label>
-        <label>Location<select name="zone"><option value="">Leave unchanged</option>${zones.map((zone) => `<option value="${escapeHtml(zone)}">${escapeHtml(zone)}</option>`).join("")}</select></label>
+        ${renderCategoryControlMarkup({
+          label: "Device type",
+          categories,
+          selectedCategory: "",
+          defaultRenameFrom,
+          allowUnchanged: true
+        })}
+        <label class="form-span-2">Location<select name="zone"><option value="">Leave unchanged</option>${zones.map((zone) => `<option value="${escapeHtml(zone)}">${escapeHtml(zone)}</option>`).join("")}</select></label>
       </div>
       <div class="form-error" id="device-form-errors" role="alert" hidden></div>
       <div class="form-actions"><button type="button" class="secondary-button" data-cancel-form>Cancel</button><button type="submit" class="primary-button">Apply to selected groups</button></div>
     </form>
   `);
   const form = modal.querySelector("[data-batch-edit-form]");
+  bindCategoryControl(form, { allowUnchanged: true });
   form.addEventListener("input", () => markDeviceFormDirty(form));
   form.addEventListener("change", () => markDeviceFormDirty(form));
   modal.querySelector("[data-cancel-form]").addEventListener("click", () => closeModal());
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (editorState.saving) return;
+    if (!form.reportValidity() || editorState.saving) return;
+    const categoryMode = form.querySelector("[data-category-control]")?.dataset.categoryMode ?? "existing";
+    const changes = { zone: form.elements.zone.value };
+    if (categoryMode === "existing") {
+      changes.category = form.elements.category.value;
+    } else if (categoryMode === "new") {
+      changes.newCategory = form.elements.newCategory.value;
+    } else if (categoryMode === "rename") {
+      changes.renameCategory = {
+        from: form.elements.renameCategoryFrom.value,
+        to: form.elements.renameCategoryTo.value
+      };
+    }
+
     let nextSetup;
     try {
-      nextSetup = applyDeviceBatchEdit(setup, selectedIds, {
-        category: form.elements.category.value,
-        zone: form.elements.zone.value
-      });
+      nextSetup = applyDeviceBatchEdit(setup, selectedIds, changes);
     } catch (error) {
       showFormErrors(form, [error.message]);
       return;
@@ -480,10 +834,13 @@ function showBatchDeviceForm() {
     };
     const saved = await persistConfiguration(nextSetup, nextLogical, structuredClone(state.physicalLayout), form);
     if (saved) {
+      const afterSave = form._afterSave;
+      form._afterSave = null;
       state.selectedDeviceIds.clear();
       state.selectionAnchorId = null;
       setCanvasSelection([]);
-      renderApp();
+      if (afterSave) afterSave();
+      else renderApp();
     }
   });
 }
@@ -503,7 +860,7 @@ function renderPortRow(port = {}) {
   `;
 }
 
-function bindPortRemoval(modal, form) {
+function bindPortRemoval(modal, form, onPortRemoved = null) {
   modal.querySelectorAll("[data-remove-port]:not([data-bound])").forEach((button) => {
     button.dataset.bound = "true";
     button.addEventListener("click", () => {
@@ -515,14 +872,32 @@ function bindPortRemoval(modal, form) {
         connection.from === endpoint || connection.to === endpoint
       );
       if (dependencies.length) {
-        const detail = dependencies.map((connection) => connection.id).join(", ");
-        if (!window.confirm(`Port ${portId} is used by ${dependencies.length} connection(s): ${detail}. Removing it will also remove those connections. Continue?`)) return;
-        const removed = new Set(JSON.parse(form.dataset.removeConnectionIds ?? "[]"));
-        dependencies.forEach((connection) => removed.add(connection.id));
-        form.dataset.removeConnectionIds = JSON.stringify([...removed]);
+        showConfirmOverlay({
+          title: `Remove port ${portId}?`,
+          message: `Port "${portId}" is used by ${dependencies.length} connection${dependencies.length === 1 ? "" : "s"}. Removing this port will also remove the listed connections when you save.`,
+          details: dependencies.map((connection) => `${connection.id} · ${connection.from} → ${connection.to}`),
+          buttons: [
+            { label: "Cancel", className: "secondary-button", testId: "cancel" },
+            {
+              label: "Remove port and connections",
+              className: "danger-button",
+              testId: "confirm-remove-port",
+              onClick: () => {
+                const removed = new Set(JSON.parse(form.dataset.removeConnectionIds ?? "[]"));
+                dependencies.forEach((connection) => removed.add(connection.id));
+                form.dataset.removeConnectionIds = JSON.stringify([...removed]);
+                row.remove();
+                markDeviceFormDirty(form);
+                onPortRemoved?.();
+              }
+            }
+          ]
+        });
+        return;
       }
       row.remove();
       markDeviceFormDirty(form);
+      onPortRemoved?.();
     });
   });
 }
@@ -561,12 +936,33 @@ async function saveDeviceForm(form, existingDevice, placement) {
     return;
   }
 
+  let nextSetup = structuredClone(setup);
+  const categoryMode = form.querySelector("[data-category-control]")?.dataset.categoryMode ?? "existing";
+  let resolvedCategory = form.elements.category.value;
+  try {
+    if (categoryMode === "new") {
+      const added = addDeviceCategory(nextSetup, form.elements.newCategory.value);
+      nextSetup = added.setup;
+      resolvedCategory = added.category;
+    } else if (categoryMode === "rename") {
+      const fromCategory = form.elements.renameCategoryFrom.value;
+      const renamed = renameDeviceCategory(nextSetup, fromCategory, form.elements.renameCategoryTo.value);
+      nextSetup = renamed.setup;
+      resolvedCategory = !existingDevice || existingDevice.category === fromCategory
+        ? renamed.category
+        : existingDevice.category;
+    }
+  } catch (error) {
+    showFormErrors(form, [error.message]);
+    return;
+  }
+
   const device = {
     ...(existingDevice ?? {}),
     id: existingDevice?.id ?? id,
     name,
     zone: form.elements.zone.value,
-    category: form.elements.category.value,
+    category: resolvedCategory,
     ports
   };
   for (const [field, value] of [
@@ -580,7 +976,6 @@ async function saveDeviceForm(form, existingDevice, placement) {
   if (quantity) device.quantity = Number(quantity);
   else delete device.quantity;
 
-  let nextSetup = structuredClone(setup);
   const removeConnectionIds = new Set(JSON.parse(form.dataset.removeConnectionIds ?? "[]"));
   nextSetup.connections = nextSetup.connections.filter((connection) => !removeConnectionIds.has(connection.id));
   if (existingDevice) {
@@ -616,11 +1011,14 @@ async function saveDeviceForm(form, existingDevice, placement) {
   }
   const saved = await persistConfiguration(nextSetup, nextLogical, nextPhysical, form);
   if (saved) {
+    const afterSave = form._afterSave;
+    form._afterSave = null;
     setCanvasSelection([{ type: "device", id }]);
     state.contextMenu = null;
     state.placementCandidateId = null;
     state.pendingPlacement = null;
-    renderApp();
+    if (afterSave) afterSave();
+    else renderApp();
   }
 }
 
@@ -710,7 +1108,7 @@ function validateConfiguration(setupData, logicalData, physicalData) {
   return errors;
 }
 
-async function persistConfiguration(nextSetup, nextLogical, nextPhysical, form = null) {
+async function persistConfiguration(nextSetup, nextLogical, nextPhysical, form = null, { rerender = true } = {}) {
   if (!editorState.available || !fileVersions) {
     if (form) showFormErrors(form, ["Local configuration saving is unavailable in this read-only preview."]);
     else showModal("Could not save", `<p>Local configuration saving is unavailable in this read-only preview.</p>`);
@@ -752,12 +1150,14 @@ async function persistConfiguration(nextSetup, nextLogical, nextPhysical, form =
     physicalLayout = result.physicalLayout;
     fileVersions = result.versions;
     state.logicalFlowDirection = logicalLayout.flowDirection ?? "left-to-right";
-    state.logicalPositions = structuredClone(logicalLayout.positions);
-    state.physicalLayout = structuredClone(physicalLayout);
-    editorState.pendingChanges = false;
+    if (!queuedLayoutSave) {
+      state.logicalPositions = structuredClone(logicalLayout.positions);
+      state.physicalLayout = structuredClone(physicalLayout);
+      editorState.pendingChanges = false;
+    }
     rebuildDeviceIndexes();
     if (form) form.dataset.dirty = "false";
-    renderApp();
+    if (rerender) renderApp();
     await refreshRepositoryStatus();
     return true;
   } catch (error) {
@@ -773,10 +1173,19 @@ async function persistConfiguration(nextSetup, nextLogical, nextPhysical, form =
       submitButton.disabled = false;
       submitButton.textContent = "Save to local config";
     }
+    if (queuedLayoutSave) {
+      queuedLayoutSave = false;
+      void saveCurrentLayouts({ rerender: false });
+    }
   }
 }
 
-function saveCurrentLayouts() {
+function saveCurrentLayouts({ rerender = true } = {}) {
+  if (!editorState.available) return Promise.resolve(false);
+  if (editorState.saving) {
+    queuedLayoutSave = true;
+    return Promise.resolve(false);
+  }
   const flowDirection = state.logicalFlowDirection;
   const nextLogical = {
     ...structuredClone(logicalLayout),
@@ -784,7 +1193,25 @@ function saveCurrentLayouts() {
     canvas: getLogicalCanvas(flowDirection),
     positions: { ...state.logicalPositions }
   };
-  return persistConfiguration(setup, nextLogical, structuredClone(state.physicalLayout));
+  return persistConfiguration(setup, nextLogical, structuredClone(state.physicalLayout), null, { rerender });
+}
+
+function scheduleLayoutSave(delayMs = 500) {
+  if (!editorState.available) return;
+  editorState.pendingChanges = true;
+  renderRepositoryStatus();
+  if (layoutSaveTimer) window.clearTimeout(layoutSaveTimer);
+  layoutSaveTimer = window.setTimeout(() => {
+    layoutSaveTimer = null;
+    void saveCurrentLayouts({ rerender: false });
+  }, delayMs);
+}
+
+function flushLayoutSave() {
+  if (!layoutSaveTimer) return;
+  window.clearTimeout(layoutSaveTimer);
+  layoutSaveTimer = null;
+  void saveCurrentLayouts({ rerender: false });
 }
 
 window.addEventListener("beforeunload", (event) => {
@@ -796,7 +1223,7 @@ window.addEventListener("beforeunload", (event) => {
 function renderInventory(workspace) {
   workspace.innerHTML = `
     <section class="filter-card">${deviceFilterControlsMarkup()}
-      <button type="button" class="secondary-button" data-action="toggle-side-panel" aria-controls="inspector" aria-expanded="${state.showSidePanel}">${state.showSidePanel ? "Hide" : "Show"} details panel</button>
+      <button type="button" class="secondary-button" data-action="toggle-side-panel" aria-controls="inspector" aria-expanded="${state.showSidePanel}">${state.showSidePanel ? "Hide" : "Show"} details</button>
     </section>
 
     <div class="content-grid inventory-grid ${state.showSidePanel ? "" : "panel-hidden"}">
@@ -867,16 +1294,23 @@ function renderInventory(workspace) {
 }
 
 function deviceFilterControlsMarkup() {
-  const categories = [...new Set(setup.devices.map((device) => device.category))].sort();
-  const zones = setup.site.zones ?? [...new Set(setup.devices.map((device) => device.zone))];
+  const physicalZones = new Set(setup.devices.map((device) => device.zone));
+  const zones = (setup.site.zones ?? [...physicalZones]).filter((zone) => physicalZones.has(zone));
   return `
     <div class="search-control">
       <label for="device-search">Find equipment</label>
       <div class="input-with-icon"><span aria-hidden="true">⌕</span><input id="device-search" type="search" placeholder="Name, model, channel, notes…" value="${escapeHtml(state.deviceSearch)}"></div>
     </div>
-    <div class="select-control">
-      <label for="device-category">Device type</label>
-      <select id="device-category"><option value="all">All types</option>${categories.map((category) => `<option value="${escapeHtml(category)}" ${state.deviceCategory === category ? "selected" : ""}>${escapeHtml(titleCase(category))}</option>`).join("")}</select>
+    <div class="domain-filter-group" role="group" aria-label="Signal domains">
+      <span class="domain-group-label">Domains</span>
+      <div class="domain-toggle-pills">
+        ${SIGNAL_DOMAINS.map((domain) => `
+          <label class="domain-toggle domain-${domain} ${state.activeDomains.has(domain) ? "active" : ""}">
+            <input type="checkbox" data-device-domain-filter="${domain}" ${state.activeDomains.has(domain) ? "checked" : ""}>
+            <span>${escapeHtml(titleCase(domain))}</span>
+          </label>
+        `).join("")}
+      </div>
     </div>
     <div class="select-control">
       <label for="device-zone">Location</label>
@@ -886,30 +1320,40 @@ function deviceFilterControlsMarkup() {
   `;
 }
 
-function bindDeviceFilters(workspace, onChange) {
+function bindDeviceFilters(workspace, onChange, { onZoneChange = null } = {}) {
   const search = workspace.querySelector("#device-search");
-  const category = workspace.querySelector("#device-category");
   const zone = workspace.querySelector("#device-zone");
+  const domainCheckboxes = [...workspace.querySelectorAll("[data-device-domain-filter]")];
   search.addEventListener("input", () => {
     state.deviceSearch = search.value;
     onChange();
   });
-  category.addEventListener("change", () => {
-    state.deviceCategory = category.value;
-    onChange();
-  });
+  for (const checkbox of domainCheckboxes) {
+    checkbox.addEventListener("change", () => {
+      const domain = checkbox.dataset.deviceDomainFilter;
+      if (checkbox.checked) state.activeDomains.add(domain);
+      else state.activeDomains.delete(domain);
+      checkbox.closest(".domain-toggle")?.classList.toggle("active", checkbox.checked);
+      onChange();
+    });
+  }
   zone.addEventListener("change", () => {
     state.deviceZone = zone.value;
     onChange();
+    onZoneChange?.(state.deviceZone);
   });
   workspace.querySelector("#clear-device-filters").addEventListener("click", () => {
     state.deviceSearch = "";
-    state.deviceCategory = "all";
+    state.activeDomains = new Set(SIGNAL_DOMAINS);
     state.deviceZone = "all";
     search.value = "";
-    category.value = "all";
     zone.value = "all";
+    for (const checkbox of domainCheckboxes) {
+      checkbox.checked = true;
+      checkbox.closest(".domain-toggle")?.classList.add("active");
+    }
     onChange();
+    onZoneChange?.("all");
   });
 }
 
@@ -997,8 +1441,14 @@ function toggleDeviceSelection(deviceId, selected, shiftKey) {
 
 function getVisibleDevices() {
   const query = state.deviceSearch.trim().toLowerCase();
+  const allDomainsSelected = state.activeDomains.size === SIGNAL_DOMAINS.length;
   return setup.devices
-    .filter((device) => state.deviceCategory === "all" || device.category === state.deviceCategory)
+    .filter((device) => {
+      if (allDomainsSelected) return true;
+      const domains = deviceDomainsById.get(device.id);
+      if (!domains?.size) return false;
+      return [...domains].some((domain) => state.activeDomains.has(domain));
+    })
     .filter((device) => state.deviceZone === "all" || device.zone === state.deviceZone)
     .filter((device) => {
       if (!query) return true;
@@ -1028,103 +1478,90 @@ function sortValue(device, field) {
 }
 
 function renderLogical(workspace) {
+  const zoomKey = zoomModifierLabel();
+  const detailsOpen = state.logicalDetailsOpen;
   workspace.innerHTML = `
-    <section class="canvas-toolbar">
+    <section class="canvas-toolbar logical-toolbar">
       <div class="toolbar-filters">
-        <div class="select-control">
-          <label for="logical-flow-direction">Flow direction</label>
-          <select id="logical-flow-direction" title="Switching direction transposes the current layout">
-            <option value="left-to-right" ${state.logicalFlowDirection === "left-to-right" ? "selected" : ""}>Left to right</option>
-            <option value="top-to-bottom" ${state.logicalFlowDirection === "top-to-bottom" ? "selected" : ""}>Top to bottom</option>
-          </select>
+        <div class="flow-toggle-group" role="group" aria-label="Flow direction">
+          <span class="domain-group-label">Flow</span>
+          <div class="segmented-toggle" title="Switching direction transposes the current layout">
+            <button type="button" class="segment-button ${state.logicalFlowDirection === "left-to-right" ? "active" : ""}" data-flow-direction="left-to-right" aria-pressed="${state.logicalFlowDirection === "left-to-right"}"><span aria-hidden="true">→</span> Left to right</button>
+            <button type="button" class="segment-button ${state.logicalFlowDirection === "top-to-bottom" ? "active" : ""}" data-flow-direction="top-to-bottom" aria-pressed="${state.logicalFlowDirection === "top-to-bottom"}"><span aria-hidden="true">↓</span> Top to bottom</button>
+          </div>
         </div>
-        <div class="select-control">
-          <label for="signal-preset">Signal view</label>
-          <select id="signal-preset">${setup.views.map((view) => `<option value="${escapeHtml(view.id)}" ${view.id === state.activePresetId ? "selected" : ""}>${escapeHtml(view.label)}</option>`).join("")}</select>
+        <div class="domain-filter-group" role="group" aria-label="Signal domains">
+          <span class="domain-group-label">Domains</span>
+          <div class="domain-toggle-pills">
+            ${SIGNAL_DOMAINS.map((domain) => `
+              <label class="domain-toggle domain-${domain} ${state.activeDomains.has(domain) ? "active" : ""}">
+                <input type="checkbox" data-domain-filter="${domain}" ${state.activeDomains.has(domain) ? "checked" : ""}>
+                <span>${escapeHtml(titleCase(domain))}</span>
+              </label>
+            `).join("")}
+          </div>
         </div>
-        <div class="select-control">
-          <label for="medium-filter">Medium</label>
-          <select id="medium-filter">
-            <option value="all">All media</option>
-            ${[...new Set(setup.connections.map((connection) => connection.medium))].sort().map((medium) => `<option value="${escapeHtml(medium)}" ${medium === state.activeMedium ? "selected" : ""}>${escapeHtml(titleCase(medium))}</option>`).join("")}
-          </select>
-        </div>
-        <div class="select-control">
-          <label for="protocol-filter">Protocol</label>
-          <select id="protocol-filter">
-            <option value="all">All protocols</option>
-            ${[...new Set(setup.connections.map((connection) => connection.protocol))].sort().map((protocol) => `<option value="${escapeHtml(protocol)}" ${protocol === state.activeProtocol ? "selected" : ""}>${escapeHtml(protocol)}</option>`).join("")}
-          </select>
-        </div>
-        <label class="checkbox-control"><input id="show-unconnected" type="checkbox" ${state.showUnconnected ? "checked" : ""}> Show unconnected</label>
-        <button type="button" class="text-button clear-filters" id="clear-logical-filters">Clear filters <span aria-hidden="true">↺</span></button>
       </div>
       <div class="canvas-actions">
-        <button type="button" class="icon-button" data-zoom="out" aria-label="Zoom out">−</button>
-        <button type="button" class="zoom-readout" data-zoom="reset" aria-label="Reset zoom to 100%">100%</button>
-        <button type="button" class="icon-button" data-zoom="in" aria-label="Zoom in">+</button>
-        <button type="button" class="secondary-button" data-action="fit">Fit</button>
         <button type="button" class="secondary-button" data-action="reset-layout">Reset layout</button>
         <button type="button" class="secondary-button" data-action="export-layout">Export layout</button>
-        <button type="button" class="secondary-button" data-action="toggle-side-panel" aria-controls="inspector" aria-expanded="${state.showSidePanel}">${state.showSidePanel ? "Hide" : "Show"} details panel</button>
+        <button type="button" class="secondary-button" data-action="toggle-side-panel" aria-controls="inspector" aria-expanded="${detailsOpen}">${detailsOpen ? "Hide" : "Show"} details</button>
       </div>
     </section>
-    <div class="content-grid canvas-grid ${state.showSidePanel ? "" : "panel-hidden"}">
+    <div class="content-grid canvas-grid ${detailsOpen ? "" : "panel-hidden"}">
       <section class="surface canvas-surface">
-        <div class="canvas-caption"><span><strong>Signal flow</strong> · ${state.logicalFlowDirection === "left-to-right" ? "Left-to-right" : "Top-to-bottom"} DAG layers</span><span id="logical-count"></span></div>
-        ${logicalCanvasMarkup()}
+        <div class="canvas-caption">
+          <span><strong>Signal flow</strong> · ${state.logicalFlowDirection === "left-to-right" ? "Left to right" : "Top to bottom"} · Grouped by signal domain</span>
+          <div class="caption-meta">
+            ${state.traceConnectionIds.size ? `<span class="trace-pill">Tracing ${escapeHtml(state.traceDirection ?? "signal")} (${state.traceConnectionIds.size}) <button type="button" class="trace-pill-clear" data-action="clear-trace" aria-label="Clear signal trace">×</button></span>` : ""}
+            <span id="logical-count"></span>
+          </div>
+        </div>
+        <div class="canvas-stage">
+          ${logicalCanvasMarkup()}
+          <div class="canvas-floating-controls" role="group" aria-label="Canvas zoom controls">
+            <button type="button" class="icon-button" data-zoom="out" aria-label="Zoom out">−</button>
+            <button type="button" class="zoom-readout" data-zoom="reset" aria-label="Reset zoom to 100%">100%</button>
+            <button type="button" class="icon-button" data-zoom="in" aria-label="Zoom in">+</button>
+            <button type="button" class="secondary-button" data-action="fit">Fit</button>
+          </div>
+        </div>
         <div class="legend" id="logical-legend"></div>
-        <p class="gesture-hint">Drag nodes ${state.logicalFlowDirection === "left-to-right" ? "vertically within their flow column" : "horizontally within their flow row"} · Shift-drag to select · Shift-click to add/remove · Scroll to pan · Ctrl/⌘ + scroll or pinch to zoom · Space + drag to pan · + / − zoom, 0 reset, F fit, arrows pan or move across flow</p>
+        <p class="gesture-hint">Drag nodes ${state.logicalFlowDirection === "left-to-right" ? "vertically" : "horizontally"} · Shift-drag select · Scroll pan · ${escapeHtml(zoomKey)} + scroll zoom · Space + drag pan · F fit</p>
       </section>
       <aside class="surface inspector" id="inspector" aria-label="Selected object properties"></aside>
     </div>
   `;
 
-  workspace.querySelector("#logical-flow-direction").addEventListener("change", (event) => {
-    const flowDirection = event.target.value;
-    if (flowDirection === state.logicalFlowDirection) return;
-    state.logicalPositions = Object.fromEntries(
-      Object.entries(state.logicalPositions).map(([id, position]) => [id, { x: position.y, y: position.x }])
-    );
-    state.logicalFlowDirection = flowDirection;
-    logicalLayout = {
-      ...logicalLayout,
-      flowDirection,
-      canvas: getLogicalCanvas(flowDirection),
-      positions: { ...state.logicalPositions }
-    };
-    state.logicalCamera = { x: 0, y: 0, scale: 1 };
-    renderLogical(workspace);
-    fitCanvas("logical");
-    if (editorState.available) void saveCurrentLayouts();
+  workspace.querySelectorAll("[data-flow-direction]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const flowDirection = button.dataset.flowDirection;
+      if (flowDirection === state.logicalFlowDirection) return;
+      state.logicalPositions = Object.fromEntries(
+        Object.entries(state.logicalPositions).map(([id, position]) => [id, { x: position.y, y: position.x }])
+      );
+      state.logicalFlowDirection = flowDirection;
+      logicalLayout = {
+        ...logicalLayout,
+        flowDirection,
+        canvas: getLogicalCanvas(flowDirection),
+        positions: { ...state.logicalPositions }
+      };
+      state.logicalCamera = { x: 0, y: 0, scale: 1 };
+      state.logicalNeedsFit = true;
+      renderLogical(workspace);
+      if (editorState.available) void saveCurrentLayouts({ rerender: false });
+    });
   });
-  workspace.querySelector("#signal-preset").addEventListener("change", (event) => {
-    state.activePresetId = event.target.value;
-    state.traceConnectionIds.clear();
-    renderLogical(workspace);
-  });
-  workspace.querySelector("#medium-filter").addEventListener("change", (event) => {
-    state.activeMedium = event.target.value;
-    state.traceConnectionIds.clear();
-    renderLogical(workspace);
-  });
-  workspace.querySelector("#protocol-filter").addEventListener("change", (event) => {
-    state.activeProtocol = event.target.value;
-    state.traceConnectionIds.clear();
-    renderLogical(workspace);
-  });
-  workspace.querySelector("#show-unconnected").addEventListener("change", (event) => {
-    state.showUnconnected = event.target.checked;
-    renderLogical(workspace);
-  });
-  workspace.querySelector("#clear-logical-filters").addEventListener("click", () => {
-    state.activePresetId = setup.views.find((view) => view.id === "all")?.id ?? setup.views[0]?.id;
-    state.activeMedium = "all";
-    state.activeProtocol = "all";
-    state.showUnconnected = false;
-    state.traceConnectionIds.clear();
-    state.traceDirection = null;
-    renderLogical(workspace);
+  workspace.querySelectorAll("[data-domain-filter]").forEach((checkbox) => {
+    checkbox.addEventListener("change", (event) => {
+      const domain = event.target.dataset.domainFilter;
+      if (event.target.checked) state.activeDomains.add(domain);
+      else state.activeDomains.delete(domain);
+      state.traceConnectionIds.clear();
+      state.logicalNeedsFit = true;
+      renderLogical(workspace);
+    });
   });
   workspace.querySelectorAll("[data-zoom]").forEach((button) => {
     button.addEventListener("click", () => zoomCanvas("logical", button.dataset.zoom));
@@ -1136,13 +1573,27 @@ function renderLogical(workspace) {
       setup.connections,
       state.logicalFlowDirection
     );
+    state.logicalNeedsFit = true;
     renderLogical(workspace);
     void saveCurrentLayouts();
   });
   workspace.querySelector('[data-action="export-layout"]').addEventListener("click", () => downloadLayout("logical"));
+  workspace.querySelector('.canvas-caption [data-action="clear-trace"]')?.addEventListener("click", () => {
+    state.traceConnectionIds.clear();
+    state.traceDirection = null;
+    state.logicalNeedsFit = true;
+    renderApp();
+  });
   renderInspector(workspace.querySelector("#inspector"));
   renderLogicalScene(workspace);
   attachCanvasInteractions(workspace.querySelector("#logical-svg"), "logical", getLogicalCanvas(state.logicalFlowDirection), workspace);
+  if (state.logicalNeedsFit) {
+    state.logicalNeedsFit = false;
+    fitCanvas("logical");
+  } else {
+    const svg = workspace.querySelector("#logical-svg");
+    if (svg) updateCamera(svg, "logical");
+  }
 }
 
 function logicalCanvasMarkup() {
@@ -1156,8 +1607,7 @@ function logicalCanvasMarkup() {
 function renderLogicalScene(workspace) {
   const viewport = workspace.querySelector("#logical-viewport");
   if (!viewport) return;
-  const preset = setup.views.find((view) => view.id === state.activePresetId) ?? setup.views[0];
-  const visibleConnections = getVisibleConnections(preset);
+  const visibleConnections = getVisibleConnections();
   const visibleIds = new Set();
   for (const connection of visibleConnections) {
     visibleIds.add(endpointDeviceId(connection.from));
@@ -1166,58 +1616,139 @@ function renderLogicalScene(workspace) {
   for (const endpoint of setup.softwareEndpoints) {
     if (visibleIds.has(endpoint.id) && endpoint.hostDeviceId) visibleIds.add(endpoint.hostDeviceId);
   }
-  const visibleEntities = getLogicalEntities(setup).filter((entity) =>
-    state.showUnconnected || visibleIds.has(entity.id)
-  );
+  const allEntities = getLogicalEntities(setup);
+  const visibleEntities = allEntities.filter((entity) => visibleIds.has(entity.id));
   const horizontal = state.logicalFlowDirection === "left-to-right";
   const canvas = getLogicalCanvas(state.logicalFlowDirection);
-  const defaultPositions = createLogicalPositions(getLogicalEntities(setup), setup.connections, state.logicalFlowDirection);
-  const flowColumns = [...new Set(Object.values(defaultPositions).map((position) => horizontal ? position.x : position.y))]
-    .sort((a, b) => a - b);
+  const laneById = classifyLogicalLanes(allEntities, setup.connections);
+  const crossLength = horizontal ? canvas.height : canvas.width;
 
   workspace.querySelector("#logical-count").textContent = `${visibleEntities.length} nodes · ${visibleConnections.length} connections`;
-  workspace.querySelector("#logical-legend").innerHTML = protocolLegend(
-    visibleConnections,
-    visibleEntities.some((entity) => entity.hostDeviceId)
-  );
 
-  const zones = flowColumns.map((coordinate, index) => horizontal
-    ? `<g class="zone-column">
-        <rect x="${coordinate - 90}" y="42" width="180" height="${canvas.height - 122}" rx="18"></rect>
-        <text x="${coordinate - 74}" y="76" class="zone-label">FLOW ${index + 1}</text>
-      </g>`
-    : `<g class="zone-column">
-        <rect x="42" y="${coordinate - 90}" width="${canvas.width - 84}" height="180" rx="18"></rect>
-        <text x="64" y="${coordinate - 64}" class="zone-label">FLOW ${index + 1}</text>
-      </g>`
-  ).join("");
+  const laneBands = [];
+  for (const lane of LOGICAL_LANES) {
+    const laneEntities = visibleEntities.filter((entity) => laneById.get(entity.id) === lane.id);
+    if (!laneEntities.length) continue;
+    let minCross = Infinity;
+    let maxCross = -Infinity;
+    for (const entity of laneEntities) {
+      const pos = state.logicalPositions[entity.id];
+      if (!pos) continue;
+      const center = horizontal ? pos.y : pos.x;
+      const isConverter = entity.entityType === "device" && entity.category === "converter";
+      const half = isConverter ? 24 : (horizontal ? 43 : 96);
+      minCross = Math.min(minCross, center - half);
+      maxCross = Math.max(maxCross, center + half);
+    }
+    if (!Number.isFinite(minCross)) continue;
+    laneBands.push({
+      ...lane,
+      start: Math.max(10, minCross - (horizontal ? 24 : 14)),
+      end: Math.min(crossLength - 10, maxCross + (horizontal ? 20 : 14))
+    });
+  }
+  for (let i = 0; i < laneBands.length - 1; i += 1) {
+    const gap = 12;
+    if (laneBands[i].end + gap > laneBands[i + 1].start) {
+      const mid = (laneBands[i].end + laneBands[i + 1].start) / 2;
+      laneBands[i].end = Math.max(laneBands[i].start + 60, mid - gap / 2);
+      laneBands[i + 1].start = Math.min(laneBands[i + 1].end - 60, mid + gap / 2);
+    }
+  }
+  const zones = laneBands.map((band) => {
+    const labelText = band.label.toUpperCase();
+    const pillWidth = Math.max(70, labelText.length * 7.2 + 28);
+    if (horizontal) {
+      const bandHeight = Math.max(80, band.end - band.start);
+      return `<g class="swimlane lane-${band.id}">
+        <rect class="swimlane-bg" x="12" y="${band.start}" width="${canvas.width - 24}" height="${bandHeight}" rx="16"></rect>
+        <g class="swimlane-badge" transform="translate(26 ${band.start + 12})">
+          <rect x="0" y="0" width="${pillWidth}" height="24" rx="12"></rect>
+          <circle cx="12" cy="12" r="4"></circle>
+          <text x="22" y="15.5">${escapeHtml(labelText)}</text>
+        </g>
+      </g>`;
+    }
+    const bandWidth = Math.max(110, band.end - band.start);
+    return `<g class="swimlane lane-${band.id}">
+      <rect class="swimlane-bg" x="${band.start}" y="12" width="${bandWidth}" height="${canvas.height - 24}" rx="16"></rect>
+      <g class="swimlane-badge" transform="translate(${band.start + 12} 22)">
+        <rect x="0" y="0" width="${pillWidth}" height="24" rx="12"></rect>
+        <circle cx="12" cy="12" r="4"></circle>
+        <text x="22" y="15.5">${escapeHtml(labelText)}</text>
+      </g>
+    </g>`;
+  }).join("");
 
   const logicalLoopIds = getLogicalLoopConnectionIds(getLogicalEntities(setup), setup.connections);
+  const pairGroups = new Map();
+  for (const connection of visibleConnections) {
+    const key = `${endpointDeviceId(connection.from)}->${endpointDeviceId(connection.to)}`;
+    if (!pairGroups.has(key)) pairGroups.set(key, []);
+    pairGroups.get(key).push(connection.id);
+  }
+
+  let hasBackwardLoop = false;
+  const wireLabels = [];
   const edges = visibleConnections.map((connection) => {
     const sourceId = endpointDeviceId(connection.from);
     const destinationId = endpointDeviceId(connection.to);
     const source = state.logicalPositions[sourceId];
     const destination = state.logicalPositions[destinationId];
     const isLoop = logicalLoopIds.has(connection.id);
-    const path = connectionPath(source, destination, sourceId, destinationId, isLoop, state.logicalFlowDirection);
+    const pairKey = `${sourceId}->${destinationId}`;
+    const siblings = pairGroups.get(pairKey) ?? [connection.id];
+    const parallelIndex = siblings.indexOf(connection.id);
+    const parallelCount = siblings.length;
+    const routed = connectionPath(
+      source,
+      destination,
+      sourceId,
+      destinationId,
+      isLoop,
+      state.logicalFlowDirection,
+      parallelIndex,
+      parallelCount
+    );
+    if (routed.isBackwardLoop) hasBackwardLoop = true;
+    const selected = isCanvasObjectSelected("connection", connection.id) || state.selectedConnectionId === connection.id;
     const related = state.traceConnectionIds.has(connection.id) ||
-      isCanvasObjectSelected("connection", connection.id) ||
+      selected ||
       state.selectedDeviceId === sourceId || state.selectedDeviceId === destinationId;
     const faded = (state.traceConnectionIds.size && !state.traceConnectionIds.has(connection.id)) ||
       (state.selectedConnectionId && state.selectedConnectionId !== connection.id);
-    return `<path class="wire ${protocolClass(connection.protocol)} ${isLoop ? "loop-wire" : ""} ${related ? "related" : ""} ${faded ? "faded" : ""} ${isCanvasObjectSelected("connection", connection.id) || state.selectedConnectionId === connection.id ? "selected-wire" : ""}"
-      data-connection-id="${escapeHtml(connection.id)}" d="${path}" marker-end="url(#wire-arrow)">
-      <title>${escapeHtml(`${connection.id}: ${connection.from} → ${connection.to} · ${connection.protocol} · ${connection.domains.join(", ")}`)}${connection.notes ? ` · ${escapeHtml(connection.notes)}` : ""}</title>
-    </path>`;
+    const tooltip = `${connection.id}: ${connection.from} → ${connection.to} · ${connection.protocol} · ${connection.domains.join(", ")}${connection.notes ? ` · ${connection.notes}` : ""}`;
+    if ((selected || (state.traceConnectionIds.size && state.traceConnectionIds.has(connection.id))) && !faded) {
+      const tag = shortConnectionLabel(connection);
+      const pillWidth = Math.max(48, tag.length * 6.2 + 16);
+      wireLabels.push(`
+        <g class="wire-badge ${protocolClass(connection.protocol)}" data-badge-connection-id="${escapeHtml(connection.id)}" transform="translate(${routed.labelX} ${routed.labelY})">
+          <rect x="${-pillWidth / 2}" y="-11" width="${pillWidth}" height="22" rx="11"></rect>
+          <text y="3.5">${escapeHtml(tag)}</text>
+        </g>
+      `);
+    }
+    return `<g class="wire-group ${faded ? "faded" : ""}" data-connection-id="${escapeHtml(connection.id)}">
+      <path class="wire-hit" d="${routed.d}"></path>
+      <path class="wire ${protocolClass(connection.protocol)} ${routed.isBackwardLoop ? "loop-wire" : ""} ${related ? "related" : ""} ${selected ? "selected-wire" : ""}"
+        d="${routed.d}" marker-end="url(#wire-arrow)"></path>
+      <title>${escapeHtml(tooltip)}</title>
+    </g>`;
   }).join("");
+
+  workspace.querySelector("#logical-legend").innerHTML = protocolLegend(
+    visibleConnections,
+    visibleEntities.some((entity) => entity.hostDeviceId),
+    hasBackwardLoop
+  );
 
   const hostingRelations = setup.softwareEndpoints
     .filter((endpoint) => endpoint.hostDeviceId && visibleIds.has(endpoint.id))
     .map((endpoint) => {
       const host = state.logicalPositions[endpoint.hostDeviceId];
       const software = state.logicalPositions[endpoint.id];
-      const path = connectionPath(host, software, endpoint.hostDeviceId, endpoint.id, false, state.logicalFlowDirection);
-      return `<path class="hosting-link" d="${path}"><title>${escapeHtml(`${endpoint.name} runs on ${entityById.get(endpoint.hostDeviceId)?.name ?? endpoint.hostDeviceId}`)}</title></path>`;
+      const routed = connectionPath(host, software, endpoint.hostDeviceId, endpoint.id, false, state.logicalFlowDirection);
+      return `<path class="hosting-link" data-host-id="${escapeHtml(endpoint.hostDeviceId)}" data-software-id="${escapeHtml(endpoint.id)}" d="${routed.d}"><title>${escapeHtml(`${endpoint.name} runs on ${entityById.get(endpoint.hostDeviceId)?.name ?? endpoint.hostDeviceId}`)}</title></path>`;
     }).join("");
 
   const nodes = visibleEntities.map((device) => {
@@ -1241,13 +1772,14 @@ function renderLogicalScene(workspace) {
           <title>${escapeHtml(`${device.name} · Inline · physical zone ${device.zone} · ${device.ports.length} ports`)}${device.notes ? ` · ${escapeHtml(device.notes)}` : ""}</title>
         </g>`;
       }
-    return `<g class="device-node ${device.entityType === "device" ? "" : "software-node"} ${selected ? "selected-node" : ""} ${faded ? "faded" : ""}" data-device-id="${escapeHtml(device.id)}" transform="translate(${position.x} ${position.y})" tabindex="-1" role="button" aria-label="${escapeHtml(device.name)}">
+    const nodeLane = laneById.get(device.id) ?? "stream";
+    return `<g class="device-node lane-${nodeLane} ${device.entityType === "device" ? "" : "software-node"} ${selected ? "selected-node" : ""} ${faded ? "faded" : ""}" data-device-id="${escapeHtml(device.id)}" transform="translate(${position.x} ${position.y})" tabindex="-1" role="button" aria-label="${escapeHtml(device.name)}">
       <rect class="node-card" x="-96" y="-43" width="192" height="86" rx="13"></rect>
-      <circle class="node-category" cx="-75" cy="-19" r="6"></circle>
-      <text class="node-category-label" x="-61" y="-15">${escapeHtml(nodeType)} · ${escapeHtml(device.logicalLocation)}</text>
+      <circle class="node-category" cx="-78" cy="-19" r="5"></circle>
+      <text class="node-category-label" x="-67" y="-15">${escapeHtml(truncate(`${nodeType} · ${device.logicalLocation}`, 26))}</text>
       ${quantity}
-      <text class="node-name" x="-79" y="7">${escapeHtml(truncate(device.name, 24))}</text>
-      <text class="node-ports" x="-79" y="28">${escapeHtml(truncate(ports || "No ports configured", 29))}</text>
+      <text class="node-name" x="-83" y="7">${escapeHtml(truncate(device.name, 24))}</text>
+      <text class="node-ports" x="-83" y="27">${escapeHtml(truncate(ports || "No ports configured", 29))}</text>
       <title>${escapeHtml(`${device.name} · ${device.zone} · ${device.ports.length} ports${hostingNote}`)}${device.notes ? ` · ${escapeHtml(device.notes)}` : ""}</title>
     </g>`;
   }).join("");
@@ -1262,53 +1794,94 @@ function renderLogicalScene(workspace) {
     <g class="hosting-layer">${hostingRelations}</g>
     <g class="wire-layer">${edges}</g>
     <g class="node-layer">${nodes}</g>
+    <g class="wire-label-layer">${wireLabels.join("")}</g>
   `;
   viewport.setAttribute("transform", cameraTransform(state.logicalCamera));
 }
 
-function getVisibleConnections(preset) {
+function getVisibleConnections() {
   return setup.connections.filter((connection) => {
-    const matchesDomain = connection.domains.some((domain) => preset.domains.includes(domain));
-    const matchesMedium = preset.media.includes(connection.medium);
-    const matchesActiveMedium = state.activeMedium === "all" || connection.medium === state.activeMedium;
-    const matchesProtocol = state.activeProtocol === "all" || connection.protocol === state.activeProtocol;
+    const matchesDomain = connection.domains.some((domain) => state.activeDomains.has(domain));
     const matchesTrace = state.traceConnectionIds.size === 0 || state.traceConnectionIds.has(connection.id);
-    return matchesDomain && matchesMedium && matchesActiveMedium && matchesProtocol && matchesTrace;
+    return matchesDomain && matchesTrace;
   });
+}
+
+function getPhysicalDimensions() {
+  const { width, height } = state.physicalLayout.canvas;
+  return {
+    minX: -width / 2 - PHYSICAL_VIEWBOX_MARGIN,
+    minY: -height / 2 - PHYSICAL_VIEWBOX_MARGIN,
+    width: width + PHYSICAL_VIEWBOX_MARGIN * 2,
+    height: height + PHYSICAL_VIEWBOX_MARGIN * 2
+  };
 }
 
 function renderPhysical(workspace) {
   const physical = resolvePhysicalLayout(state.physicalLayout);
+  const placedCount = Object.keys(physical.resolvedPlacements).length;
+  const hasSelection = state.selectedCanvasObjects.length > 0 || Boolean(state.selectedDeviceId || state.selectedRegionId || state.selectedConnectionId);
+  const placingDevice = state.placingDeviceId ? deviceById.get(state.placingDeviceId) : null;
   workspace.innerHTML = `
     <section class="canvas-toolbar physical-toolbar">
       <div class="toolbar-filters">${deviceFilterControlsMarkup()}</div>
       <div class="canvas-actions">
-        <button type="button" class="icon-button" data-zoom="out" aria-label="Zoom out">−</button>
-        <button type="button" class="zoom-readout" data-zoom="reset" aria-label="Reset zoom to 100%">100%</button>
-        <button type="button" class="icon-button" data-zoom="in" aria-label="Zoom in">+</button>
-        <button type="button" class="secondary-button" data-action="fit">Fit</button>
         ${editorState.available ? `<button type="button" class="secondary-button" data-action="add-region">＋ Add region</button>` : ""}
         <button type="button" class="secondary-button" data-action="reset-layout">Reset layout</button>
         <button type="button" class="secondary-button" data-action="export-layout">Export layout</button>
-        <button type="button" class="secondary-button" data-action="toggle-side-panel" aria-controls="physical-sidebar" aria-expanded="${state.showSidePanel}">${state.showSidePanel ? "Hide" : "Show"} details panel</button>
+        <button type="button" class="secondary-button" data-action="toggle-side-panel" aria-controls="physical-sidebar" aria-expanded="${state.showSidePanel}">${state.showSidePanel ? "Hide" : "Show"} details</button>
       </div>
     </section>
     <div class="content-grid physical-grid ${state.showSidePanel ? "" : "panel-hidden"}">
       <section class="surface physical-surface">
         <div class="canvas-caption"><span><strong>Approximate floor plan</strong> · ${physical.canvas.width} × ${physical.canvas.height} ${escapeHtml(physical.coordinateSystem.units)} · provisional</span><span>↑ Stage/front · right is audience-right · Drag a marker to adjust · Right-click to place</span></div>
-        ${physicalCanvasMarkup()}
-        <p class="gesture-hint">Click a region or device to inspect · Shift-drag to select objects · Shift-click to add/remove · Scroll to pan · Ctrl/⌘ + scroll or pinch to zoom · Space + drag to pan</p>
+        <div class="canvas-stage">
+          ${placingDevice ? `<div class="placement-mode-banner" role="status"><span>Click inside any floor-plan region to place <strong>${escapeHtml(placingDevice.name)}</strong></span><button type="button" class="text-button" data-action="cancel-placement-mode">Cancel (Esc)</button></div>` : ""}
+          ${physicalCanvasMarkup()}
+          <div class="canvas-floating-controls" role="group" aria-label="Canvas zoom controls">
+            <button type="button" class="icon-button" data-zoom="out" aria-label="Zoom out">−</button>
+            <button type="button" class="zoom-readout" data-zoom="reset" aria-label="Reset zoom to 100%">100%</button>
+            <button type="button" class="icon-button" data-zoom="in" aria-label="Zoom in">+</button>
+            <button type="button" class="secondary-button" data-action="fit">Fit</button>
+          </div>
+        </div>
+        <div class="legend physical-legend">
+          <span class="legend-item"><i class="physical-swatch marker-swatch"></i>Device group</span>
+          <span class="legend-item"><i class="physical-swatch converter-swatch"></i>Inline converter</span>
+          <span class="legend-item"><i class="physical-swatch bench-swatch"></i>Provisional AV bench</span>
+          <span class="legend-item"><i class="physical-swatch rack-swatch"></i>Provisional rack</span>
+        </div>
+        <p class="gesture-hint">Click a region or device to inspect · Drag markers across regions to reparent · Shift-drag to marquee select · Scroll to pan · ${escapeHtml(zoomModifierLabel())} + scroll or pinch to zoom · Space + drag to pan</p>
       </section>
       <aside class="surface physical-sidebar" id="physical-sidebar">
-        <div class="surface-heading compact"><div><p class="eyebrow">PLACED EQUIPMENT</p><h2>Device groups</h2></div><span id="physical-device-count"></span></div>
-        <div id="physical-device-list" class="physical-device-list"></div>
-        <div class="unplaced-card" id="unplaced-card"></div>
-        <div class="inspector physical-inspector" id="inspector" aria-label="Selected object properties"></div>
+        <div class="sidebar-tabs" role="tablist" aria-label="Floor plan sidebar">
+          <button type="button" role="tab" class="sidebar-tab ${state.physicalSidebarTab === "equipment" ? "active" : ""}" data-sidebar-tab="equipment" aria-selected="${state.physicalSidebarTab === "equipment"}">Equipment <span class="sidebar-tab-count" id="physical-device-count">${placedCount}</span></button>
+          <button type="button" role="tab" class="sidebar-tab ${state.physicalSidebarTab === "details" ? "active" : ""}" data-sidebar-tab="details" aria-selected="${state.physicalSidebarTab === "details"}">Details ${hasSelection ? `<span class="sidebar-selection-dot" aria-hidden="true"></span>` : ""}</button>
+        </div>
+        <div class="sidebar-pane" data-sidebar-pane="equipment" ${state.physicalSidebarTab === "equipment" ? "" : "hidden"}>
+          <div id="physical-device-list" class="physical-device-list"></div>
+          <div class="unplaced-card" id="unplaced-card"></div>
+        </div>
+        <div class="sidebar-pane" data-sidebar-pane="details" ${state.physicalSidebarTab === "details" ? "" : "hidden"}>
+          <div class="inspector physical-inspector" id="inspector" aria-label="Selected object properties"></div>
+        </div>
       </aside>
     </div>
   `;
 
-  bindDeviceFilters(workspace, () => refreshPhysicalView(workspace));
+  bindDeviceFilters(workspace, () => refreshPhysicalView(workspace), {
+    onZoneChange: (zone) => zoomToPhysicalLocation(zone)
+  });
+  workspace.querySelectorAll("[data-sidebar-tab]").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.physicalSidebarTab = button.dataset.sidebarTab;
+      renderPhysical(workspace);
+    });
+  });
+  workspace.querySelector('[data-action="cancel-placement-mode"]')?.addEventListener("click", () => {
+    state.placingDeviceId = null;
+    renderPhysical(workspace);
+  });
   workspace.querySelectorAll("[data-zoom]").forEach((button) => {
     button.addEventListener("click", () => zoomCanvas("physical", button.dataset.zoom));
   });
@@ -1323,18 +1896,16 @@ function renderPhysical(workspace) {
   renderPhysicalList(workspace, physical);
   renderInspector(workspace.querySelector("#inspector"));
   renderPhysicalScene(workspace);
-  attachCanvasInteractions(workspace.querySelector("#physical-svg"), "physical", {
-    width: physical.canvas.width,
-    height: physical.canvas.height,
-    minX: -physical.canvas.width / 2,
-    minY: -physical.canvas.height / 2
-  }, workspace);
+  attachCanvasInteractions(workspace.querySelector("#physical-svg"), "physical", getPhysicalDimensions(), workspace);
+  if (state.deviceZone !== state.lastZoomedZone) {
+    zoomToPhysicalLocation(state.deviceZone);
+  }
 }
 
 function physicalCanvasMarkup() {
   const camera = state.physicalCamera;
-  const { width, height } = state.physicalLayout.canvas;
-  return `<svg id="physical-svg" class="diagram-svg physical-svg" viewBox="${-width / 2} ${-height / 2} ${width} ${height}" role="application" aria-label="Interactive approximate auditorium floor plan" tabindex="0">
+  const dims = getPhysicalDimensions();
+  return `<svg id="physical-svg" class="diagram-svg physical-svg ${state.placingDeviceId ? "placing-mode" : ""}" viewBox="${dims.minX} ${dims.minY} ${dims.width} ${dims.height}" role="application" aria-label="Interactive approximate auditorium floor plan" tabindex="0">
     <g id="physical-viewport" transform="${cameraTransform(camera)}"></g>
   </svg>`;
 }
@@ -1349,40 +1920,48 @@ function renderPhysicalScene(workspace) {
   const regionShapes = physical.regions.map((region) => {
     const x = region.center.x - region.width / 2;
     const y = -region.center.y - region.height / 2;
-    const isRoot = region.id === "auditorium";
+    const isRoot = region.parentId === "canvas";
     const selected = isCanvasObjectSelected("region", region.id) || state.selectedRegionId === region.id;
-    return `<g class="plan-region region-${safeClass(region.id)} ${selected ? "selected-region" : ""}" data-region-id="${escapeHtml(region.id)}" tabindex="-1" role="button" aria-label="Select region: ${escapeHtml(region.label)}">
+    const dropTarget = state.dragTargetRegionId === region.id;
+    const regionLabelMarkup = !isRoot && !["av_bench", "front_rack", "seating"].includes(region.id)
+      ? `<text x="${x + 0.65}" y="${y + 1.4}" class="region-label">${escapeHtml(region.label)}</text>`
+      : "";
+    return `<g class="plan-region region-${safeClass(region.id)} ${isRoot ? "root-region" : "nested-region"} ${selected ? "selected-region" : ""} ${dropTarget ? "drop-target-region" : ""}" data-region-id="${escapeHtml(region.id)}" tabindex="-1" role="button" aria-label="Select region: ${escapeHtml(region.label)}">
       <rect x="${x}" y="${y}" width="${region.width}" height="${region.height}" rx="${isRoot ? 0.3 : 0.25}"></rect>
-      ${!["auditorium", "av_bench", "front_rack"].includes(region.id) ? `<text x="${x + 0.65}" y="${y + 1.4}" class="region-label">${escapeHtml(region.label)}</text>` : ""}
+      ${regionLabelMarkup}
       <title>${escapeHtml(region.label)}${region.notes ? ` · ${escapeHtml(region.notes)}` : ""}</title>
     </g>`;
   }).join("");
 
   const seating = physical.regions.find((region) => region.id === "seating");
-  const seatingTop = -seating.center.y - seating.height / 2;
-  const sideAisle = physical.aisles.sideWidth;
-  const centerHalf = physical.aisles.centerWidth / 2;
-  const leftBankStart = -canvasWidth / 2 + sideAisle;
-  const leftBankEnd = -centerHalf;
-  const rightBankStart = centerHalf;
-  const rightBankEnd = canvasWidth / 2 - sideAisle;
-  const rowPitch = physical.seatingRows.pitch;
-  const rowCount = physical.seatingRows.count;
-  const rowInset = Math.max(0, (seating.height - (rowCount - 1) * rowPitch) / 2);
-  const rows = Array.from({ length: rowCount }, (_, index) => {
-    const y = seatingTop + rowInset + index * rowPitch;
-    const leftBank = { x: leftBankStart, width: leftBankEnd - leftBankStart };
-    const rightBank = { x: rightBankStart, width: rightBankEnd - rightBankStart };
-    return [leftBank, rightBank].map((bank) =>
-      `<path class="seat-row" d="M${bank.x} ${y} h${bank.width}"></path>`
-    ).join("");
-  }).join("");
+  let rows = "";
+  let aisleMarks = "";
+  if (seating && physical.aisles && physical.seatingRows) {
+    const seatingTop = -seating.center.y - seating.height / 2;
+    const sideAisle = physical.aisles.sideWidth;
+    const centerHalf = physical.aisles.centerWidth / 2;
+    const leftBankStart = -canvasWidth / 2 + sideAisle;
+    const leftBankEnd = -centerHalf;
+    const rightBankStart = centerHalf;
+    const rightBankEnd = canvasWidth / 2 - sideAisle;
+    const rowPitch = physical.seatingRows.pitch;
+    const rowCount = physical.seatingRows.count;
+    const rowInset = Math.max(0, (seating.height - (rowCount - 1) * rowPitch) / 2);
+    rows = Array.from({ length: rowCount }, (_, index) => {
+      const y = seatingTop + rowInset + index * rowPitch;
+      const leftBank = { x: leftBankStart, width: leftBankEnd - leftBankStart };
+      const rightBank = { x: rightBankStart, width: rightBankEnd - rightBankStart };
+      return [leftBank, rightBank].map((bank) =>
+        `<path class="seat-row" d="M${bank.x} ${y} h${bank.width}"></path>`
+      ).join("");
+    }).join("");
+    aisleMarks = `
+      <rect class="aisle" x="${-centerHalf}" y="${seatingTop}" width="${physical.aisles.centerWidth}" height="${seating.height}"></rect>
+      <rect class="side-aisle" x="${-canvasWidth / 2}" y="${seatingTop}" width="${sideAisle}" height="${seating.height}"></rect>
+      <rect class="side-aisle" x="${canvasWidth / 2 - sideAisle}" y="${seatingTop}" width="${sideAisle}" height="${seating.height}"></rect>
+    `;
+  }
 
-  const aisleMarks = `
-    <rect class="aisle" x="${-centerHalf}" y="${seatingTop}" width="${physical.aisles.centerWidth}" height="${seating.height}"></rect>
-    <rect class="side-aisle" x="${-canvasWidth / 2}" y="${seatingTop}" width="${sideAisle}" height="${seating.height}"></rect>
-    <rect class="side-aisle" x="${canvasWidth / 2 - sideAisle}" y="${seatingTop}" width="${sideAisle}" height="${seating.height}"></rect>
-  `;
   const markers = Object.entries(physical.resolvedPlacements).map(([deviceId, placement]) => {
     const device = deviceById.get(deviceId);
     if (!device || !visibleDeviceIds.has(deviceId)) return "";
@@ -1392,9 +1971,9 @@ function renderPhysicalScene(workspace) {
     const label = physicalShortLabel(device);
     const converter = device.category === "converter";
     return `<g class="physical-marker ${converter ? "converter-marker" : ""} ${selected ? "selected-marker" : ""} ${candidate ? "placement-candidate" : ""}" data-device-id="${escapeHtml(deviceId)}" transform="translate(${placement.center.x} ${-placement.center.y})" tabindex="-1" role="button" aria-label="${escapeHtml(`${device.name}${quantity}`)}">
-      ${converter ? `<circle class="marker-hit-area" r="1.2"></circle>` : ""}
-      <circle class="marker-disc" r="${converter ? "0.58" : "0.9"}"></circle>
-      ${converter ? "" : `<text class="marker-label" x="0" y="0.3">${escapeHtml(label)}</text>`}
+      <circle class="marker-hit-area" r="${converter ? "0.75" : "0.88"}"></circle>
+      <circle class="marker-disc" r="${converter ? "0.5" : "0.76"}"></circle>
+      ${converter ? "" : `<text class="marker-label" x="0" y="0.22">${escapeHtml(label)}</text>`}
       <title>${escapeHtml(`${device.name}${quantity} · ${device.zone}`)}${device.notes ? ` · ${escapeHtml(device.notes)}` : ""}${placement.note ? ` · ${escapeHtml(placement.note)}` : ""}</title>
     </g>`;
   }).join("");
@@ -1411,18 +1990,18 @@ function renderPhysicalScene(workspace) {
     </defs>
     <rect class="plan-paper" x="${-canvasWidth / 2}" y="${-canvasHeight / 2}" width="${canvasWidth}" height="${canvasHeight}"></rect>
     ${regionShapes}
-    <rect class="rear-grid" x="${-canvasWidth / 2}" y="${-rear.center.y - rear.height / 2}" width="${canvasWidth}" height="${rear.height}"></rect>
+    ${rear ? `<rect class="rear-grid" x="${rear.center.x - rear.width / 2}" y="${-rear.center.y - rear.height / 2}" width="${rear.width}" height="${rear.height}"></rect>` : ""}
     ${aisleMarks}
-    <g class="seating-rows">${rows}</g>
-    <text class="map-label" x="0" y="${-auditorium.height / 2 + 1.9}" text-anchor="middle">FRONT · STAGE / CHANCEL</text>
-    <text class="map-label" x="0" y="${auditorium.height / 2 - 1}" text-anchor="middle">REAR WALL</text>
-    <path class="dimension-line" d="M${-canvasWidth / 2 + 1} ${-canvasHeight / 2 - 0.7} H${canvasWidth / 2 - 1}"></path>
-    <text class="dimension-label" x="0" y="${-canvasHeight / 2 - 1}" text-anchor="middle">≈ ${canvasWidth} ${escapeHtml(units)} wall-to-wall</text>
-    <path class="dimension-line" d="M${canvasWidth / 2 + 0.6} ${-canvasHeight / 2 + 2} V${canvasHeight / 2 - 2}"></path>
-    <text class="dimension-label" x="${canvasWidth / 2 + 1.6}" y="0" transform="rotate(90 ${canvasWidth / 2 + 1.6} 0)" text-anchor="middle">≈ ${canvasHeight} ${escapeHtml(units)} total length</text>
+    ${rows ? `<g class="seating-rows">${rows}</g>` : ""}
+    ${auditorium ? `<text class="map-label" x="0" y="${-auditorium.height / 2 + 1.9}" text-anchor="middle">FRONT · STAGE / CHANCEL</text><text class="map-label" x="0" y="${auditorium.height / 2 - 1}" text-anchor="middle">REAR WALL</text>` : ""}
+    <path class="dimension-line" d="M${-canvasWidth / 2 + 1} ${-canvasHeight / 2 - 1.1} H${canvasWidth / 2 - 1}"></path>
+    <text class="dimension-label" x="0" y="${-canvasHeight / 2 - 1.7}" text-anchor="middle">≈ ${canvasWidth} ${escapeHtml(units)} wall-to-wall</text>
+    <path class="dimension-line" d="M${canvasWidth / 2 + 1.1} ${-canvasHeight / 2 + 2} V${canvasHeight / 2 - 2}"></path>
+    <text class="dimension-label" x="${canvasWidth / 2 + 2.3}" y="0" transform="rotate(90 ${canvasWidth / 2 + 2.3} 0)" text-anchor="middle">≈ ${canvasHeight} ${escapeHtml(units)} total length</text>
     <g class="special-region-label">
-      <text x="${frontRack.center.x - frontRack.width / 2}" y="${-frontRack.center.y - frontRack.height / 2 - 0.5}">FRONT RACK · APPROX.</text>
-      <text x="${avBench.center.x}" y="${-avBench.center.y - avBench.height / 2 - 0.5}" text-anchor="middle" class="av-label">AV BENCH · LEFT OF AISLE</text>
+      ${seating ? `<text class="region-label seating-region-label" x="${seating.center.x + seating.width / 2 - (physical.aisles?.sideWidth ?? 0) - 0.8}" y="${-seating.center.y - seating.height / 2 + 1.4}" text-anchor="end">${escapeHtml(seating.label)}</text>` : ""}
+      ${frontRack ? `<text class="special-region-trigger" data-region-id="front_rack" role="button" tabindex="-1" aria-label="Select region label: ${escapeHtml(frontRack.label)}" x="${frontRack.center.x - frontRack.width / 2}" y="${-frontRack.center.y - frontRack.height / 2 - 0.55}">${escapeHtml(frontRack.label.toUpperCase())}</text>` : ""}
+      ${avBench ? `<text class="special-region-trigger av-label" data-region-id="av_bench" role="button" tabindex="-1" aria-label="Select region label: ${escapeHtml(avBench.label)}" x="${avBench.center.x}" y="${-avBench.center.y - avBench.height / 2 - 0.55}" text-anchor="middle">${escapeHtml(avBench.label.toUpperCase())}</text>` : ""}
     </g>
     <g class="marker-layer">${markers}</g>
   `;
@@ -1447,12 +2026,7 @@ function openPhysicalContextMenu(event, svg, workspace, keyboardDeviceId = null)
     : markerBounds
       ? markerBounds.top + markerBounds.height / 2
       : bounds.top + bounds.height / 2;
-  const point = pointerToViewBox({ clientX, clientY }, svg, {
-    minX: -state.physicalLayout.canvas.width / 2,
-    minY: -state.physicalLayout.canvas.height / 2,
-    width: state.physicalLayout.canvas.width,
-    height: state.physicalLayout.canvas.height
-  });
+  const point = pointerToViewBox({ clientX, clientY }, svg, getPhysicalDimensions());
   const worldX = (point.x - state.physicalCamera.x) / state.physicalCamera.scale;
   const worldY = -(point.y - state.physicalCamera.y) / state.physicalCamera.scale;
   const physical = resolvePhysicalLayout(state.physicalLayout);
@@ -1533,8 +2107,10 @@ function openPlacementPicker(placement, initialDeviceId = null) {
   }
   state.pendingPlacement = placement;
   state.placementCandidateId = initialDeviceId;
+  const targetRegion = state.physicalLayout.regions.find((region) => region.id === placement.parentId);
+  const units = state.physicalLayout.coordinateSystem.units;
   const modal = showModal("Place or move a device", `
-    <p>Destination: <strong>${escapeHtml(placement.parentId)}</strong> · center offset (${placement.x}, ${placement.y}) ${escapeHtml(state.physicalLayout.coordinateSystem.units)}.</p>
+    <p>Destination: <strong>${escapeHtml(targetRegion?.label ?? placement.parentId)}</strong> (<code>${escapeHtml(placement.parentId)}</code>) · center offset (${placement.x}, ${placement.y}) ${escapeHtml(units)} <small>(+x right, +y up from parent center)</small>.</p>
     <label class="picker-search">Find a device<input type="search" data-placement-search placeholder="Type a device name…" autocomplete="off"></label>
     <div class="placement-device-list" role="listbox" aria-label="Existing device groups"></div>
     <div class="placement-selection" aria-live="polite"></div>
@@ -1608,31 +2184,56 @@ async function placeExistingDevice(deviceId, placement) {
     setCanvasSelection([{ type: "device", id: deviceId }]);
     state.pendingPlacement = null;
     state.placementCandidateId = null;
+    state.placingDeviceId = null;
+    state.physicalSidebarTab = "details";
     renderApp();
   }
 }
 
 function renderPhysicalList(workspace, physical) {
   const list = workspace.querySelector("#physical-device-list");
+  if (!list) return;
   const placedIds = new Set(Object.keys(physical.resolvedPlacements));
   const visibleDevices = getVisibleDevices();
   const unplaced = visibleDevices.filter((device) => !placedIds.has(device.id));
   const placed = visibleDevices.filter((device) => placedIds.has(device.id));
-  workspace.querySelector("#physical-device-count").textContent = `${placed.length} / ${placedIds.size}`;
+  const countNode = workspace.querySelector("#physical-device-count");
+  if (countNode) countNode.textContent = `${placed.length}/${placedIds.size}`;
   list.innerHTML = placed.length ? placed.map((device) => `
     <button type="button" class="placed-device ${isCanvasObjectSelected("device", device.id) ? "active" : ""}" data-focus-device="${escapeHtml(device.id)}"${device.notes ? ` title="${escapeHtml(device.notes)}"` : ""}>
       <span class="device-index">${escapeHtml(physicalShortLabel(device))}</span>
-      <span class="placed-name">${escapeHtml(device.name)}${device.quantity > 1 ? `<small>×${device.quantity}</small>` : ""}<small>${escapeHtml(device.zone)}</small></span>
+      <span class="placed-name">${escapeHtml(device.name)}${device.quantity > 1 ? `<small>×${device.quantity} · ${escapeHtml(device.zone)}</small>` : `<small>${escapeHtml(device.zone)}</small>`}</span>
     </button>
   `).join("") : `<p class="physical-empty-state">No placed groups match these filters.</p>`;
   list.querySelectorAll("[data-focus-device]").forEach((button) => {
-    button.addEventListener("click", () => selectDevice(button.dataset.focusDevice));
+    button.addEventListener("click", () => {
+      state.physicalSidebarTab = "details";
+      selectDevice(button.dataset.focusDevice);
+    });
   });
   const unplacedCard = workspace.querySelector("#unplaced-card");
   unplacedCard.hidden = !unplaced.length;
   unplacedCard.innerHTML = unplaced.length
-    ? `<p class="eyebrow">NOT PLACED ON FLOOR PLAN</p><strong>${unplaced.map((device) => escapeHtml(device.name)).join(", ")}</strong><small>These device groups do not have a physical placement yet.</small>`
+    ? `<p class="eyebrow">NOT PLACED ON FLOOR PLAN (${unplaced.length})</p>
+      <div class="unplaced-device-list">${unplaced.map((device) => `
+        <div class="unplaced-device-row">
+          <button type="button" class="unplaced-device-chip" data-unplaced-inspect="${escapeHtml(device.id)}">${escapeHtml(device.name)}</button>
+          ${editorState.available ? `<button type="button" class="text-button unplaced-place-btn" data-unplaced-place="${escapeHtml(device.id)}">Place</button>` : ""}
+        </div>
+      `).join("")}</div>`
     : "";
+  unplacedCard.querySelectorAll("[data-unplaced-inspect]").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.physicalSidebarTab = "details";
+      selectDevice(button.dataset.unplacedInspect);
+    });
+  });
+  unplacedCard.querySelectorAll("[data-unplaced-place]").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.placingDeviceId = button.dataset.unplacedPlace;
+      renderPhysical(workspace);
+    });
+  });
 }
 
 function refreshPhysicalView(workspace) {
@@ -1711,8 +2312,11 @@ function showRegionForm(regionId = null, initialParentId = null) {
     };
     const saved = await persistConfiguration(setup, nextLogical, nextPhysical, form);
     if (saved) {
+    const afterSave = form._afterSave;
+    form._afterSave = null;
     setCanvasSelection([{ type: "region", id: updated.id }]);
-    renderApp();
+    if (afterSave) afterSave();
+    else renderApp();
     }
   });
 }
@@ -1775,44 +2379,88 @@ function renderInspector(inspector) {
   const connections = setup.connections.filter((item) =>
     endpointDeviceId(item.from) === device.id || endpointDeviceId(item.to) === device.id
   );
+  const connectedPortIds = new Set(
+    connections.flatMap((item) => {
+      const ids = [];
+      if (endpointDeviceId(item.from) === device.id) ids.push(endpointPortId(item.from));
+      if (endpointDeviceId(item.to) === device.id) ids.push(endpointPortId(item.to));
+      return ids;
+    })
+  );
   const quantityLine = device.quantity > 1
     ? `<div class="detail-line"><span>Grouped quantity</span><strong>${device.quantity} units</strong></div>`
     : "";
   const hostDevice = device.hostDeviceId ? deviceById.get(device.hostDeviceId) : null;
   const hostPortById = new Map((hostDevice?.ports ?? []).map((port) => [port.id, port]));
   const hostingLines = hostDevice
-    ? `<div class="detail-line"><span>Runs on</span><strong>${escapeHtml(hostDevice.name)}</strong></div>`
+    ? `<div class="detail-line"><span>Runs on</span><strong><button type="button" class="inline-jump-link" data-jump-entity="${escapeHtml(hostDevice.id)}">${escapeHtml(hostDevice.name)} ↗</button></strong></div>`
     : device.entityType === "service"
       ? `<div class="detail-line"><span>Endpoint type</span><strong>External service</strong></div>`
       : "";
+  const placement = device.entityType === "device" ? state.physicalLayout.placements[device.id] : null;
+  const placementRegion = placement ? state.physicalLayout.regions.find((item) => item.id === placement.parentId) : null;
+  const placementLine = device.entityType === "device"
+    ? placement
+      ? `<div class="detail-line"><span>Floor plan</span><strong>${escapeHtml(placementRegion?.label ?? placement.parentId)} (${placement.x}, ${placement.y} ${escapeHtml(state.physicalLayout.coordinateSystem.units)})</strong></div>`
+      : `<div class="detail-line"><span>Floor plan</span><strong>Not placed</strong></div>`
+    : "";
   const entityTitle = device.entityType === "device" ? "DEVICE GROUP" : `${titleCase(device.entityType)} ENDPOINT`;
+  const hasManyPorts = device.ports.length > 8;
+  const effectivePortFilter = !hasManyPorts
+    ? "all"
+    : state.inspectorPortFilter === "connected" && connectedPortIds.size === 0
+      ? "all"
+      : state.inspectorPortFilter;
+  const portQuery = state.inspectorPortSearch.trim().toLowerCase();
+  const visiblePorts = device.ports.filter((port) => {
+    if (effectivePortFilter === "connected" && !connectedPortIds.has(port.id)) return false;
+    if (effectivePortFilter === "input" && port.direction !== "input" && port.direction !== "bidirectional") return false;
+    if (effectivePortFilter === "output" && port.direction !== "output" && port.direction !== "bidirectional") return false;
+    if (!portQuery) return true;
+    return [port.id, port.label, port.channel, port.protocol, port.notes]
+      .some((value) => String(value ?? "").toLowerCase().includes(portQuery));
+  });
   inspector.innerHTML = `
-    <div class="inspector-head"><div><p class="eyebrow">${escapeHtml(entityTitle)}</p><h2>${escapeHtml(device.name)}</h2></div><span class="category-pill category-${safeClass(device.category)}">${escapeHtml(titleCase(device.category))}</span></div>
+    <div class="inspector-head"><div><p class="eyebrow">${escapeHtml(entityTitle)} · ${escapeHtml(device.id)}</p><h2>${escapeHtml(device.name)}</h2></div><span class="category-pill category-${safeClass(device.category)}">${escapeHtml(titleCase(device.category))}</span></div>
     <div class="detail-lines">
       <div class="detail-line"><span>Location</span><strong>${device.category === "converter" ? `Inline · ${escapeHtml(device.zone)}` : escapeHtml(device.zone)}</strong></div>
       ${device.model ? `<div class="detail-line"><span>Model</span><strong>${escapeHtml(device.model)}</strong></div>` : ""}
       ${quantityLine}
       ${hostingLines}
+      ${placementLine}
     </div>
     ${device.notes ? `<p class="notes-block">${escapeHtml(device.notes)}</p>` : ""}
-    <div class="inspector-section"><div class="section-title"><h3>Ports</h3><span>${device.ports.length}</span></div>
-      ${device.ports.length ? `<ul class="port-list">${device.ports.map((port) => `
-        <li${port.notes ? ` title="${escapeHtml(port.notes)}"` : ""}><div><strong>${escapeHtml(port.label)}</strong><small>${escapeHtml(port.channel ?? port.id)}${port.hostPortId ? ` · Host port: ${escapeHtml(hostPortById.get(port.hostPortId)?.label ?? port.hostPortId)}` : ""}${port.notes ? ` · ${escapeHtml(port.notes)}` : ""}</small></div>
-          <span class="port-meta">${escapeHtml(titleCase(port.direction))}<br>${escapeHtml(port.protocol)}</span></li>
-      `).join("")}</ul>` : `<p class="muted-copy">No ports have been defined.</p>`}
+    <div class="inspector-actions">
+      ${editorState.available && device.entityType === "device" ? `<button type="button" class="primary-button" data-action="edit-device">Edit device</button>` : ""}
+      ${editorState.available && device.entityType === "device" && state.page === "physical" && !placement ? `<button type="button" class="secondary-button" data-action="start-place-device">Place on map</button>` : ""}
+      <button type="button" class="secondary-button" data-trace="upstream">Trace upstream</button>
+      <button type="button" class="secondary-button" data-trace="downstream">Trace downstream</button>
+      ${state.page !== "inventory" && (state.page === "logical" || placement) ? `<button type="button" class="secondary-button ${state.moveNode ? "active-toggle" : ""}" data-action="move-node" aria-pressed="${state.moveNode}">${state.moveNode ? "Finish move" : "Move node"}</button>` : ""}
+      ${editorState.available && device.entityType === "device" ? `<button type="button" class="danger-button" data-action="delete-device">Delete</button>` : ""}
+      ${state.traceConnectionIds.size ? `<button type="button" class="text-button" data-action="clear-trace">Clear trace</button>` : ""}
     </div>
     <div class="inspector-section"><div class="section-title"><h3>Connected signals</h3><span>${connections.length}</span></div>
       ${connections.length ? `<ul class="connection-list">${connections.map((item) => `
         <li><button type="button" data-connection-select="${escapeHtml(item.id)}"${item.notes ? ` title="${escapeHtml(item.notes)}"` : ""}><span class="protocol-dot ${protocolClass(item.protocol)}"></span>
-          <span><strong>${escapeHtml(item.protocol)}</strong><small>${escapeHtml(item.from)} → ${escapeHtml(item.to)}</small></span><span class="arrow">↗</span></button></li>
+          <span><strong>${escapeHtml(item.protocol)}</strong><small>${escapeHtml(formatEndpointDisplay(item.from))} → ${escapeHtml(formatEndpointDisplay(item.to))}</small></span><span class="arrow">↗</span></button></li>
       `).join("")}</ul>` : `<p class="muted-copy">No connections configured.</p>`}
     </div>
-    <div class="inspector-actions">
-      ${editorState.available && device.entityType === "device" ? `<button type="button" class="primary-button" data-action="edit-device">Edit device</button><button type="button" class="danger-button" data-action="delete-device">Delete device</button>` : ""}
-      <button type="button" class="secondary-button" data-trace="upstream">Trace upstream</button>
-      <button type="button" class="secondary-button" data-trace="downstream">Trace downstream</button>
-      ${state.page !== "inventory" ? `<button type="button" class="secondary-button" data-action="move-node">${state.moveNode ? "Finish move" : "Move node"}</button>` : ""}
-      ${state.traceConnectionIds.size ? `<button type="button" class="text-button" data-action="clear-trace">Clear trace</button>` : ""}
+    <div class="inspector-section"><div class="section-title"><h3>Ports</h3><span>${visiblePorts.length === device.ports.length ? device.ports.length : `${visiblePorts.length} of ${device.ports.length}`}</span></div>
+      ${hasManyPorts ? `
+        <div class="inspector-port-controls">
+          <input type="search" class="inspector-port-search" data-inspector-port-search value="${escapeHtml(state.inspectorPortSearch)}" placeholder="Filter ${device.ports.length} ports…" aria-label="Filter device ports">
+          <div class="port-filter-pills" role="group" aria-label="Port filter">
+            ${connectedPortIds.size ? `<button type="button" class="filter-pill ${effectivePortFilter === "connected" ? "active" : ""}" data-inspector-port-filter="connected">Connected (${connectedPortIds.size})</button>` : ""}
+            <button type="button" class="filter-pill ${effectivePortFilter === "all" ? "active" : ""}" data-inspector-port-filter="all">All (${device.ports.length})</button>
+            <button type="button" class="filter-pill ${effectivePortFilter === "input" ? "active" : ""}" data-inspector-port-filter="input">In</button>
+            <button type="button" class="filter-pill ${effectivePortFilter === "output" ? "active" : ""}" data-inspector-port-filter="output">Out</button>
+          </div>
+        </div>
+      ` : ""}
+      ${visiblePorts.length ? `<ul class="port-list">${visiblePorts.map((port) => `
+        <li class="${connectedPortIds.has(port.id) ? "connected-port" : ""}"${port.notes ? ` title="${escapeHtml(port.notes)}"` : ""}><div><strong>${escapeHtml(port.label)}</strong><small>${escapeHtml(port.channel ?? port.id)}${port.hostPortId ? ` · Host port: ${escapeHtml(hostPortById.get(port.hostPortId)?.label ?? port.hostPortId)}` : ""}${port.notes ? ` · ${escapeHtml(port.notes)}` : ""}</small></div>
+          <span class="port-meta">${escapeHtml(titleCase(port.direction))}<br>${escapeHtml(port.protocol)}</span></li>
+      `).join("")}</ul>` : `<p class="muted-copy">${device.ports.length ? "No ports match this filter." : "No ports have been defined."}</p>`}
     </div>
   `;
   bindInspectorActions(inspector);
@@ -1881,13 +2529,16 @@ function renderMultiObjectInspector(objects) {
 }
 
 function renderConnectionInspector(connection) {
+  const fromId = endpointDeviceId(connection.from);
+  const toId = endpointDeviceId(connection.to);
   return `
     <div class="inspector-head"><div><p class="eyebrow">CONNECTION · ${escapeHtml(connection.id)}</p><h2>${escapeHtml(connection.protocol)}</h2></div><span class="protocol-dot ${protocolClass(connection.protocol)}"></span></div>
     <div class="detail-lines">
-      <div class="detail-line"><span>From</span><strong>${escapeHtml(connection.from)}</strong></div>
-      <div class="detail-line"><span>To</span><strong>${escapeHtml(connection.to)}</strong></div>
+      <div class="detail-line"><span>From</span><strong><button type="button" class="inline-jump-link" data-jump-entity="${escapeHtml(fromId)}" title="${escapeHtml(connection.from)}">${escapeHtml(formatEndpointDisplay(connection.from))} ↗</button></strong></div>
+      <div class="detail-line"><span>To</span><strong><button type="button" class="inline-jump-link" data-jump-entity="${escapeHtml(toId)}" title="${escapeHtml(connection.to)}">${escapeHtml(formatEndpointDisplay(connection.to))} ↗</button></strong></div>
       <div class="detail-line"><span>Medium</span><strong>${escapeHtml(titleCase(connection.medium))}</strong></div>
-      <div class="detail-line"><span>Domains</span><strong>${connection.domains.map((domain) => `<span class="domain-badge">${escapeHtml(domain)}</span>`).join(" ")}</strong></div>
+      <div class="detail-line"><span>Status</span><strong>${escapeHtml(titleCase(connection.status ?? "active"))}</strong></div>
+      <div class="detail-line"><span>Domains</span><strong class="domain-badges">${connection.domains.map((domain) => `<span class="domain-badge domain-${safeClass(domain)}">${escapeHtml(titleCase(domain))}</span>`).join("")}</strong></div>
     </div>
     ${connection.notes ? `<p class="notes-block">${escapeHtml(connection.notes)}</p>` : ""}
     <div class="inspector-actions">
@@ -1899,10 +2550,35 @@ function renderConnectionInspector(connection) {
 }
 
 function bindInspectorActions(inspector) {
+  inspector.querySelectorAll("[data-jump-entity]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const targetId = button.dataset.jumpEntity;
+      const target = entityById.get(targetId);
+      if (!target) return;
+      if (target.entityType !== "device" && state.page !== "logical") state.page = "logical";
+      selectDevice(targetId);
+    });
+  });
   inspector.querySelectorAll("[data-connection-select]").forEach((button) => {
     button.addEventListener("click", () => {
       setCanvasSelection([{ type: "connection", id: button.dataset.connectionSelect }]);
       state.page === "logical" ? renderApp() : renderInspector(inspector);
+    });
+  });
+  inspector.querySelector("[data-inspector-port-search]")?.addEventListener("input", (event) => {
+    const caret = event.target.selectionStart;
+    state.inspectorPortSearch = event.target.value;
+    renderInspector(inspector);
+    const input = inspector.querySelector("[data-inspector-port-search]");
+    if (input) {
+      input.focus();
+      if (caret !== null) input.setSelectionRange(caret, caret);
+    }
+  });
+  inspector.querySelectorAll("[data-inspector-port-filter]").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.inspectorPortFilter = button.dataset.inspectorPortFilter;
+      renderInspector(inspector);
     });
   });
   inspector.querySelectorAll("[data-trace]").forEach((button) => {
@@ -1923,8 +2599,14 @@ function bindInspectorActions(inspector) {
   inspector.querySelector('[data-action="add-child-region"]')?.addEventListener("click", () => {
     showRegionForm(null, state.selectedRegionId);
   });
+  inspector.querySelector('[data-action="start-place-device"]')?.addEventListener("click", () => {
+    if (!state.selectedDeviceId) return;
+    state.placingDeviceId = state.selectedDeviceId;
+    renderApp();
+  });
   inspector.querySelector('[data-action="move-node"]')?.addEventListener("click", () => {
     state.moveNode = !state.moveNode;
+    if (!state.moveNode) flushLayoutSave();
     const svg = document.querySelector("#logical-svg, #physical-svg");
     svg?.focus();
     renderInspector(inspector);
@@ -1959,11 +2641,23 @@ function setCanvasSelection(objects) {
     keys.add(key);
     unique.push(object);
   }
+  const previousDeviceId = state.selectedDeviceId;
   state.selectedCanvasObjects = unique;
   const single = unique.length === 1 ? unique[0] : null;
   state.selectedDeviceId = single?.type === "device" ? single.id : null;
   state.selectedConnectionId = single?.type === "connection" ? single.id : null;
   state.selectedRegionId = single?.type === "region" ? single.id : null;
+  if (state.selectedDeviceId !== previousDeviceId) {
+    state.inspectorPortSearch = "";
+    state.inspectorPortFilter = "connected";
+    state.moveNode = false;
+  }
+  if (unique.length > 0 && state.page === "physical") {
+    state.physicalSidebarTab = "details";
+  }
+  if (state.page === "logical") {
+    state.logicalDetailsOpen = unique.length > 0;
+  }
 }
 
 function isCanvasObjectSelected(type, id) {
@@ -2004,18 +2698,161 @@ function traceSignal(direction) {
   }
   state.traceDirection = direction;
   state.traceConnectionIds = edges;
-  state.activeMedium = "all";
-  state.activeProtocol = "all";
+  state.activeDomains = new Set(SIGNAL_DOMAINS);
+  const switchedToLogical = state.page !== "logical";
+  state.page = "logical";
+  state.logicalDetailsOpen = true;
+  state.logicalNeedsFit = true;
   renderApp();
+}
+
+function svgUnitsPerPixel(svg, dimensions) {
+  const ctm = svg.getScreenCTM();
+  if (ctm && ctm.a > 0) return 1 / ctm.a;
+  const bounds = svg.getBoundingClientRect();
+  if (bounds.width <= 0 || bounds.height <= 0) return 1;
+  return Math.max(dimensions.width / bounds.width, dimensions.height / bounds.height);
+}
+
+function prepareLogicalNodeDrag(svg, deviceId) {
+  const visibleConnections = getVisibleConnections();
+  const logicalLoopIds = getLogicalLoopConnectionIds(getLogicalEntities(setup), setup.connections);
+  const pairGroups = new Map();
+  for (const connection of visibleConnections) {
+    const key = `${endpointDeviceId(connection.from)}->${endpointDeviceId(connection.to)}`;
+    if (!pairGroups.has(key)) pairGroups.set(key, []);
+    pairGroups.get(key).push(connection.id);
+  }
+
+  const nodeEl = svg.querySelector(`.device-node[data-device-id="${CSS.escape(deviceId)}"]`);
+  const wires = [];
+  for (const connection of visibleConnections) {
+    const sourceId = endpointDeviceId(connection.from);
+    const destinationId = endpointDeviceId(connection.to);
+    if (sourceId !== deviceId && destinationId !== deviceId) continue;
+    const groupEl = svg.querySelector(`.wire-group[data-connection-id="${CSS.escape(connection.id)}"]`);
+    if (!groupEl) continue;
+    const pairKey = `${sourceId}->${destinationId}`;
+    const siblings = pairGroups.get(pairKey) ?? [connection.id];
+    wires.push({
+      sourceId,
+      destinationId,
+      isLoop: logicalLoopIds.has(connection.id),
+      parallelIndex: siblings.indexOf(connection.id),
+      parallelCount: siblings.length,
+      hitPath: groupEl.querySelector(".wire-hit"),
+      wirePath: groupEl.querySelector(".wire"),
+      badgeEl: svg.querySelector(`.wire-badge[data-badge-connection-id="${CSS.escape(connection.id)}"]`)
+    });
+  }
+
+  const hostingLinks = [];
+  for (const path of svg.querySelectorAll(".hosting-link[data-host-id][data-software-id]")) {
+    const hostId = path.dataset.hostId;
+    const softwareId = path.dataset.softwareId;
+    if (hostId !== deviceId && softwareId !== deviceId) continue;
+    hostingLinks.push({ hostId, softwareId, path });
+  }
+
+  return { deviceId, nodeEl, wires, hostingLinks };
+}
+
+function applyLogicalNodeDrag(dragState) {
+  const position = state.logicalPositions[dragState.deviceId];
+  if (!position) return;
+  if (dragState.nodeEl) {
+    dragState.nodeEl.setAttribute("transform", `translate(${position.x} ${position.y})`);
+  }
+  const flowDirection = state.logicalFlowDirection;
+  for (const wire of dragState.wires) {
+    const source = state.logicalPositions[wire.sourceId];
+    const destination = state.logicalPositions[wire.destinationId];
+    if (!source || !destination) continue;
+    const routed = connectionPath(
+      source,
+      destination,
+      wire.sourceId,
+      wire.destinationId,
+      wire.isLoop,
+      flowDirection,
+      wire.parallelIndex,
+      wire.parallelCount
+    );
+    if (wire.hitPath) wire.hitPath.setAttribute("d", routed.d);
+    if (wire.wirePath) wire.wirePath.setAttribute("d", routed.d);
+    if (wire.badgeEl) wire.badgeEl.setAttribute("transform", `translate(${routed.labelX} ${routed.labelY})`);
+  }
+  for (const link of dragState.hostingLinks) {
+    const host = state.logicalPositions[link.hostId];
+    const software = state.logicalPositions[link.softwareId];
+    if (!host || !software) continue;
+    const routed = connectionPath(host, software, link.hostId, link.softwareId, false, flowDirection);
+    link.path.setAttribute("d", routed.d);
+  }
 }
 
 function attachCanvasInteractions(svg, view, dimensions, workspace) {
   if (!svg) return;
   const cameraKey = view === "logical" ? "logicalCamera" : "physicalCamera";
   const camera = state[cameraKey];
-  const minX = dimensions.minX ?? 0;
-  const minY = dimensions.minY ?? 0;
   let gesture = null;
+  let moveRafId = null;
+  let pendingMoveEvent = null;
+
+  const clientToViewBox = (clientX, clientY, inverseCtm = null) => {
+    const inv = inverseCtm ?? svg.getScreenCTM()?.inverse();
+    if (!inv) return pointerToViewBox({ clientX, clientY }, svg, dimensions);
+    const point = svg.createSVGPoint();
+    point.x = clientX;
+    point.y = clientY;
+    const local = point.matrixTransform(inv);
+    return { x: local.x, y: local.y };
+  };
+
+  const processMove = (event) => {
+    if (!gesture) return;
+    if (gesture.type === "pan" || gesture.type === "region") {
+      if (!gesture.moved && Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) < 3) return;
+      gesture.moved = true;
+      camera.x = gesture.cameraX + (event.clientX - gesture.startX) * gesture.unitsPerPx;
+      camera.y = gesture.cameraY + (event.clientY - gesture.startY) * gesture.unitsPerPx;
+      updateCamera(svg, view);
+      return;
+    }
+    if (gesture.type === "marquee") {
+      if (Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) < 3) return;
+      gesture.moved = true;
+      gesture.bounds = updateSelectionMarquee(svg, view, dimensions, gesture, event);
+      return;
+    }
+    if (gesture.type !== "device") return;
+    if (!gesture.moved && Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) < 3) return;
+    gesture.moved = true;
+    const point = clientToViewBox(event.clientX, event.clientY, gesture.inverseCtm);
+    const worldX = (point.x - camera.x) / camera.scale + gesture.grabOffsetX;
+    const worldY = (point.y - camera.y) / camera.scale + gesture.grabOffsetY;
+    if (view === "logical") {
+      state.logicalPositions[gesture.id] = state.logicalFlowDirection === "left-to-right"
+        ? { x: state.logicalPositions[gesture.id].x, y: worldY }
+        : { x: worldX, y: state.logicalPositions[gesture.id].y };
+      applyLogicalNodeDrag(gesture.logicalDrag);
+    } else {
+      setPhysicalDevicePosition(gesture.id, worldX, -worldY);
+      renderPhysicalScene(workspace);
+    }
+  };
+
+  const flushPendingMove = () => {
+    if (moveRafId !== null) {
+      window.cancelAnimationFrame(moveRafId);
+      moveRafId = null;
+    }
+    if (pendingMoveEvent) {
+      const event = pendingMoveEvent;
+      pendingMoveEvent = null;
+      processMove(event);
+    }
+  };
 
   if (view === "physical") {
     svg.addEventListener("contextmenu", (event) => {
@@ -2029,15 +2866,37 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
     if (event.ctrlKey || event.metaKey) {
       zoomAt(view, point.x, point.y, Math.exp(-event.deltaY * 0.002));
     } else {
-      const bounds = svg.getBoundingClientRect();
-      camera.x -= event.deltaX * dimensions.width / bounds.width / camera.scale;
-      camera.y -= event.deltaY * dimensions.height / bounds.height / camera.scale;
+      const unitsPerPx = svgUnitsPerPixel(svg, dimensions);
+      camera.x -= event.deltaX * unitsPerPx;
+      camera.y -= event.deltaY * unitsPerPx;
       updateCamera(svg, view);
     }
   }, { passive: false });
 
   svg.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
+    if (view === "physical" && state.placingDeviceId) {
+      event.preventDefault();
+      const point = pointerToViewBox(event, svg, dimensions);
+      const worldX = (point.x - camera.x) / camera.scale;
+      const worldY = -(point.y - camera.y) / camera.scale;
+      const physical = resolvePhysicalLayout(state.physicalLayout);
+      const parent = findContainingPhysicalRegion(physical, worldX, worldY);
+      const targetDeviceId = state.placingDeviceId;
+      state.placingDeviceId = null;
+      if (parent) {
+        openPlacementPicker({
+          parentId: parent.id,
+          x: roundToTenth(worldX - parent.center.x),
+          y: roundToTenth(worldY - parent.center.y),
+          zone: parent.zone
+        }, targetDeviceId);
+      } else {
+        showModal("Choose a spot inside the floor plan", `<p>Click inside a defined room or region to place this device group.</p>`);
+        renderPhysical(workspace);
+      }
+      return;
+    }
     const deviceNode = event.target.closest("[data-device-id]");
     const connectionNode = event.target.closest("[data-connection-id]");
     const regionNode = view === "physical" ? event.target.closest("[data-region-id]") : null;
@@ -2048,8 +2907,11 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
         : regionNode
           ? { type: "region", id: regionNode.dataset.regionId }
           : null;
+    const unitsPerPx = svgUnitsPerPixel(svg, dimensions);
+    const inverseCtm = svg.getScreenCTM()?.inverse() ?? null;
     if (state.spaceDown) {
-      gesture = { type: "pan", startX: event.clientX, startY: event.clientY, cameraX: camera.x, cameraY: camera.y };
+      gesture = { type: "pan", startX: event.clientX, startY: event.clientY, cameraX: camera.x, cameraY: camera.y, unitsPerPx, moved: false };
+      svg.classList.add("is-panning");
     } else if (event.shiftKey) {
       gesture = {
         type: "marquee",
@@ -2059,11 +2921,34 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
         moved: false
       };
     } else if (deviceNode) {
+      const id = deviceNode.dataset.deviceId;
+      const startPoint = clientToViewBox(event.clientX, event.clientY, inverseCtm);
+      const pointerWorldX = (startPoint.x - camera.x) / camera.scale;
+      const pointerWorldY = (startPoint.y - camera.y) / camera.scale;
+      let grabOffsetX = 0;
+      let grabOffsetY = 0;
+      if (view === "logical") {
+        const pos = state.logicalPositions[id];
+        if (pos) {
+          grabOffsetX = pos.x - pointerWorldX;
+          grabOffsetY = pos.y - pointerWorldY;
+        }
+      } else {
+        const resolved = resolvePhysicalLayout(state.physicalLayout).resolvedPlacements[id];
+        if (resolved) {
+          grabOffsetX = resolved.center.x - pointerWorldX;
+          grabOffsetY = (-resolved.center.y) - pointerWorldY;
+        }
+      }
       gesture = {
         type: "device",
-        id: deviceNode.dataset.deviceId,
+        id,
         startX: event.clientX,
         startY: event.clientY,
+        grabOffsetX,
+        grabOffsetY,
+        inverseCtm,
+        logicalDrag: view === "logical" ? prepareLogicalNodeDrag(svg, id) : null,
         moved: false
       };
     } else if (connectionNode) {
@@ -2076,66 +2961,69 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
         startY: event.clientY,
         cameraX: camera.x,
         cameraY: camera.y,
+        unitsPerPx,
         moved: false
       };
     } else {
-      gesture = { type: "pan", startX: event.clientX, startY: event.clientY, cameraX: camera.x, cameraY: camera.y };
+      gesture = { type: "pan", startX: event.clientX, startY: event.clientY, cameraX: camera.x, cameraY: camera.y, unitsPerPx, moved: false };
+      svg.classList.add("is-panning");
     }
     if (gesture) {
       event.preventDefault();
-      svg.setPointerCapture(event.pointerId);
+      try {
+        svg.setPointerCapture(event.pointerId);
+      } catch {
+        // Synthetic pointer events in tests may not have an active pointer ID
+      }
     }
   });
 
   svg.addEventListener("pointermove", (event) => {
     if (!gesture) return;
-    if (gesture.type === "pan" || gesture.type === "region") {
-      if (gesture.type === "region") {
-        if (Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) < 3) return;
-        gesture.moved = true;
-      }
-      const bounds = svg.getBoundingClientRect();
-      camera.x = gesture.cameraX + (event.clientX - gesture.startX) * dimensions.width / bounds.width / camera.scale;
-      camera.y = gesture.cameraY + (event.clientY - gesture.startY) * dimensions.height / bounds.height / camera.scale;
-      updateCamera(svg, view);
-      return;
-    }
-    if (gesture.type === "marquee") {
-      if (Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) < 3) return;
-      gesture.moved = true;
-      gesture.bounds = updateSelectionMarquee(svg, view, dimensions, gesture, event);
-      return;
-    }
-    if (gesture.type !== "device") return;
-    if (Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) < 3) return;
-    gesture.moved = true;
-    const point = pointerToViewBox(event, svg, dimensions);
-    const worldX = (point.x - camera.x) / camera.scale;
-    const worldY = (point.y - camera.y) / camera.scale;
-    if (view === "logical") {
-      state.logicalPositions[gesture.id] = state.logicalFlowDirection === "left-to-right"
-        ? { x: state.logicalPositions[gesture.id].x, y: worldY }
-        : { x: worldX, y: state.logicalPositions[gesture.id].y };
-      renderLogicalScene(workspace);
-    } else {
-      setPhysicalDevicePosition(gesture.id, worldX, -worldY);
-      renderPhysicalScene(workspace);
+    pendingMoveEvent = { clientX: event.clientX, clientY: event.clientY };
+    if (moveRafId === null) {
+      moveRafId = window.requestAnimationFrame(() => {
+        moveRafId = null;
+        if (!pendingMoveEvent) return;
+        const latest = pendingMoveEvent;
+        pendingMoveEvent = null;
+        processMove(latest);
+      });
     }
   });
 
   svg.addEventListener("pointerup", (event) => {
     if (!gesture) return;
+    flushPendingMove();
+    svg.classList.remove("is-panning");
     if (gesture.type === "device") {
+      if (state.dragTargetRegionId) {
+        state.dragTargetRegionId = null;
+        if (view === "physical") renderPhysicalScene(workspace);
+      }
       if (!gesture.moved) {
         setCanvasSelection([{ type: "device", id: gesture.id }]);
         state.traceConnectionIds.clear();
         renderApp();
       } else {
         setCanvasSelection([{ type: "device", id: gesture.id }]);
+        if (view === "logical") {
+          const grid = workspace.querySelector(".canvas-grid");
+          if (grid) grid.classList.toggle("panel-hidden", !state.logicalDetailsOpen);
+          const toggle = workspace.querySelector("[data-action='toggle-side-panel']");
+          if (toggle) {
+            toggle.setAttribute("aria-expanded", String(state.logicalDetailsOpen));
+            toggle.textContent = `${state.logicalDetailsOpen ? "Hide" : "Show"} details`;
+          }
+          renderLogicalScene(workspace);
+        }
         renderInspector(workspace.querySelector("#inspector"));
         if (view === "physical") renderPhysicalList(workspace, resolvePhysicalLayout(state.physicalLayout));
-        void saveCurrentLayouts();
+        void saveCurrentLayouts({ rerender: false });
       }
+    } else if (gesture.type === "pan" && !gesture.moved && !state.spaceDown && state.selectedCanvasObjects.length > 0) {
+      setCanvasSelection([]);
+      renderApp();
     } else if (gesture.type === "connection") {
       setCanvasSelection([{ type: "connection", id: gesture.id }]);
       renderApp();
@@ -2156,10 +3044,20 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
   });
 
   svg.addEventListener("pointercancel", () => {
+    if (moveRafId !== null) {
+      window.cancelAnimationFrame(moveRafId);
+      moveRafId = null;
+    }
+    pendingMoveEvent = null;
+    svg.classList.remove("is-panning");
     removeSelectionMarquee(svg);
+    if (state.dragTargetRegionId) {
+      state.dragTargetRegionId = null;
+      if (view === "physical") renderPhysicalScene(workspace);
+    }
     gesture = null;
   });
-  svg.addEventListener("keydown", (event) => handleCanvasKeydown(event, view, svg, workspace));
+  svg.addEventListener("keydown", (event) => handleCanvasKeydown(event, view, svg, workspace, dimensions));
   svg.addEventListener("focus", () => svg.classList.add("canvas-focused"));
   svg.addEventListener("blur", () => svg.classList.remove("canvas-focused"));
   updateCamera(svg, view);
@@ -2211,11 +3109,13 @@ function collectCanvasObjects(svg, view, bounds) {
       const position = state.logicalPositions[id];
       if (position && inside(position.x, position.y)) objects.push({ type: "device", id });
     }
-    for (const path of svg.querySelectorAll(".wire[data-connection-id]")) {
+    for (const group of svg.querySelectorAll(".wire-group[data-connection-id]")) {
+      const path = group.querySelector(".wire");
+      if (!path) continue;
       const box = path.getBBox();
       if (box.x <= bounds.maxX && box.x + box.width >= bounds.minX &&
           box.y <= bounds.maxY && box.y + box.height >= bounds.minY) {
-        objects.push({ type: "connection", id: path.dataset.connectionId });
+        objects.push({ type: "connection", id: group.dataset.connectionId });
       }
     }
     return objects;
@@ -2234,17 +3134,22 @@ function collectCanvasObjects(svg, view, bounds) {
   return objects;
 }
 
-function setPhysicalDevicePosition(deviceId, worldX, worldY) {
+function setPhysicalDevicePosition(deviceId, worldX, worldY, { highlightTarget = true } = {}) {
   const physical = resolvePhysicalLayout(state.physicalLayout);
   const placement = state.physicalLayout.placements[deviceId];
   if (!placement) return;
-  const parent = physical.regions.find((region) => region.id === placement.parentId);
+  const containing = findContainingPhysicalRegion(physical, worldX, worldY);
+  const parent = containing ?? physical.regions.find((region) => region.id === placement.parentId);
   if (!parent) return;
-  placement.x = roundToTenth(worldX - parent.center.x);
-  placement.y = roundToTenth(worldY - parent.center.y);
+  const maxX = Math.max(0, parent.width / 2 - 0.05);
+  const maxY = Math.max(0, parent.height / 2 - 0.05);
+  placement.parentId = parent.id;
+  placement.x = clamp(roundToTenth(worldX - parent.center.x), -maxX, maxX);
+  placement.y = clamp(roundToTenth(worldY - parent.center.y), -maxY, maxY);
+  if (highlightTarget) state.dragTargetRegionId = parent.id;
 }
 
-function handleCanvasKeydown(event, view, svg, workspace) {
+function handleCanvasKeydown(event, view, svg, workspace, dimensions) {
   if (event.target.closest("input,select,textarea,button")) return;
   if (view === "physical" && (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))) {
     openPhysicalContextMenu(event, svg, workspace, state.selectedDeviceId);
@@ -2275,13 +3180,22 @@ function handleCanvasKeydown(event, view, svg, workspace) {
       moveSelectedNode(view, event.key, step);
       view === "logical" ? renderLogicalScene(workspace) : renderPhysicalScene(workspace);
       renderInspector(workspace.querySelector("#inspector"));
-      void saveCurrentLayouts();
+      scheduleLayoutSave(500);
     } else {
-      camera.x += event.key === "ArrowLeft" ? step * 3 : event.key === "ArrowRight" ? -step * 3 : 0;
-      camera.y += event.key === "ArrowUp" ? step * 3 : event.key === "ArrowDown" ? -step * 3 : 0;
+      const multiplier = event.shiftKey ? 2.5 : 1;
+      const panX = Math.max(1, dimensions.width * 0.06) * multiplier;
+      const panY = Math.max(1, dimensions.height * 0.06) * multiplier;
+      camera.x += event.key === "ArrowLeft" ? panX : event.key === "ArrowRight" ? -panX : 0;
+      camera.y += event.key === "ArrowUp" ? panY : event.key === "ArrowDown" ? -panY : 0;
       updateCamera(svg, view);
     }
   } else if (event.key === "Escape") {
+    if (state.placingDeviceId) {
+      state.placingDeviceId = null;
+      if (view === "physical") renderPhysical(workspace);
+      return;
+    }
+    if (state.moveNode) flushLayoutSave();
     state.moveNode = false;
     state.spaceDown = false;
     renderInspector(workspace.querySelector("#inspector"));
@@ -2293,6 +3207,7 @@ function moveSelectedNode(view, key, step) {
   const vertical = key === "ArrowUp" ? step : key === "ArrowDown" ? -step : 0;
   if (view === "logical") {
     const position = state.logicalPositions[state.selectedDeviceId];
+    if (!position) return;
     if (state.logicalFlowDirection === "left-to-right") {
       position.y -= vertical * 20;
     } else {
@@ -2300,10 +3215,13 @@ function moveSelectedNode(view, key, step) {
     }
     return;
   }
-  const placement = state.physicalLayout.placements[state.selectedDeviceId];
-  if (!placement) return;
-  placement.x += horizontal;
-  placement.y += vertical;
+  const physical = resolvePhysicalLayout(state.physicalLayout);
+  const resolved = physical.resolvedPlacements[state.selectedDeviceId];
+  if (!resolved) return;
+  const delta = step === 5 ? 2 : 0.5;
+  const nextWorldX = resolved.center.x + Math.sign(horizontal) * delta;
+  const nextWorldY = resolved.center.y + Math.sign(vertical) * delta;
+  setPhysicalDevicePosition(state.selectedDeviceId, nextWorldX, nextWorldY, { highlightTarget: false });
 }
 
 function updateCamera(svg, view) {
@@ -2328,12 +3246,7 @@ function zoomCanvas(view, direction) {
     const factor = direction === "in" ? 1.2 : 1 / 1.2;
     const dimensions = view === "logical"
       ? { minX: 0, minY: 0, ...getLogicalCanvas(state.logicalFlowDirection) }
-      : {
-          minX: -state.physicalLayout.canvas.width / 2,
-          minY: -state.physicalLayout.canvas.height / 2,
-          width: state.physicalLayout.canvas.width,
-          height: state.physicalLayout.canvas.height
-        };
+      : getPhysicalDimensions();
     zoomAt(
       view,
       dimensions.minX + dimensions.width / 2,
@@ -2347,7 +3260,8 @@ function zoomCanvas(view, direction) {
 
 function zoomAt(view, anchorX, anchorY, factor) {
   const camera = state[view === "logical" ? "logicalCamera" : "physicalCamera"];
-  const nextScale = Math.min(4, Math.max(0.35, camera.scale * factor));
+  const maxScale = view === "physical" ? 8 : 4;
+  const nextScale = Math.min(maxScale, Math.max(0.35, camera.scale * factor));
   const worldX = (anchorX - camera.x) / camera.scale;
   const worldY = (anchorY - camera.y) / camera.scale;
   camera.scale = nextScale;
@@ -2355,6 +3269,82 @@ function zoomAt(view, anchorX, anchorY, factor) {
   camera.y = anchorY - worldY * nextScale;
   const svg = document.querySelector(view === "logical" ? "#logical-svg" : "#physical-svg");
   if (svg) updateCamera(svg, view);
+}
+
+function zoomToPhysicalLocation(zone) {
+  const svg = document.querySelector("#physical-svg");
+  state.lastZoomedZone = zone ?? "all";
+  if (!zone || zone === "all") {
+    resetCamera("physical");
+    return;
+  }
+  if (!svg) return;
+  const physical = resolvePhysicalLayout(state.physicalLayout);
+  const matchingRegions = physical.regions.filter((region) =>
+    region.parentId !== "canvas" && region.zone === zone
+  );
+  const matchingPlacements = Object.entries(physical.resolvedPlacements)
+    .filter(([deviceId]) => deviceById.get(deviceId)?.zone === zone)
+    .map(([, placement]) => placement);
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+
+  for (const region of matchingRegions) {
+    const rx = region.center.x;
+    const ry = -region.center.y;
+    minX = Math.min(minX, rx - region.width / 2);
+    maxX = Math.max(maxX, rx + region.width / 2);
+    minY = Math.min(minY, ry - region.height / 2);
+    maxY = Math.max(maxY, ry + region.height / 2);
+  }
+  for (const placement of matchingPlacements) {
+    const px = placement.center.x;
+    const py = -placement.center.y;
+    minX = Math.min(minX, px - 1.2);
+    maxX = Math.max(maxX, px + 1.2);
+    minY = Math.min(minY, py - 1.2);
+    maxY = Math.max(maxY, py + 1.2);
+  }
+
+  if (!Number.isFinite(minX)) {
+    resetCamera("physical");
+    return;
+  }
+
+  const centerX = (minX + maxX) / 2;
+  const centerY = (minY + maxY) / 2;
+  // Ensure single-marker zones (e.g. Streaming Booth) keep a comfortable minimum framing box
+  const contentWidth = Math.max(maxX - minX, 7);
+  const contentHeight = Math.max(maxY - minY, 4.5);
+
+  const dims = getPhysicalDimensions();
+  const rect = svg.getBoundingClientRect();
+  const pxPerUnit = rect.width > 0 && rect.height > 0
+    ? Math.min(rect.width / dims.width, rect.height / dims.height)
+    : 1;
+  const visibleWidth = rect.width > 0 ? rect.width / pxPerUnit : dims.width;
+  const visibleHeight = rect.height > 0 ? rect.height / pxPerUnit : dims.height;
+
+  // Fill up to 2/3 of the viewport with the selected location so ~1/3 shows surrounding context,
+  // while capping auto-zoom so small regions (e.g. Front Rack, AV bench) keep surrounding room context and full labels visible.
+  const targetFraction = 2 / 3;
+  const scale = clamp(
+    Math.min(
+      (visibleWidth * targetFraction) / contentWidth,
+      (visibleHeight * targetFraction) / contentHeight
+    ),
+    0.35,
+    4.2
+  );
+
+  const camera = state.physicalCamera;
+  camera.scale = scale;
+  camera.x = (dims.minX + dims.width / 2) - centerX * scale;
+  camera.y = (dims.minY + dims.height / 2) - centerY * scale;
+  updateCamera(svg, "physical");
 }
 
 function resetCamera(view) {
@@ -2372,31 +3362,27 @@ function fitCanvas(view) {
   const camera = state[view === "logical" ? "logicalCamera" : "physicalCamera"];
   const dimensions = view === "logical"
     ? { minX: 0, minY: 0, ...getLogicalCanvas(state.logicalFlowDirection) }
-    : {
-        minX: -state.physicalLayout.canvas.width / 2,
-        minY: -state.physicalLayout.canvas.height / 2,
-        width: state.physicalLayout.canvas.width,
-        height: state.physicalLayout.canvas.height
-      };
+    : getPhysicalDimensions();
   let bounds;
   if (view === "logical") {
-    const preset = setup.views.find((item) => item.id === state.activePresetId) ?? setup.views[0];
-    const connections = getVisibleConnections(preset);
+    const connections = getVisibleConnections();
     const ids = new Set(connections.flatMap((connection) => [
       endpointDeviceId(connection.from), endpointDeviceId(connection.to)
     ]));
     for (const endpoint of setup.softwareEndpoints) {
       if (ids.has(endpoint.id) && endpoint.hostDeviceId) ids.add(endpoint.hostDeviceId);
     }
-    const points = getLogicalEntities(setup)
-      .filter((entity) => state.showUnconnected || ids.has(entity.id))
-      .map((entity) => state.logicalPositions[entity.id]);
-    if (!points.length) return resetCamera(view);
+    const visibleNodes = getLogicalEntities(setup)
+      .filter((entity) => ids.has(entity.id))
+      .map((entity) => ({ entity, point: state.logicalPositions[entity.id] }))
+      .filter(({ point }) => Boolean(point));
+    if (!visibleNodes.length) return resetCamera(view);
+    const horizontal = state.logicalFlowDirection === "left-to-right";
     bounds = {
-      minX: Math.min(...points.map((point) => point.x - 100)),
-      maxX: Math.max(...points.map((point) => point.x + 100)),
-      minY: Math.min(...points.map((point) => point.y - 48)),
-      maxY: Math.max(...points.map((point) => point.y + 48))
+      minX: Math.min(...visibleNodes.map(({ entity, point }) => point.x - (entity.category === "converter" ? 28 : 104))),
+      maxX: Math.max(...visibleNodes.map(({ entity, point }) => point.x + (entity.category === "converter" ? 28 : 104))),
+      minY: Math.min(...visibleNodes.map(({ entity, point }) => point.y - (entity.category === "converter" ? 36 : (horizontal ? 68 : 54)))),
+      maxY: Math.max(...visibleNodes.map(({ entity, point }) => point.y + (entity.category === "converter" ? 36 : (horizontal ? 62 : 54))))
     };
   } else {
     bounds = {
@@ -2407,12 +3393,19 @@ function fitCanvas(view) {
     };
   }
 
-  const padding = Math.min(dimensions.width, dimensions.height) * 0.06;
+  const rect = svg.getBoundingClientRect();
+  const pxPerUnit = rect.width > 0 && rect.height > 0
+    ? Math.min(rect.width / dimensions.width, rect.height / dimensions.height)
+    : 1;
+  const visibleWidth = rect.width > 0 && pxPerUnit > 0 ? rect.width / pxPerUnit : dimensions.width;
+  const visibleHeight = rect.height > 0 && pxPerUnit > 0 ? rect.height / pxPerUnit : dimensions.height;
+  const paddingX = visibleWidth * 0.03;
+  const paddingY = visibleHeight * 0.03;
   const contentWidth = Math.max(1, bounds.maxX - bounds.minX);
   const contentHeight = Math.max(1, bounds.maxY - bounds.minY);
   const scale = Math.min(
-    (dimensions.width - padding * 2) / contentWidth,
-    (dimensions.height - padding * 2) / contentHeight,
+    (visibleWidth - paddingX * 2) / contentWidth,
+    (visibleHeight - paddingY * 2) / contentHeight,
     4
   );
   const centerX = (bounds.minX + bounds.maxX) / 2;
@@ -2449,64 +3442,163 @@ function downloadLayout(view) {
   downloadFile(`${setup.site.id}-${view}-layout.json`, JSON.stringify(payload, null, 2), "application/json");
 }
 
-function protocolLegend(connections, hasHostingRelations = false) {
+function protocolLegend(connections, hasHostingRelations = false, hasBackwardLoop = false) {
   const protocols = [...new Set(connections.map((connection) => connection.protocol))];
-  const items = protocols.map((protocol) => `<span class="legend-item"><i class="protocol-line ${protocolClass(protocol)}"></i>${escapeHtml(protocol)}</span>`);
-  if (hasHostingRelations) items.push(`<span class="legend-item"><i class="protocol-line hosting-line"></i>Runs on · not a signal</span>`);
+  const swatch = (cls) => `<svg class="protocol-swatch" width="26" height="10" viewBox="0 0 26 10" aria-hidden="true"><line x1="1" y1="5" x2="25" y2="5" class="${cls}" /></svg>`;
+  const items = protocols.map((protocol) =>
+    `<span class="legend-item">${swatch(`wire legend-wire ${protocolClass(protocol)}`)}${escapeHtml(protocol)}</span>`
+  );
+  if (hasBackwardLoop) items.push(`<span class="legend-item">${swatch("wire legend-wire dante loop-wire")}Signal loop return</span>`);
+  if (hasHostingRelations) items.push(`<span class="legend-item">${swatch("hosting-link")}Runs on · not a signal</span>`);
   return items.join("");
 }
 
-function connectionPath(source, destination, sourceId, destinationId, isLoop = false, flowDirection = "left-to-right") {
+function cubicMidpoint(x0, y0, cx1, cy1, cx2, cy2, x1, y1) {
+  return {
+    labelX: 0.125 * (x0 + x1) + 0.375 * (cx1 + cx2),
+    labelY: 0.125 * (y0 + y1) + 0.375 * (cy1 + cy2)
+  };
+}
+
+function connectionPath(
+  source,
+  destination,
+  sourceId,
+  destinationId,
+  isLoop = false,
+  flowDirection = "left-to-right",
+  parallelIndex = 0,
+  parallelCount = 1
+) {
   const nodeSize = (entityId) => entityById.get(entityId)?.category === "converter"
     ? { width: 30, height: 30 }
     : { width: 192, height: 86 };
   const sourceSize = nodeSize(sourceId);
   const destinationSize = nodeSize(destinationId);
-  if (isLoop) {
-    const startX = source.x + sourceSize.width / 2;
-    const endX = destination.x + destinationSize.width / 2;
-    const loopX = Math.max(startX, endX) + 70;
+  const slot = parallelIndex - (parallelCount - 1) / 2;
+  const isBackwardLoop = isLoop && (
+    sourceId === destinationId ||
+    (flowDirection === "top-to-bottom" ? source.y >= destination.y : source.x >= destination.x)
+  );
+
+  if (isBackwardLoop) {
     if (sourceId === destinationId) {
-      return `M${startX} ${source.y - 14} C${loopX} ${source.y - 78}, ${loopX} ${source.y + 78}, ${startX} ${source.y + 14}`;
+      const startX = source.x + sourceSize.width / 2;
+      const loopX = startX + 74 + Math.abs(slot) * 20;
+      const d = `M${startX} ${source.y - 14} C${loopX} ${source.y - 78}, ${loopX} ${source.y + 78}, ${startX} ${source.y + 14}`;
+      return { d, labelX: loopX - 10, labelY: source.y, isBackwardLoop: true };
     }
-    return `M${startX} ${source.y} C${loopX} ${source.y}, ${loopX} ${destination.y}, ${endX} ${destination.y}`;
+    if (flowDirection === "top-to-bottom") {
+      if (Math.abs(source.y - destination.y) < sourceSize.height) {
+        const side = source.x > destination.x ? -1 : 1;
+        const startY = source.y + side * sourceSize.height / 2;
+        const endY = destination.y + side * destinationSize.height / 2;
+        const laneOffset = 46 + parallelIndex * 18;
+        const laneY = side < 0
+          ? Math.min(startY, endY) - laneOffset
+          : Math.max(startY, endY) + laneOffset;
+        const xOffset = slot * 14;
+        const d = `M${source.x + xOffset} ${startY} C${source.x + xOffset} ${laneY}, ${destination.x + xOffset} ${laneY}, ${destination.x + xOffset} ${endY}`;
+        return { d, ...cubicMidpoint(source.x + xOffset, startY, source.x + xOffset, laneY, destination.x + xOffset, laneY, destination.x + xOffset, endY), isBackwardLoop: true };
+      }
+      const routeLeft = Math.min(source.x, destination.x) <= 450;
+      const side = routeLeft ? -1 : 1;
+      const startX = source.x + side * sourceSize.width / 2;
+      const endX = destination.x + side * destinationSize.width / 2;
+      const laneOffset = 68 + parallelIndex * 24;
+      const laneX = routeLeft
+        ? Math.min(startX, endX) - laneOffset
+        : Math.max(startX, endX) + laneOffset;
+      const yOffset = slot * 12;
+      const d = `M${startX} ${source.y + yOffset} C${laneX} ${source.y + yOffset}, ${laneX} ${destination.y + yOffset}, ${endX} ${destination.y + yOffset}`;
+      return { d, ...cubicMidpoint(startX, source.y + yOffset, laneX, source.y + yOffset, laneX, destination.y + yOffset, endX, destination.y + yOffset), isBackwardLoop: true };
+    }
+    if (Math.abs(source.x - destination.x) < sourceSize.width) {
+      const side = source.y > destination.y ? -1 : 1;
+      const startX = source.x + side * sourceSize.width / 2;
+      const endX = destination.x + side * destinationSize.width / 2;
+      const laneOffset = 48 + parallelIndex * 18;
+      const laneX = side < 0
+        ? Math.min(startX, endX) - laneOffset
+        : Math.max(startX, endX) + laneOffset;
+      const yOffset = slot * 12;
+      const d = `M${startX} ${source.y + yOffset} C${laneX} ${source.y + yOffset}, ${laneX} ${destination.y + yOffset}, ${endX} ${destination.y + yOffset}`;
+      return { d, ...cubicMidpoint(startX, source.y + yOffset, laneX, source.y + yOffset, laneX, destination.y + yOffset, endX, destination.y + yOffset), isBackwardLoop: true };
+    }
+    const routeAbove = Math.min(source.y, destination.y) <= 450;
+    const side = routeAbove ? -1 : 1;
+    const startY = source.y + side * sourceSize.height / 2;
+    const endY = destination.y + side * destinationSize.height / 2;
+    const laneOffset = 68 + parallelIndex * 24;
+    const laneY = routeAbove
+      ? Math.min(startY, endY) - laneOffset
+      : Math.max(startY, endY) + laneOffset;
+    const xOffset = slot * 16;
+    const d = `M${source.x + xOffset} ${startY} C${source.x + xOffset} ${laneY}, ${destination.x + xOffset} ${laneY}, ${destination.x + xOffset} ${endY}`;
+    return { d, ...cubicMidpoint(source.x + xOffset, startY, source.x + xOffset, laneY, destination.x + xOffset, laneY, destination.x + xOffset, endY), isBackwardLoop: true };
   }
+
   if (flowDirection === "top-to-bottom") {
     if (Math.abs(destination.y - source.y) < (sourceSize.height + destinationSize.height) / 2) {
       const direction = destination.x >= source.x ? 1 : -1;
       const startX = source.x + direction * sourceSize.width / 2;
       const endX = destination.x - direction * destinationSize.width / 2;
+      const ySpread = parallelCount > 1 ? slot * Math.min(11, 56 / (parallelCount - 1)) : 0;
+      const startY = source.y + (sourceSize.height > 30 ? ySpread : 0);
+      const endY = destination.y + (destinationSize.height > 30 ? ySpread : 0);
       const bend = Math.max(35, Math.abs(endX - startX) * 0.35);
-      return `M${startX} ${source.y} C${startX + bend * direction} ${source.y}, ${endX - bend * direction} ${destination.y}, ${endX} ${destination.y}`;
+      const cY1 = startY + slot * 14;
+      const cY2 = endY + slot * 14;
+      const d = `M${startX} ${startY} C${startX + bend * direction} ${cY1}, ${endX - bend * direction} ${cY2}, ${endX} ${endY}`;
+      return { d, ...cubicMidpoint(startX, startY, startX + bend * direction, cY1, endX - bend * direction, cY2, endX, endY), isBackwardLoop: false };
     }
     const direction = destination.y >= source.y ? 1 : -1;
     const startY = source.y + direction * sourceSize.height / 2;
     const endY = destination.y - direction * destinationSize.height / 2;
+    const xSpread = parallelCount > 1 ? slot * Math.min(22, 130 / (parallelCount - 1)) : 0;
+    const startX = source.x + (sourceSize.width > 30 ? xSpread : 0);
+    const endX = destination.x + (destinationSize.width > 30 ? xSpread : 0);
     const bend = Math.max(40, Math.abs(endY - startY) * 0.42);
-    return `M${source.x} ${startY} C${source.x} ${startY + bend * direction}, ${destination.x} ${endY - bend * direction}, ${destination.x} ${endY}`;
+    const cX1 = startX + slot * 16;
+    const cX2 = endX + slot * 16;
+    const d = `M${startX} ${startY} C${cX1} ${startY + bend * direction}, ${cX2} ${endY - bend * direction}, ${endX} ${endY}`;
+    return { d, ...cubicMidpoint(startX, startY, cX1, startY + bend * direction, cX2, endY - bend * direction, endX, endY), isBackwardLoop: false };
   }
+
   if (Math.abs(destination.x - source.x) < (sourceSize.width + destinationSize.width) / 2) {
-    const startY = source.y + (destination.y >= source.y ? sourceSize.height / 2 : -sourceSize.height / 2);
-    const endY = destination.y + (destination.y >= source.y ? -destinationSize.height / 2 : destinationSize.height / 2);
-    const bend = Math.max(35, Math.abs(endY - startY) * 0.35);
     const direction = destination.y >= source.y ? 1 : -1;
-    return `M${source.x} ${startY} C${source.x} ${startY + bend * direction}, ${destination.x} ${endY - bend * direction}, ${destination.x} ${endY}`;
+    const startY = source.y + direction * sourceSize.height / 2;
+    const endY = destination.y - direction * destinationSize.height / 2;
+    const xSpread = parallelCount > 1 ? slot * Math.min(22, 130 / (parallelCount - 1)) : 0;
+    const startX = source.x + (sourceSize.width > 30 ? xSpread : 0);
+    const endX = destination.x + (destinationSize.width > 30 ? xSpread : 0);
+    const bend = Math.max(35, Math.abs(endY - startY) * 0.35);
+    const cX1 = startX + slot * 14;
+    const cX2 = endX + slot * 14;
+    const d = `M${startX} ${startY} C${cX1} ${startY + bend * direction}, ${cX2} ${endY - bend * direction}, ${endX} ${endY}`;
+    return { d, ...cubicMidpoint(startX, startY, cX1, startY + bend * direction, cX2, endY - bend * direction, endX, endY), isBackwardLoop: false };
   }
   const direction = destination.x >= source.x ? 1 : -1;
   const startX = source.x + direction * sourceSize.width / 2;
   const endX = destination.x - direction * destinationSize.width / 2;
+  const ySpread = parallelCount > 1 ? slot * Math.min(12, 62 / (parallelCount - 1)) : 0;
+  const startY = source.y + (sourceSize.height > 30 ? ySpread : 0);
+  const endY = destination.y + (destinationSize.height > 30 ? ySpread : 0);
   const bend = Math.max(40, Math.abs(endX - startX) * 0.42);
-  return `M${startX} ${source.y} C${startX + bend * direction} ${source.y}, ${endX - bend * direction} ${destination.y}, ${endX} ${destination.y}`;
+  const cY1 = startY + slot * 12;
+  const cY2 = endY + slot * 12;
+  const d = `M${startX} ${startY} C${startX + bend * direction} ${cY1}, ${endX - bend * direction} ${cY2}, ${endX} ${endY}`;
+  return { d, ...cubicMidpoint(startX, startY, startX + bend * direction, cY1, endX - bend * direction, cY2, endX, endY), isBackwardLoop: false };
 }
 
 function physicalShortLabel(device) {
   const labels = {
-    stage_pc: "PC",
+    stage_laptop: "LAP",
+    stage_box: "BOX",
     sdi_conv_front: "SDI-F",
     sdi_conv_back: "SDI-B",
     propresenter_pc: "PP",
     blackmagic_switcher: "SW",
-    ndi_encoder: "NDI",
     sanctuary_lan: "LAN",
     sdi_hdmi_adapters_6tv: "SDI",
     sanctuary_tvs: "TV",
@@ -2523,6 +3615,33 @@ function physicalShortLabel(device) {
 
 function endpointDeviceId(endpoint) {
   return endpoint.slice(0, endpoint.lastIndexOf("."));
+}
+
+function endpointPortId(endpoint) {
+  return endpoint.slice(endpoint.lastIndexOf(".") + 1);
+}
+
+function formatEndpointDisplay(endpoint) {
+  const entityId = endpointDeviceId(endpoint);
+  const portId = endpointPortId(endpoint);
+  const entity = entityById.get(entityId);
+  const port = entity?.ports.find((candidate) => candidate.id === portId);
+  if (!entity) return endpoint;
+  return `${entity.name} · ${port?.label ?? portId}`;
+}
+
+function shortConnectionLabel(connection) {
+  const toEntity = entityById.get(endpointDeviceId(connection.to));
+  const toPort = toEntity?.ports.find((port) => port.id === endpointPortId(connection.to));
+  const fromEntity = entityById.get(endpointDeviceId(connection.from));
+  const fromPort = fromEntity?.ports.find((port) => port.id === endpointPortId(connection.from));
+  const channel = toPort?.channel ?? fromPort?.channel;
+  const proto = connection.protocol.replace(/^IP \((.+)\)$/, "$1");
+  return channel ? truncate(`${proto} · ${channel}`, 24) : truncate(proto, 20);
+}
+
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
 }
 
 function protocolClass(protocol) {

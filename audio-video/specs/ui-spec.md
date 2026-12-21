@@ -12,7 +12,7 @@ This document is the single canonical reference for UI layout, visual styling, g
   - No duplicate page-level hero banners or redundant footer banners.
 - **Shared compact filter toolbar:** Consistent compact styling across all three views, with inline clear/reset controls so the header and filter bar do not push the active canvas or table far below the top of the viewport.
 - **Whitespace & readability:** Target approximately 25% lower page-level outer gutters and unused whitespace compared to the initial starter layout (responsive to viewport size). Use reclaimed space to keep table rows, device labels, and inspector fields comfortably readable—never shrink fonts or interactive hit targets to reduce spacing.
-- **Collapsible right-side inspector:** Available in every view with a clearly labeled hide/restore toggle that preserves the current selection when collapsed.
+- **Collapsible right-side inspector:** Available in every view with a clearly labeled hide/restore toggle that preserves the current selection when collapsed. In **Logical** view, the Details panel auto-collapses when nothing is selected to maximize diagram space and opens automatically when a node or connection is selected.
 
 ---
 
@@ -49,7 +49,7 @@ Both the **Physical** and **Logical** canvases share one consistent gesture, key
 ### 3.1 Canvas Rendering
 - Displays **physical device groups only** (never software/service endpoints) inside nested rectangular regions loaded from `physical-layout.json`.
 - **Map caption:** Retain provisional room dimensions, orientation (stage/front at top, rear wall at bottom), and provisional status in a compact map caption rather than a large room-model banner.
-- **Shared equipment filters:** Uses the same search, device type, and location/zone filters as the **Device** inventory tab; filters narrow both floor-plan markers and the equipment list, persist when switching between **Physical** and **Device**, and reset via **Clear filters**.
+- **Shared equipment filters & location auto-zoom:** Uses the same search, **Domains** checkboxes (`Audio`, `Video`, `Control`, `Stream`), and **Location** filter as the **Device** inventory tab (no separate device-type dropdown); filters narrow both floor-plan markers and the equipment list, share domain selection with **Logical**, persist across tab switches, and reset via **Clear filters**. Selecting a specific **Location** automatically zooms and centers the floor plan on that location so it fills ~2/3 of the viewport, leaving ~1/3 around it to show surrounding context; selecting **All locations** or clicking **Clear filters** resets zoom to `100%`.
 - **Converter markers:** Devices with category `converter` retain their actual physical placement but render as smaller, muted markers without prominent text labels, while preserving comfortable selection, inspection, and drag/move hit targets.
 
 ### 3.2 Placement Context Menu & Workflow (Local Editor)
@@ -71,17 +71,13 @@ Both the **Physical** and **Logical** canvases share one consistent gesture, key
 
 ## 4. Logical View (`Logical` tab)
 
-### 4.1 Signal Filters & Presets
-- **Default preset:** **All signals** (`audio`, `video`, `control`, `stream`).
-- **Quick presets:** **Audio + Video**, **Audio only**, **Video only** (plus any additional configured presets in `views`).
-- **Combinable filters:**
-  - Domain checkboxes/toggles (matches any connection tagged with at least one selected domain).
-  - Medium filter (`analog`, `digital`, `ip`).
-  - Protocol filter (`HDMI`, `SDI`, `NDI`, `Dante`, `Analog Audio`, `RTMP`, etc.).
-  - Toggle to show/hide unconnected devices on demand.
+### 4.1 Signal Domain Filter & Simplified Toolbar
+- **Single-row minimal toolbar:** Provides only the **Flow direction** segmented toggle (`Left to right` / `Top to bottom`), **Domains** checkboxes (`Audio`, `Video`, `Control`, `Stream`), and layout actions (`Reset layout`, `Export layout`, `Hide/Show details`). No redundant signal-preset, medium, protocol, or unconnected-device filter controls.
+- **Domain checkboxes:** All four domains (`Audio`, `Video`, `Control`, `Stream`) are checked by default and synchronized with **Physical** and **Device**. Any connection tagged with at least one checked domain is displayed, along with its participating nodes (and physical hosts of visible applications).
 
-### 4.2 DAG Flow & Transposition
-- **Direction toggle:** Switch between **Left to right** (default) and **Top to bottom**.
+### 4.2 Signal-Domain Swimlanes, DAG Flow & Transposition
+- **Signal-domain swimlanes:** Group visible nodes into subtle domain-tinted swimlanes (**Video**, **Network & Stream**, **Audio**) derived from connection domains and entity roles rather than numbered flow-column boxes (`FLOW 1`, `FLOW 2`, ...). Lanes run horizontally in **Left to right** mode and rotate to vertical bands in **Top to bottom** mode, hiding automatically when filtered empty.
+- **Direction toggle:** Segmented toggle between **Left to right** (default) and **Top to bottom**.
 - **Layer derivation:** Compute flow ranks strictly from signal connection topology, independent of physical zones and non-signal software host links.
 - **Transposition:** Switching direction transposes existing node positions to preserve manual spacing and persists the chosen direction and matching canvas dimensions in `logical-layout.json`.
 - **Cycle exception:** Backward signal arrows are allowed only for connections belonging to a directed cycle; identify and visually route loop connections distinctly from normal forward edges.
@@ -99,12 +95,12 @@ Both the **Physical** and **Logical** canvases share one consistent gesture, key
 ## 5. Device Inventory View (`Device` tab)
 
 - **Scope:** Lists **physical device groups only** (one row per group, displaying grouped `quantity` rather than per-unit rows).
-- **Table & filters:** Sortable multi-column table with search, device type/category, and location/zone filters. On a fresh session, search is empty and filters default to **All**; filters synchronize with the **Physical** view and reset via **Clear filters**.
+- **Table & filters:** Sortable multi-column table with search, **Domains** checkboxes (`Audio`, `Video`, `Control`, `Stream`), and **Location** filter. On a fresh session, search is empty, all domains are checked, and **Location** defaults to **All locations**; filters synchronize across views and reset via **Clear filters**.
 - **Multi-selection (Local Editor):**
   - Row checkboxes, a **Select visible** control, and **Shift-click** range selection following the current sorted and filtered order.
   - Selection summary badge displaying total selected count and how many selected groups are currently hidden outside the active filter.
 - **Batch editing (Local Editor):**
-  - Supports updating shared fields (initially **category** and **zone/location**).
+  - Supports updating shared fields (**category** and **zone/location**), including specifying a **new device type** or **renaming an existing type** across all devices using it.
   - Blank / "leave unchanged" inputs preserve each selected group's existing value.
   - Never modifies IDs, names, ports, quantities, connections, software endpoints, or layout placements.
   - Validates and saves atomically as one local write; clears selection only after a successful save.
@@ -126,7 +122,7 @@ Both the **Physical** and **Logical** canvases share one consistent gesture, key
 
 - **Read-only hosted mode (GitHub Pages):** Hides or disables write/PR actions cleanly so static visitors never encounter broken save endpoints. If opened before starting the local dev server, reloading reconnects once the server is running.
 - **Startup validation failure:** Blocks rendering of partial/broken topology and displays structured, actionable validation errors.
-- **Device & port CRUD:** Accessible from inventory rows, device inspectors, and physical markers, with clear create/save/cancel controls.
+- **Device & port CRUD:** Accessible from inventory rows, device inspectors, and physical markers, with clear create/save/cancel controls. Both single-device and batch edit forms allow selecting an existing type, creating a **new type**, or **renaming an existing type** across all devices using it.
   - **ID rename:** Validates uniqueness and atomically updates all connection, layout, and highlight references.
   - **Safe delete:** Lists dependent connections and placements before confirmation; never silently cascade-deletes.
 - **Unsaved vs. unsubmitted states:**

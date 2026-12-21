@@ -25,6 +25,7 @@ const configPaths = new Map(configFiles.map((file) => [
   file.key,
   resolve(repositoryRoot, file.path)
 ]));
+const configPathSet = new Set(configPaths.values());
 const statusPaths = configFiles.map((file) => file.path);
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 let lastConfigurationPr = null;
@@ -32,6 +33,9 @@ let lastConfigurationPr = null;
 function localConfigEditor() {
   return {
     name: "ccic-sv-local-config-editor",
+    handleHotUpdate({ file }) {
+      if (configPathSet.has(resolve(file))) return [];
+    },
     configureServer(server) {
       server.middlewares.use("/api", (request, response, next) => {
         const path = (request.url ?? "").split("?")[0];
@@ -354,7 +358,10 @@ export default defineConfig({
   server: {
     host: "127.0.0.1",
     port: 4173,
-    strictPort: true
+    strictPort: true,
+    watch: {
+      ignored: [...configPathSet]
+    }
   },
   build: {
     outDir: "dist",

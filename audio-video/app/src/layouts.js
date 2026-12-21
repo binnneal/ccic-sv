@@ -1,5 +1,10 @@
-export const logicalCanvas = { width: 1890, height: 980 };
+export const logicalCanvas = { width: 1740, height: 1056 };
 export const logicalFlowDirections = ["left-to-right", "top-to-bottom"];
+export const LOGICAL_LANES = [
+  { id: "video", label: "Video" },
+  { id: "stream", label: "Network & Stream" },
+  { id: "audio", label: "Audio" }
+];
 
 export function getLogicalCanvas(flowDirection = "left-to-right") {
   if (!logicalFlowDirections.includes(flowDirection)) {
@@ -121,9 +126,64 @@ function getLogicalRanks(devices, connections) {
   return new Map(nodeIds.map((id) => [id, ranks.get(componentById.get(id))]));
 }
 
+export function classifyLogicalLanes(devices, connections = []) {
+  const entityList = Array.isArray(devices)
+    ? devices.filter((device) => device && typeof device.id === "string")
+    : [];
+  const domainsById = new Map(entityList.map((entity) => [entity.id, new Set()]));
+  for (const connection of Array.isArray(connections) ? connections : []) {
+    if (!connection || typeof connection.from !== "string" || typeof connection.to !== "string") continue;
+    const domains = Array.isArray(connection.domains) ? connection.domains : [];
+    for (const id of [endpointDeviceId(connection.from), endpointDeviceId(connection.to)]) {
+      const bucket = domainsById.get(id);
+      if (!bucket) continue;
+      for (const domain of domains) bucket.add(domain);
+    }
+  }
+
+  for (const entity of entityList) {
+    if (!entity.hostDeviceId) continue;
+    const hostDomains = domainsById.get(entity.hostDeviceId);
+    const appDomains = domainsById.get(entity.id);
+    if (hostDomains && hostDomains.size === 0 && appDomains) {
+      for (const domain of appDomains) hostDomains.add(domain);
+    }
+  }
+
+  const laneById = new Map();
+  for (const entity of entityList) {
+    const domains = domainsById.get(entity.id) ?? new Set();
+    const hasVideo = domains.has("video");
+    const hasAudio = domains.has("audio");
+    const hasStream = domains.has("stream");
+    if (
+      entity.category === "network" ||
+      entity.entityType === "service" ||
+      hasStream ||
+      (hasVideo && hasAudio)
+    ) {
+      laneById.set(entity.id, "stream");
+    } else if (hasVideo) {
+      laneById.set(entity.id, "video");
+    } else if (hasAudio) {
+      laneById.set(entity.id, "audio");
+    } else {
+      const protocols = (entity.ports ?? []).map((port) => String(port.protocol ?? "").toLowerCase());
+      if (protocols.some((p) => p.includes("sdi") || p.includes("hdmi") || p.includes("video"))) {
+        laneById.set(entity.id, "video");
+      } else if (protocols.some((p) => p.includes("audio") || p.includes("speaker") || p.includes("dante"))) {
+        laneById.set(entity.id, "audio");
+      } else {
+        laneById.set(entity.id, "stream");
+      }
+    }
+  }
+  return laneById;
+}
+
 function logicalAxisPosition(rank, layerCount, axisLength) {
   if (layerCount <= 1) return axisLength / 2;
-  const margin = 105;
+  const margin = 120;
   return margin + rank * (axisLength - margin * 2) / (layerCount - 1);
 }
 
@@ -132,26 +192,92 @@ export function createLogicalPositions(devices, connections = [], flowDirection 
   const horizontal = flowDirection === "left-to-right";
   const flowLength = horizontal ? canvas.width : canvas.height;
   const crossLength = horizontal ? canvas.height : canvas.width;
-  const ranks = getLogicalRanks(devices, connections);
+  const entityList = devices.filter((device) => device && typeof device.id === "string");
+  const ranks = getLogicalRanks(entityList, connections);
+  const edges = getSignalEdges(entityList, connections);
+  const connectedIds = new Set(edges.flatMap((edge) => [edge.from, edge.to]));
+  for (const entity of entityList) {
+    if (entity.hostDeviceId && !connectedIds.has(entity.hostDeviceId) && ranks.has(entity.id)) {
+      ranks.set(entity.hostDeviceId, ranks.get(entity.id));
+    }
+  }
   const layerCount = Math.max(0, ...ranks.values()) + 1;
-  const counts = new Map();
-  for (const rank of ranks.values()) counts.set(rank, (counts.get(rank) ?? 0) + 1);
-  const maxCount = Math.max(1, ...counts.values());
-  const rowSpacing = maxCount > 1
-    ? Math.min(210, (crossLength - 260) / (maxCount - 1))
-    : 0;
-  const rows = new Map();
-  const positions = {};
-  for (const device of devices) {
+  const laneById = classifyLogicalLanes(entityList, connections);
+  const laneOrder = LOGICAL_LANES.map((lane) => lane.id);
+  const activeLanes = laneOrder.filter((laneId) => entityList.some((entity) => laneById.get(entity.id) === laneId));
+  const laneCount = Math.max(1, activeLanes.length);
+  const outerPad = 14;
+  const laneGap = 12;
+  const laneSpan = (crossLength - outerPad * 2 - laneGap * (laneCount - 1)) / laneCount;
+  const laneBounds = new Map(activeLanes.map((laneId, index) => {
+    const start = outerPad + index * (laneSpan + laneGap);
+    return [laneId, { start, end: start + laneSpan, mid: start + laneSpan / 2 }];
+  }));
+
+  const byRank = new Map();
+  for (const device of entityList) {
     const rank = ranks.get(device.id);
-    const row = rows.get(rank) ?? 0;
-    rows.set(rank, row + 1);
-    const count = counts.get(rank);
-    const crossPosition = (crossLength - (count - 1) * rowSpacing) / 2 + row * rowSpacing;
+    if (!byRank.has(rank)) byRank.set(rank, []);
+    byRank.get(rank).push(device);
+  }
+
+  const positions = {};
+  const minCenter = 112;
+  const maxCenter = crossLength - 112;
+  const minGap = 200;
+
+  for (const [rank, rankDevices] of byRank) {
     const flowPosition = logicalAxisPosition(rank, layerCount, flowLength);
-    positions[device.id] = horizontal
-      ? { x: flowPosition, y: crossPosition }
-      : { x: crossPosition, y: flowPosition };
+    const laneRankIndex = (device) => Math.max(0, activeLanes.indexOf(laneById.get(device.id)));
+    const isHostInRank = (device) => rankDevices.some((candidate) => candidate.hostDeviceId === device.id);
+    const isConnectedInRank = (device) => connectedIds.has(device.id);
+    const ordered = [...rankDevices].sort((a, b) => {
+      const laneDiff = laneRankIndex(a) - laneRankIndex(b);
+      if (laneDiff !== 0) return laneDiff;
+      const connectedDiff = (isConnectedInRank(a) ? 1 : 0) - (isConnectedInRank(b) ? 1 : 0);
+      if (connectedDiff !== 0) return connectedDiff;
+      const hostDiff = (isHostInRank(a) ? 0 : 1) - (isHostInRank(b) ? 0 : 1);
+      if (hostDiff !== 0) return hostDiff;
+      return 0;
+    });
+
+    const byLaneInRank = new Map();
+    for (const device of ordered) {
+      const laneId = laneById.get(device.id);
+      if (!byLaneInRank.has(laneId)) byLaneInRank.set(laneId, []);
+      byLaneInRank.get(laneId).push(device);
+    }
+
+    const targets = [];
+    for (const [laneId, laneDevices] of byLaneInRank) {
+      const band = laneBounds.get(laneId) ?? { start: outerPad, end: crossLength - outerPad, mid: crossLength / 2 };
+      const count = laneDevices.length;
+      const spacing = count > 1 ? Math.max(minGap, Math.min(220, (band.end - band.start - 110) / (count - 1))) : 0;
+      laneDevices.forEach((device, index) => {
+        const raw = band.mid + (index - (count - 1) / 2) * spacing;
+        targets.push({ device, pos: Math.min(maxCenter, Math.max(minCenter, raw)) });
+      });
+    }
+
+    for (let i = 1; i < targets.length; i += 1) {
+      if (targets[i].pos - targets[i - 1].pos < minGap) {
+        targets[i].pos = targets[i - 1].pos + minGap;
+      }
+    }
+    if (targets.length && targets.at(-1).pos > maxCenter) {
+      targets.at(-1).pos = maxCenter;
+      for (let i = targets.length - 2; i >= 0; i -= 1) {
+        if (targets[i + 1].pos - targets[i].pos < minGap) {
+          targets[i].pos = targets[i + 1].pos - minGap;
+        }
+      }
+    }
+
+    for (const { device, pos } of targets) {
+      positions[device.id] = horizontal
+        ? { x: flowPosition, y: Math.round(pos) }
+        : { x: Math.round(pos), y: flowPosition };
+    }
   }
   return positions;
 }

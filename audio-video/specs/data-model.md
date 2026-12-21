@@ -22,13 +22,14 @@ All maintained configuration lives in `audio-video/configuration/` and separates
 Defined structurally by [setup.schema.json](../configuration/setup.schema.json) (JSON Schema 2020-12).
 
 ### 2.1 Site
-- `site`: `{ id, name, zones[], notes? }`.
+- `site`: `{ id, name, zones[], deviceTypes?, notes? }`.
 - `zones` defines the authoritative list of valid physical/external zone names referenced by devices and external services.
+- `deviceTypes` (optional) records the customized/renamed list of valid physical device type slugs (`^[a-z0-9][a-z0-9_-]*$`). When omitted, starter default types apply; when present, every physical device's `category` must exist in `site.deviceTypes`.
 
 ### 2.2 Physical Device Groups (`devices[]`)
-- Required fields: `id` (globally unique), `name`, `zone` (must exist in `site.zones`), `category`, `ports[]`.
+- Required fields: `id` (globally unique), `name`, `zone` (must exist in `site.zones`), `category` (valid non-empty slug `^[a-z0-9][a-z0-9_-]*$`, and present in `site.deviceTypes` when configured), `ports[]`.
 - Optional fields: `model`, `quantity` (positive integer ≥ 1 for interchangeable grouped units; omitted when unrecorded; never expand into per-unit IDs), `notes`.
-- Supported `category` enum: `source`, `converter`, `mixer`, `stagebox`, `switcher`, `amplifier`, `speaker`, `network`, `streaming`, `display`.
+- Starter default `category` values: `source`, `converter`, `mixer`, `stagebox`, `switcher`, `amplifier`, `speaker`, `network`, `streaming`, `display`. Maintainers can define new types or rename existing types in single-device or batch edit; renaming an existing type updates `site.deviceTypes` and every device using that type atomically.
 - **Converter rule:** Every `converter` device has a derived logical location of **Inline**, independent of its physical `zone` and floor-plan placement.
 
 ### 2.3 Software & Service Endpoints (`softwareEndpoints[]`)

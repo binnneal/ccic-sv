@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { applyDeviceBatchEdit, renameDeviceId } from "../src/configuration-editing.js";
 import {
+  addDeviceCategory,
+  applyDeviceBatchEdit,
+  renameDeviceCategory,
+  renameDeviceId
+} from "../src/configuration-editing.js";
+import {
+  classifyLogicalLanes,
   createLogicalPositions,
   getLogicalLoopConnectionIds,
   getLogicalCanvas,
@@ -11,7 +17,11 @@ import {
   validateLogicalLayout
 } from "../src/layouts.js";
 import { validateSetupData } from "../src/validation-core.js";
-import { getLogicalEntities } from "../src/configuration-model.js";
+import {
+  DEVICE_CATEGORIES,
+  getDeviceCategories,
+  getLogicalEntities
+} from "../src/configuration-model.js";
 
 const [setupText, schemaText, logicalText, physicalText] = await Promise.all([
   readFile(new URL("../../configuration/ccic-sv-setup.json", import.meta.url), "utf8"),
@@ -48,19 +58,35 @@ test("sanctuary TVs use grouped SDI-to-HDMI adapters instead of NDI decoders", (
   ));
 });
 
-test("SDI-only Blackmagic routes ProPresenter through conversion and Magewell NDI to the Streaming PC", () => {
+test("Stage Laptop routes via SDI through ProPresenter to Blackmagic, and ProPresenter feeds NDI directly to the network switch", () => {
+  const propresenterPc = setup.devices.find((device) => device.id === "propresenter_pc");
+  const propresenterApp = setup.softwareEndpoints.find((endpoint) => endpoint.id === "propresenter_app");
   const switcher = setup.devices.find((device) => device.id === "blackmagic_switcher");
   const streamingPc = setup.devices.find((device) => device.id === "obs_pc");
   const obs = setup.softwareEndpoints.find((endpoint) => endpoint.id === "obs_studio");
   const routes = new Set(setup.connections.map(({ from, to }) => `${from} -> ${to}`));
+  assert.equal(setup.devices.some((device) => device.id === "propresenter_sdi_conv"), false);
+  assert.equal(setup.devices.some((device) => device.id === "sdi_hdmi_magewell_conv"), false);
+  assert.equal(setup.devices.some((device) => device.id === "ndi_encoder"), false);
+  assert.equal(propresenterPc.ports.some((port) => port.id === "hdmi_out" || port.protocol === "HDMI"), false);
+  assert.ok(propresenterPc.ports.some((port) => port.id === "sdi_in" && port.direction === "input" && port.protocol === "SDI"));
+  assert.ok(propresenterPc.ports.some((port) => port.id === "sdi_out" && port.direction === "output" && port.protocol === "SDI"));
+  assert.ok(propresenterPc.ports.some((port) => port.id === "ethernet" && port.protocol === "Ethernet"));
+  assert.equal(propresenterApp.ports.find((port) => port.id === "sdi_in").hostPortId, "sdi_in");
+  assert.equal(propresenterApp.ports.find((port) => port.id === "sdi_out").hostPortId, "sdi_out");
+  assert.equal(propresenterApp.ports.find((port) => port.id === "ndi_out").hostPortId, "ethernet");
   assert.ok(switcher.ports.filter((port) => port.direction === "input").every((port) => port.protocol === "SDI"));
   assert.equal(switcher.ports.some((port) => port.id === "hdmi_out"), false);
-  assert.ok(routes.has("sdi_conv_front.sdi_out -> blackmagic_switcher.in_stage"));
-  assert.ok(routes.has("propresenter_app.hdmi_out -> propresenter_sdi_conv.hdmi_in"));
-  assert.ok(routes.has("propresenter_sdi_conv.sdi_out -> blackmagic_switcher.in_slides"));
-  assert.ok(routes.has("blackmagic_switcher.sdi_out -> sdi_hdmi_magewell_conv.sdi_in"));
-  assert.ok(routes.has("sdi_hdmi_magewell_conv.hdmi_out -> ndi_encoder.hdmi_in"));
-  assert.ok(routes.has("ndi_encoder.ndi_out -> sanctuary_lan.ndi_in"));
+  assert.ok(routes.has("stage_laptop.hdmi_out -> sdi_conv_front.hdmi_in"));
+  assert.ok(routes.has("sdi_conv_front.sdi_out -> propresenter_app.sdi_in"));
+  assert.ok(routes.has("propresenter_app.sdi_out -> blackmagic_switcher.in_slides"));
+  assert.ok(routes.has("propresenter_app.ndi_out -> sanctuary_lan.ndi_in"));
+  assert.equal(
+    setup.connections.some((connection) =>
+      connection.from.startsWith("blackmagic_switcher.") && !connection.to.startsWith("sdi_hdmi_adapters_6tv.")
+    ),
+    false
+  );
   assert.ok(routes.has("sanctuary_lan.ndi_obs_out -> obs_pc.ndi_in"));
   assert.ok(streamingPc.ports.some((port) => port.id === "ndi_in" && port.protocol === "IP (NDI Video)"));
   assert.equal(obs.ports.find((port) => port.id === "ndi_in").hostPortId, "ndi_in");
@@ -205,8 +231,8 @@ test("logical layout allows backward edges only when they are part of a signal l
 
 test("converter logical locations are inline while physical zones remain available", () => {
   const entities = getLogicalEntities(setup);
-  const converter = entities.find((entity) => entity.id === "ndi_encoder");
-  const physicalDevice = setup.devices.find((device) => device.id === "ndi_encoder");
+  const converter = entities.find((entity) => entity.id === "sdi_conv_front");
+  const physicalDevice = setup.devices.find((device) => device.id === "sdi_conv_front");
   assert.equal(converter.logicalLocation, "Inline");
   assert.equal(converter.zone, physicalDevice.zone);
 });
@@ -322,4 +348,127 @@ test("nested regions resolve centers relative to their parent and require positi
 
   nestedLayout.regions.at(-1).width = 0;
   assert.throws(() => resolvePhysicalLayout(nestedLayout), /positive width and height/);
+});
+
+test("UI device category list includes default starter types and supports adding and renaming types", () => {
+  assert.ok(DEVICE_CATEGORIES.includes("stagebox"));
+  assert.deepEqual(getDeviceCategories(setup), DEVICE_CATEGORIES);
+
+  const added = addDeviceCategory(setup, "Wireless Mic");
+  assert.equal(added.category, "wireless_mic");
+  assert.ok(getDeviceCategories(added.setup).includes("wireless_mic"));
+  added.setup.devices[0].category = added.category;
+  assert.deepEqual(validateSetupData(added.setup, schema), []);
+  assert.throws(() => addDeviceCategory(added.setup, "wireless_mic"), /already exists/);
+  assert.throws(() => addDeviceCategory(setup, "   "), /valid device type/);
+
+  const renamed = renameDeviceCategory(added.setup, "stagebox", "IO Box");
+  assert.equal(renamed.category, "io_box");
+  assert.equal(renamed.updatedCount, 1);
+  assert.equal(renamed.setup.devices.find((device) => device.id === "stage_box").category, "io_box");
+  assert.equal(getDeviceCategories(renamed.setup).includes("stagebox"), false);
+  assert.ok(getDeviceCategories(renamed.setup).includes("io_box"));
+  assert.deepEqual(validateSetupData(renamed.setup, schema), []);
+  assert.throws(() => renameDeviceCategory(renamed.setup, "io_box", "mixer"), /already exists/);
+  assert.throws(() => renameDeviceCategory(renamed.setup, "io_box", "io_box"), /already named/);
+
+  const invalidTypeSetup = structuredClone(renamed.setup);
+  invalidTypeSetup.devices[0].category = "unlisted_type";
+  assert.ok(validateSetupData(invalidTypeSetup, schema).some((error) =>
+    error.includes('/devices/0/category: unknown device type "unlisted_type"')
+  ));
+});
+
+test("batch edit supports creating a new device type or renaming an existing type", () => {
+  const withNew = applyDeviceBatchEdit(setup, ["stage_laptop", "yamaha_tf1"], {
+    newCategory: "PTZ Camera"
+  });
+  assert.equal(withNew.devices.find((device) => device.id === "stage_laptop").category, "ptz_camera");
+  assert.equal(withNew.devices.find((device) => device.id === "yamaha_tf1").category, "ptz_camera");
+  assert.ok(withNew.site.deviceTypes.includes("ptz_camera"));
+  assert.deepEqual(validateSetupData(withNew, schema), []);
+
+  const withRename = applyDeviceBatchEdit(withNew, ["stage_laptop"], {
+    renameCategory: { from: "ptz_camera", to: "Camera" },
+    zone: "Sanctuary"
+  });
+  assert.equal(withRename.devices.find((device) => device.id === "stage_laptop").category, "camera");
+  assert.equal(withRename.devices.find((device) => device.id === "stage_laptop").zone, "Sanctuary");
+  assert.equal(withRename.devices.find((device) => device.id === "yamaha_tf1").category, "camera");
+  assert.equal(withRename.devices.find((device) => device.id === "yamaha_tf1").zone, "Control Booth");
+  assert.equal(getDeviceCategories(withRename).includes("ptz_camera"), false);
+  assert.deepEqual(validateSetupData(withRename, schema), []);
+});
+
+test("logical swimlane classifier separates video, network/stream, and audio paths", () => {
+  const entities = getLogicalEntities(setup);
+  const lanes = classifyLogicalLanes(entities, setup.connections);
+  assert.equal(lanes.get("stage_laptop"), "video");
+  assert.equal(lanes.get("propresenter_pc"), "video");
+  assert.equal(lanes.get("propresenter_app"), "video");
+  assert.equal(lanes.get("blackmagic_switcher"), "video");
+  assert.equal(lanes.get("sanctuary_tvs"), "video");
+  assert.equal(lanes.get("sanctuary_lan"), "stream");
+  assert.equal(lanes.get("obs_pc"), "stream");
+  assert.equal(lanes.get("obs_studio"), "stream");
+  assert.equal(lanes.get("youtube_studio"), "stream");
+  assert.equal(lanes.get("stage_mics"), "audio");
+  assert.equal(lanes.get("stage_box"), "audio");
+  assert.equal(lanes.get("yamaha_tf1"), "audio");
+  assert.equal(lanes.get("main_speakers"), "audio");
+});
+
+test("committed and generated logical layouts have zero overlapping cards in both flow directions", () => {
+  const entities = getLogicalEntities(setup);
+  const entityById = new Map(entities.map((entity) => [entity.id, entity]));
+  const nodeSize = (id) => entityById.get(id)?.category === "converter"
+    ? { width: 30, height: 30 }
+    : { width: 192, height: 86 };
+
+  function assertNoOverlaps(positions, label) {
+    const ids = Object.keys(positions);
+    for (let i = 0; i < ids.length; i += 1) {
+      for (let j = i + 1; j < ids.length; j += 1) {
+        const a = positions[ids[i]];
+        const b = positions[ids[j]];
+        const sa = nodeSize(ids[i]);
+        const sb = nodeSize(ids[j]);
+        const overlapX = (sa.width + sb.width) / 2 - Math.abs(a.x - b.x);
+        const overlapY = (sa.height + sb.height) / 2 - Math.abs(a.y - b.y);
+        assert.equal(
+          overlapX > 0 && overlapY > 0,
+          false,
+          `${label}: ${ids[i]} overlaps ${ids[j]} by ${overlapX.toFixed(1)}x${overlapY.toFixed(1)}px`
+        );
+      }
+    }
+  }
+
+  assertNoOverlaps(logicalLayout.positions, "committed left-to-right");
+  const transposed = Object.fromEntries(
+    Object.entries(logicalLayout.positions).map(([id, position]) => [id, { x: position.y, y: position.x }])
+  );
+  assertNoOverlaps(transposed, "committed top-to-bottom");
+  assertNoOverlaps(createLogicalPositions(entities, setup.connections, "left-to-right"), "generated left-to-right");
+  assertNoOverlaps(createLogicalPositions(entities, setup.connections, "top-to-bottom"), "generated top-to-bottom");
+});
+
+test("physical markers do not overlap each other with updated marker radii", () => {
+  const resolved = resolvePhysicalLayout(physicalLayout);
+  const deviceById = new Map(setup.devices.map((device) => [device.id, device]));
+  const points = Object.entries(resolved.resolvedPlacements).map(([id, placement]) => ({
+    id,
+    r: deviceById.get(id)?.category === "converter" ? 0.5 : 0.76,
+    x: placement.center.x,
+    y: placement.center.y
+  }));
+  for (let i = 0; i < points.length; i += 1) {
+    for (let j = i + 1; j < points.length; j += 1) {
+      const dist = Math.hypot(points[i].x - points[j].x, points[i].y - points[j].y);
+      assert.ok(
+        dist >= points[i].r + points[j].r,
+        `physical markers ${points[i].id} and ${points[j].id} overlap (dist=${dist.toFixed(2)})`
+      );
+    }
+  }
 });

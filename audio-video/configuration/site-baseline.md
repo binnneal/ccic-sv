@@ -14,7 +14,7 @@
 The initial CCIC-SV sanctuary inventory covers these physical groups (grouped quantities represent interchangeable units, not individually tracked IDs):
 
 - **Sources & Computers:** Stage Laptop, Stage Mics & Instruments, ProPresenter PC, Live Streaming Windows PC
-- **Converters & Encoders:** SDI Converter (Front Rack, HDMI-to-SDI), SDI Converter / Decoder (Back, SDI-to-HDMI, currently bypassed), ProPresenter HDMI-to-SDI Converter, SDI-to-HDMI Converter for Magewell, Magewell HDMI-to-NDI Encoder, SDI-to-HDMI Adapters (`quantity: 6`)
+- **Converters & Encoders:** SDI Converter (Front Rack, HDMI-to-SDI), SDI Converter / Decoder (Back, SDI-to-HDMI, currently bypassed), SDI-to-HDMI Adapters (`quantity: 6`)
 - **Switching & Network:** Blackmagic Smart Videohub 12×12 Switcher, Sanctuary Network Switch
 - **Audio:** Yamaha Tio1608-D Stage Box (Dante), Yamaha TF1 Digital Mixing Console, Main Amplifier, Monitor Amplifier, Main Speakers, Stage / Foyer Speakers
 - **Displays:** Sanctuary TVs (`quantity: 6`)
@@ -30,13 +30,13 @@ Modeled in `softwareEndpoints` rather than physical inventory:
 ## 2. Starter Signal-Path Baseline
 
 1. **Stage & ProPresenter Video to Switcher:**
-   - Stage Laptop outputs HDMI only (no separate audio or Dante link), passing through the front-rack HDMI-to-SDI converter and long-run SDI directly to a Blackmagic SDI input (bypassing the back-rack SDI-to-HDMI decoder). Embedded SDI audio is muted/unused.
-   - ProPresenter PC HDMI passes through its own HDMI-to-SDI converter to a second Blackmagic SDI input.
-2. **Switcher to Live Stream (OBS → YouTube):**
-   - The Blackmagic Smart Videohub 12×12 is an SDI router with Ethernet control only (not an NDI encoder).
-   - A Blackmagic SDI output feeds an SDI-to-HDMI converter → Magewell HDMI-to-NDI encoder → NDI over the sanctuary network → Streaming PC / OBS Studio.
+   - Stage Laptop outputs HDMI only (no separate audio or Dante link), passing through the front-rack HDMI-to-SDI converter and long-run SDI directly into the ProPresenter PC SDI card input (bypassing the back-rack SDI-to-HDMI decoder). Embedded SDI audio is muted/unused.
+   - ProPresenter PC has an SDI input/output card (no HDMI output) and routes its SDI output directly to a Blackmagic Switcher SDI input.
+2. **ProPresenter to Live Stream (NDI → OBS → YouTube):**
+   - ProPresenter outputs NDI video directly over Ethernet to the sanctuary network switch → Streaming PC / OBS Studio (no Blackmagic-to-NDI converter chain).
    - OBS Studio streams combined audio/video to YouTube Studio over RTMP.
 3. **Switcher to Sanctuary TVs:**
+   - The Blackmagic Smart Videohub 12×12 is an SDI router with Ethernet control only (not an NDI encoder).
    - A Blackmagic SDI output feeds the grouped six SDI-to-HDMI adapters, whose HDMI outputs feed the six grouped sanctuary TVs.
    - NDI is **not** used for sanctuary TV distribution; do not introduce NDI-to-HDMI TV decoders or invent unconfirmed SDI fan-out / cable mappings.
 4. **Audio Inputs to Yamaha TF1:**
@@ -73,7 +73,7 @@ Tracked in `ingestionMetadata.pendingConfirmations` inside [ccic-sv-setup.json](
 
 - [ ] Verify exact channel patch list for the Yamaha Tio1608-D stage box (`stage_box`).
 - [ ] Verify whether `monitor_amp` is fed by Yamaha TF1 `AUX 7 (Floor)` or `AUX 1`.
-- [ ] Verify Blackmagic Smart Videohub 12×12 SDI output assignments and fan-out to the six sanctuary TVs and Magewell converter.
+- [ ] Verify Blackmagic Smart Videohub 12×12 SDI output assignments and fan-out to the six sanctuary TVs.
 - [ ] Survey exact sanctuary dimensions, rack positions, and AV bench coordinates to replace provisional values.
 
 ---

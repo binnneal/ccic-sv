@@ -10,17 +10,17 @@ This document defines the core end-to-end journeys supported by the CCIC-SV Wiri
 - **Goal:** Understand how audio, video, control, or stream signals flow between physical devices and software/service endpoints during setup or troubleshooting.
 - **Flow:**
   1. Open the hosted viewer (<https://binnneal.github.io/ccic-sv/>); the app validates configuration before rendering.
-  2. Switch to the **Logical** tab (defaults to the **All signals** preset).
-  3. Narrow visible connections using quick domain presets (**All signals**, **Audio + Video**, **Audio only**, **Video only**), medium filters (`analog`, `digital`, `ip`), and protocol filters (`HDMI`, `SDI`, `NDI`, `Dante`, `Analog Audio`, `RTMP`, etc.); optionally toggle unconnected devices into view.
+  2. Switch to the **Logical** tab (defaults to all four signal domains checked: **Audio**, **Video**, **Control**, **Stream**).
+  3. Narrow visible connections using the **Domains** checkboxes (**Audio**, **Video**, **Control**, **Stream**), and switch layout orientation with the **Flow direction** toggle (**Left to right** / **Top to bottom**).
   4. Click any physical device, converter, software endpoint, port, or connection—or Shift-drag a marquee—to inspect metadata, channel/bus labels, operational notes, and software host/host-port bindings in the right-side inspector.
   5. Trigger upstream/downstream path highlighting to isolate a signal chain.
 - **Guardrails:**
   - If configuration validation fails on load, display a clear, actionable error and do not silently render an incomplete topology.
-  - Domain selection matches any connection carrying at least one selected domain; medium and protocol filters further narrow results.
+  - Domain checkboxes match any connection carrying at least one selected domain; visible nodes are those participating in the matching connections (plus host devices for visible software applications).
   - Software host relationships are displayed distinctly from signal connections.
 - **Acceptance Criteria:**
-  - **AC-1.1:** Valid configuration renders configured devices, software endpoints, and connections in **All signals**; unconnected devices can be shown on demand.
-  - **AC-1.2:** Domain presets and individual domain/medium/protocol filters accurately distinguish `audio`, `video`, `control`, `stream`, `analog`, `digital`, `ip`, and configured protocols.
+  - **AC-1.1:** Valid configuration renders connected devices, software endpoints, and connections with all four domains enabled by default.
+  - **AC-1.2:** Domain checkboxes (`audio`, `video`, `control`, `stream`) accurately filter matching connections and visible nodes, while the **Flow direction** toggle switches between **Left to right** and **Top to bottom**.
   - **AC-1.3:** Selecting any device, software endpoint, port, or connection updates the inspector with its metadata, notes, and (for applications) host/host-port bindings or (for services) external status.
   - **AC-1.4:** Upstream/downstream signal tracing highlights connected paths; marquee selection summarizes every enclosed object in the inspector.
   - **AC-1.5:** Invalid schemas, duplicate IDs, and broken port references produce actionable validation errors and prevent rendering.
@@ -32,8 +32,8 @@ This document defines the core end-to-end journeys supported by the CCIC-SV Wiri
 - **Persona & Mode:** AV Volunteer / Operator · Public GitHub Pages Viewer (or Local Editor)
 - **Goal:** Quickly find where a physical device group is located in the sanctuary and inspect its surrounding region and notes.
 - **Flow:**
-  1. Open the app; the **Physical** tab opens by default (tabs ordered **Physical**, **Logical**, **Device**), with search empty and type/location filters set to **All**.
-  2. Enter a search term or pick a device type / location filter to narrow both the physical map markers and the equipment list; switch between **Physical** and **Device** with the same filters preserved, or click **Clear filters** to restore everything.
+  1. Open the app; the **Physical** tab opens by default (tabs ordered **Physical**, **Logical**, **Device**), with search empty, all four **Domains** checkboxes checked, and **Location** set to **All locations**.
+  2. Enter a search term, toggle **Domains** checkboxes (**Audio**, **Video**, **Control**, **Stream**), or pick a **Location** filter to narrow both the physical map markers and the equipment list. Selecting a specific **Location** automatically zooms the floor plan into that location while leaving ~1/3 of the viewport around it to show surrounding context; choosing **All locations** or clicking **Clear filters** restores full view and resets all filters. Switching between **Physical**, **Logical**, and **Device** preserves active domain/location/search filters.
   3. Navigate the floor plan using trackpad/mouse zoom and pan or keyboard shortcuts (`+`/`=`, `-`, `0`, `F`, arrow keys) without relying on toolbar buttons.
   4. Click a region or physical marker (or marquee-select multiple objects) to inspect placement coordinates, parent region, dimensions, and provisional notes in the right-side inspector; hide/restore the inspector to reclaim canvas space.
 - **Guardrails:**
@@ -41,7 +41,7 @@ This document defines the core end-to-end journeys supported by the CCIC-SV Wiri
   - Converters remain placed at their real physical location using smaller, muted markers without sacrificing selection or drag hit targets.
 - **Acceptance Criteria:**
   - **AC-2.1:** Top-level tabs are ordered **Physical**, **Logical**, **Device**, with **Physical** active on a fresh load.
-  - **AC-2.2:** Search, type, and location filters start cleared, apply consistently to both the Physical map and Device inventory, persist when switching between them, and reset cleanly via **Clear filters**.
+  - **AC-2.2:** Search, **Domains** checkboxes, and **Location** filter start in their default state (search empty, all domains checked, **All locations**), apply consistently across views, zoom the Physical floor plan into a selected location with ~1/3 surrounding context, and reset cleanly via **Clear filters**.
   - **AC-2.3:** Zoom, pan, fit, reset, and node inspection work via keyboard and mouse/trackpad gestures (with concise inline tips beside the canvas) as well as toolbar buttons.
   - **AC-2.4:** Page gutters and header/filter chrome remain compact so the active view stays near the top of the viewport without shrinking text readability or interactive hit targets.
   - **AC-2.5:** Switching between Logical and Physical layouts reuses the same wiring topology without duplicating configuration.
@@ -53,10 +53,10 @@ This document defines the core end-to-end journeys supported by the CCIC-SV Wiri
 - **Persona & Mode:** AV System Maintainer · Local Editor
 - **Goal:** Audit physical equipment in a sortable table and reclassify shared attributes (such as category or zone) across multiple device groups at once.
 - **Flow:**
-  1. Open the **Device** tab; sort columns and narrow rows using search, type, and location filters (without modifying source configuration).
+  1. Open the **Device** tab; sort columns and narrow rows using search, **Domains** checkboxes, and **Location** filter (without modifying source configuration).
   2. Select device groups via row checkboxes, **Select visible**, or **Shift-click** for a continuous range in the current sorted/filtered order.
   3. Review the total selected count (including how many selected groups are outside the current filter view).
-  4. Open batch edit, set a new device category and/or location/zone (leaving untouched fields blank), and save as one validated local write.
+  4. Open batch edit, choose an existing device category, specify a new device type, or rename an existing type—and/or update location/zone (leaving untouched fields blank)—and save as one validated local write.
 - **Guardrails:**
   - Blank / "leave unchanged" batch fields must preserve existing values on every selected group.
   - Batch edits must never modify IDs, names, ports, quantities, connections, software endpoints, or layout placements.
@@ -74,7 +74,7 @@ This document defines the core end-to-end journeys supported by the CCIC-SV Wiri
 - **Goal:** Keep physical device records, grouped quantities, notes, and explicit port definitions accurate without breaking topology or layouts.
 - **Flow:**
   1. Launch editing from an inventory row, the right-side device inspector, a physical marker, or the physical canvas context menu (**Create new device**).
-  2. Edit device metadata (name, category, zone, optional model, grouped quantity, notes) and add, update, or remove ports.
+  2. Edit device metadata (name, category—picking an existing type, defining a new type, or renaming an existing type across devices—zone, optional model, grouped quantity, notes) and add, update, or remove ports.
   3. Optionally rename an existing device ID.
   4. When removing a device or port, review the listed dependent connections and placements before explicitly confirming/resolving removal.
   5. Save changes locally (or cancel/discard cleanly).

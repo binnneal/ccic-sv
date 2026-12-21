@@ -58,7 +58,7 @@
       "name": "SDI to HDMI Converter",
       "zone": "Control Booth",
       "category": "converter",
-      "notes": "Bypassed in the current stage-video route; the long SDI run connects directly to the SDI-only Blackmagic router.",
+      "notes": "Bypassed in the current stage-video route; the long SDI run connects directly to the ProPresenter PC SDI capture card.",
       "ports": [
         {
           "id": "sdi_in",
@@ -81,37 +81,28 @@
       "name": "ProPresenter PC",
       "zone": "Control Booth",
       "category": "source",
-      "notes": "Physical computer hosting the ProPresenter application.",
+      "notes": "Physical computer with an SDI input/output card and Ethernet network link hosting the ProPresenter application.",
       "ports": [
         {
-          "id": "hdmi_out",
-          "label": "HDMI Out",
-          "direction": "output",
-          "medium": "digital",
-          "protocol": "HDMI"
-        }
-      ]
-    },
-    {
-      "id": "propresenter_sdi_conv",
-      "name": "ProPresenter HDMI-to-SDI Converter",
-      "zone": "Control Booth",
-      "category": "converter",
-      "notes": "Converts ProPresenter HDMI output to SDI for the Blackmagic SDI input; exact model not recorded.",
-      "ports": [
-        {
-          "id": "hdmi_in",
-          "label": "HDMI In",
+          "id": "sdi_in",
+          "label": "SDI In (Card)",
           "direction": "input",
           "medium": "digital",
-          "protocol": "HDMI"
+          "protocol": "SDI"
         },
         {
           "id": "sdi_out",
-          "label": "SDI Out",
+          "label": "SDI Out (Card)",
           "direction": "output",
           "medium": "digital",
           "protocol": "SDI"
+        },
+        {
+          "id": "ethernet",
+          "label": "Ethernet",
+          "direction": "bidirectional",
+          "medium": "ip",
+          "protocol": "Ethernet"
         }
       ]
     },
@@ -120,7 +111,7 @@
       "name": "Blackmagic Switcher",
       "zone": "Control Booth",
       "category": "switcher",
-      "notes": "Identified as the Blackmagic Smart Videohub 12×12. It has SDI inputs/outputs and Ethernet control only; it does not encode NDI. An SDI output feeds the TV adapters and an SDI-to-HDMI converter for Magewell; exact output assignments are not recorded.",
+      "notes": "Identified as the Blackmagic Smart Videohub 12×12. It has SDI inputs/outputs and Ethernet control only; it does not encode NDI. An SDI output feeds the sanctuary TV SDI-to-HDMI adapters; exact output assignments are not recorded.",
       "ports": [
         {
           "id": "in_stage",
@@ -146,58 +137,11 @@
       ]
     },
     {
-      "id": "sdi_hdmi_magewell_conv",
-      "name": "SDI-to-HDMI Converter (Magewell Feed)",
-      "zone": "Control Booth",
-      "category": "converter",
-      "notes": "Converts a Blackmagic SDI output to HDMI for the Magewell NDI encoder; exact model and router output assignment are not recorded.",
-      "ports": [
-        {
-          "id": "sdi_in",
-          "label": "SDI In",
-          "direction": "input",
-          "medium": "digital",
-          "protocol": "SDI"
-        },
-        {
-          "id": "hdmi_out",
-          "label": "HDMI Out",
-          "direction": "output",
-          "medium": "digital",
-          "protocol": "HDMI"
-        }
-      ]
-    },
-    {
-      "id": "ndi_encoder",
-      "name": "Magewell HDMI-to-NDI Encoder",
-      "zone": "Control Booth",
-      "category": "converter",
-      "model": "Magewell",
-      "notes": "Generates the NDI video stream from HDMI supplied by the SDI-to-HDMI converter; exact model not recorded.",
-      "ports": [
-        {
-          "id": "hdmi_in",
-          "label": "HDMI In",
-          "direction": "input",
-          "medium": "digital",
-          "protocol": "HDMI"
-        },
-        {
-          "id": "ndi_out",
-          "label": "NDI Stream Out",
-          "direction": "output",
-          "medium": "ip",
-          "protocol": "IP (NDI Video)"
-        }
-      ]
-    },
-    {
       "id": "sanctuary_lan",
       "name": "Sanctuary Network Switch",
       "zone": "Sanctuary",
       "category": "network",
-      "notes": "Carries Magewell NDI video to the Streaming PC and Dante primary audio traffic between Stage Box, Yamaha TF1, and OBS; NDI is not used for TV distribution.",
+      "notes": "Carries ProPresenter NDI video to the Streaming PC and Dante primary audio traffic between Stage Box, Yamaha TF1, and OBS; NDI is not used for TV distribution.",
       "ports": [
         {
           "id": "ndi_in",
@@ -1033,12 +977,28 @@
       "hostDeviceId": "propresenter_pc",
       "ports": [
         {
-          "id": "hdmi_out",
-          "label": "Slide Video Output",
+          "id": "sdi_in",
+          "label": "Stage Video Input (SDI)",
+          "direction": "input",
+          "medium": "digital",
+          "protocol": "SDI",
+          "hostPortId": "sdi_in"
+        },
+        {
+          "id": "sdi_out",
+          "label": "Slide / Program Output (SDI)",
           "direction": "output",
           "medium": "digital",
-          "protocol": "HDMI",
-          "hostPortId": "hdmi_out"
+          "protocol": "SDI",
+          "hostPortId": "sdi_out"
+        },
+        {
+          "id": "ndi_out",
+          "label": "NDI Video Out",
+          "direction": "output",
+          "medium": "ip",
+          "protocol": "IP (NDI Video)",
+          "hostPortId": "ethernet"
         }
       ]
     },
@@ -1104,61 +1064,32 @@
     {
       "id": "c2",
       "from": "sdi_conv_front.sdi_out",
-      "to": "blackmagic_switcher.in_stage",
+      "to": "propresenter_app.sdi_in",
       "medium": "digital",
       "protocol": "SDI",
-      "notes": "Long SDI run connects directly to Blackmagic; back SDI-to-HDMI decoder is bypassed. Embedded audio is kept muted.",
+      "notes": "Long SDI run from the Stage Laptop HDMI-to-SDI converter into ProPresenter PC SDI card input; back SDI-to-HDMI decoder is bypassed and embedded audio is kept muted.",
       "domains": [
         "video"
       ]
     },
     {
       "id": "c4",
-      "from": "propresenter_app.hdmi_out",
-      "to": "propresenter_sdi_conv.hdmi_in",
-      "medium": "digital",
-      "protocol": "HDMI",
-      "domains": [
-        "video"
-      ]
-    },
-    {
-      "id": "c4b",
-      "from": "propresenter_sdi_conv.sdi_out",
+      "from": "propresenter_app.sdi_out",
       "to": "blackmagic_switcher.in_slides",
       "medium": "digital",
       "protocol": "SDI",
-      "domains": [
-        "video"
-      ]
-    },
-    {
-      "id": "c5",
-      "from": "blackmagic_switcher.sdi_out",
-      "to": "sdi_hdmi_magewell_conv.sdi_in",
-      "medium": "digital",
-      "protocol": "SDI",
-      "notes": "SDI output assignment for the Magewell feed is not specified.",
-      "domains": [
-        "video"
-      ]
-    },
-    {
-      "id": "c5b",
-      "from": "sdi_hdmi_magewell_conv.hdmi_out",
-      "to": "ndi_encoder.hdmi_in",
-      "medium": "digital",
-      "protocol": "HDMI",
+      "notes": "Direct SDI output from ProPresenter PC SDI card to Blackmagic switcher SDI input.",
       "domains": [
         "video"
       ]
     },
     {
       "id": "c6",
-      "from": "ndi_encoder.ndi_out",
+      "from": "propresenter_app.ndi_out",
       "to": "sanctuary_lan.ndi_in",
       "medium": "ip",
       "protocol": "IP (NDI Video)",
+      "notes": "Direct NDI video output from ProPresenter over Ethernet to the Sanctuary Network Switch.",
       "domains": [
         "video"
       ]
@@ -1465,7 +1396,7 @@
     "pendingConfirmations": [
       "Verify stage_box exact channel patch list",
       "Verify yamaha_tf1.aux_7 (Floor) vs aux_1 for monitor_amp",
-      "Verify Blackmagic SDI output assignments/fan-out to TVs and Magewell"
+      "Verify Blackmagic SDI output assignments/fan-out to TVs"
     ]
   }
 }

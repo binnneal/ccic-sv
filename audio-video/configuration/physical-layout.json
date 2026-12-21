@@ -111,11 +111,6 @@
       "x": 2,
       "y": 0.9
     },
-    "ndi_encoder": {
-      "parentId": "av_bench",
-      "x": -2,
-      "y": -0.9
-    },
     "yamaha_tf1": {
       "parentId": "av_bench",
       "x": 0,

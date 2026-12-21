@@ -1,3 +1,56 @@
+import {
+  getDeviceCategories,
+  isValidDeviceCategory,
+  normalizeDeviceCategory
+} from "./configuration-model.js";
+
+export function addDeviceCategory(setup, rawCategory) {
+  const category = normalizeDeviceCategory(rawCategory);
+  if (!isValidDeviceCategory(category)) {
+    throw new Error("Enter a valid device type name using letters, numbers, spaces, hyphens, or underscores.");
+  }
+  const existing = getDeviceCategories(setup);
+  if (existing.includes(category)) {
+    throw new Error(`Device type "${category}" already exists. Choose it from the list instead.`);
+  }
+  const nextSetup = structuredClone(setup);
+  nextSetup.site = {
+    ...nextSetup.site,
+    deviceTypes: [...existing, category]
+  };
+  return { setup: nextSetup, category };
+}
+
+export function renameDeviceCategory(setup, currentCategory, rawNextCategory) {
+  const existing = getDeviceCategories(setup);
+  if (!currentCategory || !existing.includes(currentCategory)) {
+    throw new Error(`Device type "${currentCategory ?? ""}" does not exist.`);
+  }
+  const nextCategory = normalizeDeviceCategory(rawNextCategory);
+  if (!isValidDeviceCategory(nextCategory)) {
+    throw new Error("Enter a valid replacement device type name using letters, numbers, spaces, hyphens, or underscores.");
+  }
+  if (nextCategory === currentCategory) {
+    throw new Error(`Device type is already named "${currentCategory}".`);
+  }
+  if (existing.includes(nextCategory)) {
+    throw new Error(`Device type "${nextCategory}" already exists.`);
+  }
+
+  const nextSetup = structuredClone(setup);
+  nextSetup.site = {
+    ...nextSetup.site,
+    deviceTypes: existing.map((item) => item === currentCategory ? nextCategory : item)
+  };
+  let updatedCount = 0;
+  nextSetup.devices = nextSetup.devices.map((device) => {
+    if (device.category !== currentCategory) return device;
+    updatedCount += 1;
+    return { ...device, category: nextCategory };
+  });
+  return { setup: nextSetup, category: nextCategory, updatedCount };
+}
+
 export function renameDeviceId(setup, logicalPositions, physicalLayout, currentId, nextId) {
   const device = setup.devices.find((item) => item.id === currentId);
   if (!device) throw new Error(`Device "${currentId}" does not exist.`);
@@ -47,17 +100,36 @@ export function applyDeviceBatchEdit(setup, deviceIds, changes) {
   const selectedIds = new Set(deviceIds);
   if (!selectedIds.size) throw new Error("Select at least one device group.");
   if (selectedIds.size !== deviceIds.length) throw new Error("The selection contains duplicate device IDs.");
-  const patch = Object.fromEntries(
-    ["category", "zone"].filter((field) => changes[field]).map((field) => [field, changes[field]])
-  );
-  if (!Object.keys(patch).length) throw new Error("Choose a device type or location to change.");
 
   const foundIds = new Set(setup.devices.filter((device) => selectedIds.has(device.id)).map((device) => device.id));
   if (foundIds.size !== selectedIds.size) throw new Error("One or more selected device groups no longer exist.");
 
-  const nextSetup = structuredClone(setup);
-  nextSetup.devices = nextSetup.devices.map((device) =>
-    selectedIds.has(device.id) ? { ...device, ...patch } : device
-  );
+  let nextSetup = structuredClone(setup);
+  let targetCategory = changes.category || "";
+  const hasRename = Boolean(changes.renameCategory?.from || changes.renameCategory?.to);
+
+  if (changes.newCategory) {
+    const added = addDeviceCategory(nextSetup, changes.newCategory);
+    nextSetup = added.setup;
+    targetCategory = added.category;
+  } else if (hasRename) {
+    const renamed = renameDeviceCategory(nextSetup, changes.renameCategory.from, changes.renameCategory.to);
+    nextSetup = renamed.setup;
+    targetCategory = "";
+  }
+
+  const patch = {};
+  if (targetCategory) patch.category = targetCategory;
+  if (changes.zone) patch.zone = changes.zone;
+
+  if (!Object.keys(patch).length && !hasRename) {
+    throw new Error("Choose a device type or location to change.");
+  }
+
+  if (Object.keys(patch).length) {
+    nextSetup.devices = nextSetup.devices.map((device) =>
+      selectedIds.has(device.id) ? { ...device, ...patch } : device
+    );
+  }
   return nextSetup;
 }

@@ -31,6 +31,10 @@ export function validateSetupData(data, schema) {
       errors.push(`/devices/${index}/zone: unknown site zone "${device.zone}"`);
     }
 
+    if (Array.isArray(data.site.deviceTypes) && !data.site.deviceTypes.includes(device.category)) {
+      errors.push(`/devices/${index}/category: unknown device type "${device.category}"`);
+    }
+
     validatePortIds(device.ports, `/devices/${index}/ports`, errors);
   }
 
