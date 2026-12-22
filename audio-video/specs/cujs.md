@@ -156,3 +156,60 @@ This document defines the core end-to-end journeys supported by the CCIC-SV Wiri
   - **AC-7.2:** After a local save, the header persistently reports unsubmitted local configuration changes across reloads and allows diff inspection.
   - **AC-7.3:** Explicit **Create configuration PR** previews and submits only changed allowlisted configuration files on a dedicated branch via fine-grained PAT, excludes all app code and unrelated changes, and reports the confirmed PR URL or an actionable error.
   - **AC-7.4:** The public GitHub Pages site remains read-only and never attempts local writes or PR submission.
+
+---
+
+## CUJ-8: Execute a Sunday Service Runbook and Scene Transitions
+
+- **Persona & Mode:** AV Volunteer / Operator · Public Viewer (GitHub Pages) or Local Editor *(Phase 2)*
+- **Goal:** Follow the Sunday service flow from Pre-Service through Closing smoothly across Sound, Video/Slides, and Livestream stations, seeing clearly what must be active, muted, switched, or guarded against at each scene and transition.
+- **Flow:**
+  1. Select a Sunday Service Runbook (e.g., **Standard Sunday Service**), optionally filtering by operator **Role** (**Sound**, **Video / Slides**, **Livestream**, or **All roles**).
+  2. Step into any **Scene** (e.g., *Worship*, *Sermon — ProPresenter Slides*, *Sermon — Stage Laptop Video + Audio*) to see key target settings per device/app, active vs. muted signal paths, and prominent operational guardrails/warnings (such as mix-minus echo protection).
+  3. Inspect a **Transition** (`Scene A → Scene B`) to review both the auto-computed state diff (what turns on/off or switches) and the explicitly ordered cue steps with verification checks.
+  4. Click any referenced device, port, or connection to inspect or locate it directly on the Logical or Physical system maps.
+- **Guardrails:**
+  - Read-only static execution: session progress/checkmarks remain local to the browser session and never mutate Git configuration or require a backend.
+  - Scenes display key operational intents and referenced ports/presets only—never overwhelming volunteers with full 64-channel fader tables.
+  - Unverified vendor preset names (e.g., TF1 scene slots or OBS scene names) remain clearly labeled provisional until verified on site or audited in Phase 3A.
+- **Acceptance Criteria:**
+  - **AC-8.1:** Selecting a Runbook presents ordered service moments (procedures, scenes, and transitions) filterable by the 3 default roles (**Sound**, **Video / Slides**, **Livestream**) or **All roles**.
+  - **AC-8.2:** Selecting a Scene accurately surfaces key target states, active vs. muted signal paths, and any associated warnings/guardrails linked to real entities and connections in `ccic-sv-setup.json`.
+  - **AC-8.3:** Selecting a Transition displays both the deterministic state delta between `fromSceneId` and `toSceneId` and any explicitly ordered transition steps.
+
+---
+
+## CUJ-9: Run a Setup, Shutdown, or Troubleshooting SOP
+
+- **Persona & Mode:** AV Volunteer / Operator · Public Viewer (GitHub Pages) or Local Editor *(Phase 2)*
+- **Goal:** Execute repeatable Pre-Service Setup, Post-Service Shutdown, or live Troubleshooting playbooks (e.g., Livestream Echo, No Stage Laptop Video) consistently regardless of which volunteer is scheduled.
+- **Flow:**
+  1. Open a standalone **SOP** (`procedure`), filtered optionally by category (`setup`, `shutdown`, `troubleshooting`, `maintenance`) or **Role**.
+  2. Walk through ordered checklist sections/steps, checking off completed steps in the browser session and reviewing verification cues and warnings.
+  3. Jump directly from any step's linked device, port, or connection reference to its exact location on the Physical floor plan or signal path on the Logical diagram.
+  4. Reset session checkmarks cleanly for the next Sunday service.
+- **Guardrails:**
+  - Checklist progress is strictly ephemeral/session-local and never writes to repository files.
+  - Troubleshooting steps reference only real, validated entities, ports, and connections from `ccic-sv-setup.json`—never invented cables or unverified devices.
+- **Acceptance Criteria:**
+  - **AC-9.1:** Volunteers can check/uncheck SOP steps during a session and reset progress with one click without altering configuration files.
+  - **AC-9.2:** Every entity, port, or connection reference in an SOP step resolves to a valid component and navigates cleanly to its inspection/map context.
+
+---
+
+## CUJ-10: Author, Validate, and Submit SOPs, Scenes, and Runbooks
+
+- **Persona & Mode:** AV System Maintainer · Local Editor *(Phase 2)*
+- **Goal:** Create, edit, and version-control Roles, Scenes, Transitions, SOPs, and Runbooks in `operations.json` with the same validation safety and config-only GitHub PR workflow used for wiring and layouts.
+- **Flow:**
+  1. In Local Editor, create, edit, reorder, or remove Roles, Scenes, Transitions, SOPs, or Runbooks—picking devices, ports, and connections from validated topology records rather than typing raw unverified IDs.
+  2. Save changes locally; the local editor validates `operations.json` against `operations.schema.json` and cross-checks all entity/port/connection references against `ccic-sv-setup.json` before writing atomically.
+  3. Inspect the persistent local-diff status and submit a clean config-only GitHub PR including `operations.json` (alongside any changed wiring/layout files).
+- **Guardrails:**
+  - Invalid or dangling references (`entityId`, `portId`, `connectionId`, `roleId`, `sceneId`, `sopId`) block saving and CI merges with actionable errors while preserving the maintainer's draft.
+  - Renaming a device ID updates all matching references in `operations.json` atomically; deleting a referenced device, port, or connection lists dependent Scenes, Transitions, and SOPs before confirmation.
+  - No passwords, stream keys, or tokens may be stored in `operations.json`.
+- **Acceptance Criteria:**
+  - **AC-10.1:** Local Editor saves validated changes to `operations.json` atomically and reflects them in the persistent unsubmitted-diff status.
+  - **AC-10.2:** CLI (`npm run validate`), CI, and Local Editor reject broken `operations.json` schema or topology cross-references, and device ID renames/deletes preserve referential integrity across `operations.json`.
+  - **AC-10.3:** Config-only GitHub PR creation includes changed `operations.json` within the approved configuration allowlist while excluding application code and unrelated working-tree changes.

@@ -85,3 +85,29 @@ When updating the starter CCIC-SV configuration, confirm:
 - Stage video bypasses the back-rack SDI-to-HDMI decoder; Streaming PC feeds USB audio to TF1 CH 1/2; TF1 Matrix 1/2 feeds OBS over Dante; OBS feeds YouTube Studio over RTMP.
 - Provisional 45 ft × 82 ft room dimensions (18 / 55 / 9 ft split) and AV bench occupants (ProPresenter PC, Streaming PC, TF1) remain labeled provisional until surveyed.
 - `ingestionMetadata` provenance and unresolved `pendingConfirmations` are preserved across edits.
+
+---
+
+## 6. Starter Operational Scenarios & SOP Baseline *(Phase 2 Draft / Provisional)*
+
+Baseline operational scope aligned with [Operations Specification](../specs/operations-spec.md) for seeding `operations.json` (verify exact TF1 scene names, OBS scene names, and mic channel numbers on site):
+
+### Default AV Booth Roles
+- **Sound (`sound`):** Yamaha TF1 Digital Mixing Console, Dante StageBox, stage mics/instruments, amplifiers, and speakers.
+- **Video / Slides (`slides`):** ProPresenter PC & ProPresenter app, Blackmagic Switcher, Stage Laptop, and Sanctuary TVs.
+- **Livestream (`stream`):** Live Streaming PC, OBS Studio, and YouTube Studio.
+
+### Starter Sunday Service Scenes (Key Settings Only)
+1. **Pre-Service / Countdown (`pre_service`):** Countdown/welcome slides on ProPresenter → Blackmagic → Sanctuary TVs (video only) and NDI → OBS Pre-Service scene; stage mics muted on TF1; house/welcome audio as needed.
+2. **Worship / Praise (`worship`):** Praise vocal and instrument Dante channels active on TF1 (`stage_box` → `yamaha_tf1`), stage monitors active, TF1 Matrix 1/2 feeding OBS; Stage Laptop muted; ProPresenter lyrics on TVs and OBS Worship overlay.
+3. **Welcome & Announcements (`announcements`):** Worship band mics muted; host/MC mic active on TF1; ProPresenter announcement slides on TVs and OBS.
+4. **Sermon — ProPresenter Slides (`sermon_slides`):** Worship mics muted; speaker/pulpit mic active on TF1; ProPresenter sermon slides routed to Sanctuary TVs (video only) and OBS Sermon scene.
+5. **Sermon / Special Video — Stage Laptop A/V (`sermon_laptop_av`):** Stage Laptop HDMI A/V active (`c1 → c2 → c6` NDI A/V to OBS, plus Streaming PC USB audio `c10/c10b` → TF1 CH 1/2 for room PA); Sanctuary TVs receive video only (`c4 → c7 → c8`). **Critical Guardrail:** Verify TF1 CH 1/2 is excluded from Matrix 1/2 (mix-minus) before playback to prevent livestream echo.
+6. **Closing / Post-Service (`closing`):** Benediction/closing slides; transition out of YouTube stream cleanly before muting PA and running shutdown.
+
+### Starter Standalone SOPs & Service Runbook
+- **Pre-Service Setup & Soundcheck SOP (`setup`):** Power-on order, Dante/network link verification (`sanctuary_lan`, `stage_box`, `yamaha_tf1`), Stage Laptop → ProPresenter SDI signal check, Blackmagic → Sanctuary TVs check, OBS NDI/Dante level check, YouTube private/preview check.
+- **Post-Service Shutdown SOP (`shutdown`):** Stop OBS stream & confirm YouTube end, mute amplifiers/console before power-off, shut down PCs cleanly.
+- **Troubleshooting: Livestream Echo / Feedback (`troubleshooting`):** Inspect the bidirectional Streaming PC USB (`CH 1/2`) ↔ TF1 Matrix 1/2 Dante (`obs_studio.dante_rx`) loop, confirm mix-minus and OBS audio monitoring settings.
+- **Troubleshooting: No Stage Laptop Video on TVs or Stream (`troubleshooting`):** Trace `stage_laptop.hdmi_out` → `sdi_conv_front` → `propresenter_app.sdi_in` → `propresenter_app.sdi_out` / `ndi_out` → `blackmagic_switcher` → `sdi_hdmi_adapters_6tv` → `sanctuary_tvs` (and `obs_studio.ndi_in`).
+- **Standard Sunday Service Runbook (`runbook`):** Ordered flow chaining Pre-Service Setup SOP → `pre_service` → `worship` → `announcements` → `sermon_slides` (with optional `sermon_laptop_av` branch) → `closing` → Post-Service Shutdown SOP.

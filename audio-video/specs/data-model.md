@@ -13,7 +13,9 @@ All maintained configuration lives in `audio-video/configuration/` and separates
 | `ccic-sv-setup.json` | Canonical site metadata, physical device groups, software/service endpoints, ports, signal connections, filter view presets, and optional ingestion provenance. | Yes |
 | `logical-layout.json` | Logical DAG flow direction, diagram canvas size, and per-entity `(x, y)` positions. | Yes |
 | `physical-layout.json` | Provisional room dimensions, coordinate metadata, assumptions, nested physical zones, optional passive room/stage objects (e.g., Piano, Drum Set), seating/aisle visuals, and physical device placements. | Yes |
+| `operations.json` *(Phase 2)* | Operator roles, service scenarios/scenes (key states & active signal paths), ordered scene transitions, standalone SOP checklists, and Sunday service runbooks. | Yes *(Phase 2)* |
 | `setup.schema.json` | JSON Schema 2020-12 structural definition for `ccic-sv-setup.json`. | No (schema change is a code/spec PR) |
+| `operations.schema.json` *(Phase 2)* | JSON Schema 2020-12 structural definition for `operations.json`. | No (schema change is a code/spec PR) |
 
 ---
 
@@ -95,9 +97,36 @@ Explicitly defined on each physical device and software endpoint:
 
 ---
 
-## 5. Validation, Atomicity, and CI Contract
+## 5. Operational SOPs, Scenes & Runbooks Model (`operations.json`) *(Phase 2 Target)*
 
-### 5.1 Required Validation Checks
+Defined structurally by `operations.schema.json` (JSON Schema 2020-12) and cross-validated against `ccic-sv-setup.json`. See [Operations Specification](operations-spec.md) for domain requirements.
+
+- **Top-level fields:** `operationsVersion`, `siteId` (must match `setup.site.id`), `status` (`"provisional"` | `"verified"`), `roles[]`, `scenes[]`, `transitions[]`, `sops[]`, and optional `pendingConfirmations[]`.
+- **Roles (`roles[]`):**
+  - Required: `id` (unique), `name` (e.g., `Sound`, `Video / Slides`, `Livestream`), optional `description` and `primaryEntityIds[]` (valid entity IDs in `ccic-sv-setup.json`).
+- **Scenes (`scenes[]`) — key operational targets only (no full fader tables):**
+  - Required: `id` (unique), `name`, `summary`.
+  - Optional: `tags[]`, `connectionStates` (map of valid `connectionId` → `"active"` | `"muted"` | `"standby"`), `entityStates[]`, `warnings[]`.
+  - Each `entityStates[]` entry binds to a real `entityId` (physical device or software endpoint) and specifies:
+    - `entityId`, `roleId` (valid role `id`), `summary` (concise human intent)
+    - Optional `preset` (e.g., TF1 scene name or OBS scene name, with optional `provisional: true`)
+    - Optional `keyPorts[]` (`{ portId, state: "active" | "muted" | "monitor" | "standby", note? }`, where `portId` exists on `entityId`)
+    - Optional `route` (`{ fromPortId, toPortId }`, both existing on `entityId` with compatible directions)
+    - Optional `externalRef` (Phase 3A read-only audit hook mapping to a vendor scene/preset/route identifier)
+- **Scene Transitions (`transitions[]`):**
+  - Required: `id` (unique), `fromSceneId`, `toSceneId` (both valid `scenes[].id`, distinct), `steps[]` (ordered cue steps).
+  - Each step specifies: `id` (unique within transition), `roleId` (valid role `id` or `"all"`), `action`, optional `verify`, optional `critical` (`boolean`), optional `entityId`, optional `portIds[]` (valid on `entityId`), optional `connectionIds[]` (valid `connections[].id`).
+  - Transition state deltas are also computed deterministically from the difference between `fromSceneId` and `toSceneId` (`connectionStates` and `entityStates`).
+- **SOPs & Service Runbooks (`sops[]`):**
+  - Common fields: `id` (unique), `name`, `kind` (`"procedure"` | `"runbook"`), `summary`, optional `tags[]`.
+  - When `kind === "procedure"`: requires `category` (`"setup"` | `"shutdown"` | `"troubleshooting"` | `"maintenance"`), optional `symptom` (for troubleshooting), and `sections[]` → `steps[]` (`id`, `roleId` or `"all"`, `action`, optional `verify`, optional `warning`, optional `entityIds[]`, optional `portIds[]`, optional `connectionIds[]`).
+  - When `kind === "runbook"`: requires ordered `items[]` where each item references an existing operational artifact by `{ type: "procedure", sopId }`, `{ type: "scene", sceneId }`, or `{ type: "transition", transitionId }`, with optional `note`.
+
+---
+
+## 6. Validation, Atomicity, and CI Contract
+
+### 6.1 Required Validation Checks
 Validation runs via CLI (`npm run validate` in `audio-video/app/`), in CI, on UI load, and prior to every local save or PR submission. It must enforce both JSON Schema 2020-12 compliance and cross-reference integrity:
 
 1. **Schema compliance:** `ccic-sv-setup.json` conforms strictly to `setup.schema.json`.
@@ -111,18 +140,23 @@ Validation runs via CLI (`npm run validate` in `audio-video/app/`), in CI, on UI
    - `logical-layout.json` references valid entity IDs and satisfies the non-loop forward-flow DAG rule for `flowDirection`.
    - `physical-layout.json` references valid physical device IDs only, has positive zone and passive-object dimensions, valid acyclic parent chains, complete parent-child zone containment, and passive objects and placements contained within their parent zones.
 
-### 5.2 Atomic Operations
-- **Multi-file saves** (e.g., creating and placing a device, or renaming an ID) validate the complete target state before writing and apply atomically from the user's perspective: either all affected files are written cleanly, or none are modified.
-- **Device ID rename:** Atomically updates the device's `id`, all matching `connections[].from` / `connections[].to` / `connections[].viaDeviceId`, `softwareEndpoints[].hostDeviceId`, `views[].highlightDeviceIds`, `logical-layout.json` `positions`, and `physical-layout.json` `placements`.
+5. **Operational integrity *(Phase 2)*:**
+   - `operations.json` conforms to `operations.schema.json`, matches `site.id`, and contains no dangling `roleId`, `sceneId`, `transitionId`, `sopId`, `entityId`, `portId`, or `connectionId` references.
+   - `entityStates[].keyPorts[]` and `route` ports exist on the referenced `entityId`; transition `fromSceneId` and `toSceneId` are valid and distinct; runbook `items[]` reference existing procedures, scenes, or transitions without cycles.
 
-### 5.3 CI & GitHub Pages Deployment
+### 6.2 Atomic Operations
+- **Multi-file saves** (e.g., creating and placing a device, renaming an ID, or saving `operations.json`) validate the complete target state before writing and apply atomically from the user's perspective: either all affected files are written cleanly, or none are modified.
+- **Device ID rename:** Atomically updates the device's `id`, all matching `connections[].from` / `connections[].to` / `connections[].viaDeviceId`, `softwareEndpoints[].hostDeviceId`, `views[].highlightDeviceIds`, `logical-layout.json` `positions`, `physical-layout.json` `placements`, and *(Phase 2)* all matching `entityId` / `primaryEntityIds` / `entityIds` references in `operations.json`.
+- **Safe delete *(Phase 2 extension)*:** Deleting a device, port, or connection must also check and display dependent Scenes, Transitions, and SOPs in `operations.json` before confirmation.
+
+### 6.3 CI & GitHub Pages Deployment
 - Workflow: [.github/workflows/deploy-pages.yml](../../.github/workflows/deploy-pages.yml)
 - **On pull requests to `main`:** Installs dependencies, runs unit tests (`npm test`), runs configuration validation (`npm run validate`), and verifies static build (`npm run build`) without deploying.
 - **On pushes to `main` (or manual `workflow_dispatch`):** Runs the full validation/test/build pipeline and deploys `audio-video/app/dist` to **GitHub Pages** (<https://binnneal.github.io/ccic-sv/>).
 
 ---
 
-## 6. Future Extensibility (Post–Phase 1)
+## 7. Future Extensibility (Phase 3A & Phase 3B)
 
-- Keep the canonical model extensible for future ingestion of raw configuration exports produced by audio consoles, video switchers, or streaming software.
-- Future importers should translate raw exports into canonical JSON proposals and run the full validation suite before applying changes; Phase 1 does not implement device-specific importers.
+- **Phase 3A — Read-only Live Audit & GitHub Sync:** Local adapters (e.g., Yamaha TF1, OBS Studio, ProPresenter, Blackmagic Videohub) read live console patches, software scenes, and switcher routes via `externalRef` hooks, diff them against committed `ccic-sv-setup.json` and `operations.json`, and produce validated, human-reviewed config-only PR proposals to GitHub—never writing to live equipment.
+- **Phase 3B — Optional Live Control:** Future opt-in local show-control or preset recall layered strictly on top of audited Phase 3A bindings; never exposed in the public GitHub Pages viewer.

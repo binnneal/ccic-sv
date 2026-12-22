@@ -25,9 +25,9 @@ The application runs in two distinct modes from the same codebase (`audio-video/
 
 | Persona | Primary Mode | Core Use Cases | Related CUJs |
 | --- | --- | --- | --- |
-| **AV Volunteer / Operator** | Public Viewer (GitHub Pages) | Trace audio/video/control/stream signal paths during service setup or troubleshooting; locate equipment on the sanctuary floor plan; inspect channel patches and notes. | [CUJ-1](cujs.md#cuj-1-trace-and-inspect-signal-paths), [CUJ-2](cujs.md#cuj-2-locate-equipment-on-the-floor-plan) |
-| **AV System Maintainer** | Local Editor | Maintain physical inventory and ports (individually or in batch); update physical zones, passive room/stage objects (e.g., Piano, Drum Set), and device placements; adjust logical DAG layout; save locally and submit validated config-only PRs. | [CUJ-3](cujs.md#cuj-3-browse-filter-and-batch-edit-device-inventory), [CUJ-4](cujs.md#cuj-4-create-edit-rename-or-remove-devices-and-ports), [CUJ-5](cujs.md#cuj-5-maintain-physical-zones-passive-objects-and-placements), [CUJ-6](cujs.md#cuj-6-arrange-and-persist-logical-signal-flow-layout), [CUJ-7](cujs.md#cuj-7-save-locally-review-diff-and-submit-a-config-only-pr) |
-| **PR Reviewer / CI** | GitHub Actions & PRs | Automatically validate JSON Schema, cross-references, layout containment, and DAG flow on every pull request; review clean, config-only JSON diffs before merging to `main` and deploying to GitHub Pages. | [Data Model & Validation](data-model.md#5-validation-atomicity-and-ci-contract), [CUJ-7](cujs.md#cuj-7-save-locally-review-diff-and-submit-a-config-only-pr) |
+| **AV Volunteer / Operator** | Public Viewer (GitHub Pages) | Trace audio/video/control/stream signal paths during service setup or troubleshooting; locate equipment on the sanctuary floor plan; inspect channel patches and notes; follow Sunday service runbooks, scene transitions, and setup/shutdown/troubleshooting SOPs (Phase 2). | [CUJ-1](cujs.md#cuj-1-trace-and-inspect-signal-paths), [CUJ-2](cujs.md#cuj-2-locate-equipment-on-the-floor-plan), [CUJ-8](cujs.md#cuj-8-execute-a-sunday-service-runbook-and-scene-transitions), [CUJ-9](cujs.md#cuj-9-run-a-setup-shutdown-or-troubleshooting-sop) |
+| **AV System Maintainer** | Local Editor | Maintain physical inventory and ports (individually or in batch); update physical zones, passive room/stage objects (e.g., Piano, Drum Set), and device placements; adjust logical DAG layout; author validated Roles, Scenes, Transitions, SOPs, and Runbooks (Phase 2); save locally and submit validated config-only PRs. | [CUJ-3](cujs.md#cuj-3-browse-filter-and-batch-edit-device-inventory), [CUJ-4](cujs.md#cuj-4-create-edit-rename-or-remove-devices-and-ports), [CUJ-5](cujs.md#cuj-5-maintain-physical-zones-passive-objects-and-placements), [CUJ-6](cujs.md#cuj-6-arrange-and-persist-logical-signal-flow-layout), [CUJ-7](cujs.md#cuj-7-save-locally-review-diff-and-submit-a-config-only-pr), [CUJ-10](cujs.md#cuj-10-author-validate-and-submit-sops-scenes-and-runbooks) |
+| **PR Reviewer / CI** | GitHub Actions & PRs | Automatically validate JSON Schema, cross-references, layout containment, and DAG flow on every pull request; review clean, config-only JSON diffs before merging to `main` and deploying to GitHub Pages. | [Data Model & Validation](data-model.md#6-validation-atomicity-and-ci-contract), [CUJ-7](cujs.md#cuj-7-save-locally-review-diff-and-submit-a-config-only-pr) |
 
 ## 4. Design & Security Principles
 
@@ -48,11 +48,14 @@ The application runs in two distinct modes from the same codebase (`audio-video/
 | Schema, cross-reference, containment, and DAG validation (CLI + CI + UI) | Phase 1 | Blocks rendering and saving on invalid configuration. |
 | Local editing (devices, ports, batch edits, zones, passive objects, placements, DAG layout) | Phase 1 | Loopback dev server only; atomic multi-file local saves. |
 | Persistent local-diff banner & explicit config-only GitHub PR submission | Phase 1 | User-triggered only; excludes app code and unrelated changes. |
-| Raw device/software configuration export importers | Future (Post–Phase 1) | Canonical model remains extensible to translate raw exports into validated proposals later; not part of Phase 1. |
+| Operational SOPs, Sunday Service Scenarios, Scene Transitions & Runbooks (`operations.json`) | Phase 2 | Domain requirements specified in [Operations Specification](operations-spec.md); zero-backend static viewer + local authoring & config-only PRs. |
+| Read-only live equipment/software audit & GitHub PR sync | Phase 3A | Queries local gear/software (TF1, OBS, ProPresenter, Blackmagic) read-only to detect drift against committed JSON and propose validated config-only PRs; never writes to live hardware. |
+| Optional live show control / cue recall | Phase 3B | Future opt-in local control built on audited Phase 3A bindings; never exposed on GitHub Pages. |
 
 ## 6. Specification Index
 
 - **[Critical User Journeys (CUJs)](cujs.md)** — End-to-end user workflows, guardrails, and acceptance criteria.
+- **[Operations, SOPs & Scene Transitions](operations-spec.md)** — Phase 2 domain requirements for Roles, Scenes, Transitions, SOPs, Runbooks, and Phase 3A/3B roadmap.
 - **[Detailed UI Specification](ui-spec.md)** — Layout, navigation, canvas gestures, view behaviors, inspector, and editing flows.
 - **[Data Model & Validation Contract](data-model.md)** — Canonical file split, entity schemas, layout coordinate systems, validation rules, and CI gates.
-- **[CCIC-SV Site Baseline](../configuration/site-baseline.md)** — Venue-specific starter inventory, provisional room dimensions, baseline signal routes, and pending on-site confirmations.
+- **[CCIC-SV Site Baseline](../configuration/site-baseline.md)** — Venue-specific starter inventory, provisional room dimensions, baseline signal routes, starter operational scenarios, and pending on-site confirmations.
