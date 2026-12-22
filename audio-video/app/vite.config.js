@@ -7,7 +7,7 @@ import { defineConfig } from "vite";
 import setupSchema from "../configuration/setup.schema.json" with { type: "json" };
 import { resolvePhysicalLayout, validateLogicalLayout } from "./src/layouts.js";
 import { validateSetupData } from "./src/validation-core.js";
-import { getLogicalEntities } from "./src/configuration-model.js";
+import { getLogicalEntities, isPhysicalFloorPlanDevice } from "./src/configuration-model.js";
 import {
   CONFIG_PR_PATHS,
   createConfigurationPullRequest,
@@ -211,16 +211,20 @@ function validateConfiguration({ setup, logicalLayout, physicalLayout }) {
   const errors = validateSetupData(setup, setupSchema);
   if (!setup.site || !Array.isArray(setup.devices)) return errors;
   errors.push(...validateLogicalLayout(logicalLayout, getLogicalEntities(setup), setup.site.id, setup.connections));
-  const deviceIds = new Set(setup.devices.map((device) => device.id));
+  const devicesById = new Map(setup.devices.map((device) => [device.id, device]));
   try {
     const resolved = resolvePhysicalLayout(physicalLayout);
-    for (const region of resolved.regions) {
-      if (region.zone && !setup.site.zones?.includes(region.zone)) {
-        errors.push(`/regions/${region.id}/zone: unknown site zone "${region.zone}"`);
+    for (const zone of resolved.zones) {
+      if (zone.zone && !setup.site.zones?.includes(zone.zone)) {
+        errors.push(`/zones/${zone.id}/zone: unknown site zone "${zone.zone}"`);
       }
     }
     for (const deviceId of Object.keys(resolved.resolvedPlacements)) {
-      if (!deviceIds.has(deviceId)) errors.push(`/placements/${deviceId}: unknown device ID`);
+      const device = devicesById.get(deviceId);
+      if (!device) errors.push(`/placements/${deviceId}: unknown device ID`);
+      else if (!isPhysicalFloorPlanDevice(device)) {
+        errors.push(`/placements/${deviceId}: logical or inline device cannot be placed on the physical floor plan`);
+      }
     }
   } catch (error) {
     errors.push(`/physical-layout: ${error.message}`);

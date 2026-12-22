@@ -9,6 +9,7 @@
       "Control Booth",
       "Sanctuary",
       "Streaming Booth",
+      "Inline",
       "Cloud"
     ],
     "notes": "Main auditorium Chinese Sunday service context: estimated ~45'x82' (~3,700 sq ft), ~190-210 seats."
@@ -19,11 +20,11 @@
       "name": "Stage Laptop",
       "zone": "Stage",
       "category": "source",
-      "notes": "Stage Laptop has HDMI output only; no separate audio or Dante/network interface is configured.",
+      "notes": "Stage Laptop outputs HDMI video and embedded audio; no separate analog audio or Dante/network interface is configured.",
       "ports": [
         {
           "id": "hdmi_out",
-          "label": "HDMI Out",
+          "label": "HDMI Out (A/V)",
           "direction": "output",
           "medium": "digital",
           "protocol": "HDMI"
@@ -33,9 +34,9 @@
     {
       "id": "sdi_conv_front",
       "name": "HDMI to SDI Converter",
-      "zone": "Front Rack",
+      "zone": "Inline",
       "category": "converter",
-      "notes": "Embedded SDI audio is carried on the wire but kept muted/unused in switcher/OBS.",
+      "notes": "Converts Stage Laptop HDMI video and embedded audio to SDI for ProPresenter.",
       "ports": [
         {
           "id": "hdmi_in",
@@ -56,7 +57,7 @@
     {
       "id": "sdi_conv_back",
       "name": "SDI to HDMI Converter",
-      "zone": "Control Booth",
+      "zone": "Inline",
       "category": "converter",
       "notes": "Bypassed in the current stage-video route; the long SDI run connects directly to the ProPresenter PC SDI capture card.",
       "ports": [
@@ -141,21 +142,21 @@
       "name": "Sanctuary Network Switch",
       "zone": "Sanctuary",
       "category": "network",
-      "notes": "Carries ProPresenter NDI video to the Streaming PC and Dante primary audio traffic between Stage Box, Yamaha TF1, and OBS; NDI is not used for TV distribution.",
+      "notes": "L2 sanctuary network switch carrying ProPresenter NDI A/V to OBS Studio and Dante primary audio traffic between Stage Box, Yamaha TF1, and OBS; modeled as shared transport metadata on logical IP connections rather than an inline signal-processing hop. NDI is not used for TV distribution.",
       "ports": [
         {
           "id": "ndi_in",
           "label": "NDI In",
           "direction": "input",
           "medium": "ip",
-          "protocol": "IP (NDI Video)"
+          "protocol": "IP (NDI A/V)"
         },
         {
           "id": "ndi_obs_out",
           "label": "NDI OBS Out",
           "direction": "output",
           "medium": "ip",
-          "protocol": "IP (NDI Video)"
+          "protocol": "IP (NDI A/V)"
         },
         {
           "id": "dante_primary",
@@ -169,7 +170,7 @@
     {
       "id": "sdi_hdmi_adapters_6tv",
       "name": "SDI-to-HDMI Adapters",
-      "zone": "Sanctuary",
+      "zone": "Inline",
       "category": "converter",
       "quantity": 6,
       "notes": "Grouped adapters, one at each sanctuary TV. Individual SDI outputs and cable mapping are not specified.",
@@ -208,8 +209,8 @@
     },
     {
       "id": "stage_box",
-      "name": "Stage Box (Dante)",
-      "zone": "Stage",
+      "name": "Dante StageBox",
+      "zone": "Front Rack",
       "category": "stagebox",
       "notes": "Model: Yamaha Tio1608-D. Collects stage mics and instruments via analog XLR/TRS and sends them to Yamaha TF1 over Dante; exact channel patch remains to be verified.",
       "ports": [
@@ -940,9 +941,9 @@
     {
       "id": "obs_pc",
       "name": "Live Streaming PC",
-      "zone": "Streaming Booth",
+      "zone": "Control Booth",
       "category": "source",
-      "notes": "Physical Streaming PC receives NDI video from the network and hosts OBS Studio; it also provides USB audio to TF1 CH 1/2.",
+      "notes": "Physical Streaming PC hosts OBS Studio (receiving NDI A/V and Dante audio over Ethernet) and sends PC/monitored Stage Laptop audio over USB to TF1 CH 1/2 (bidirectional audio path with TF1; candidate for future refactor so TF1 receives laptop/ProPresenter audio directly).",
       "ports": [
         {
           "id": "ethernet",
@@ -950,13 +951,6 @@
           "direction": "bidirectional",
           "medium": "ip",
           "protocol": "Ethernet"
-        },
-        {
-          "id": "ndi_in",
-          "label": "NDI Video In",
-          "direction": "input",
-          "medium": "ip",
-          "protocol": "IP (NDI Video)"
         },
         {
           "id": "usb_audio_out",
@@ -978,7 +972,7 @@
       "ports": [
         {
           "id": "sdi_in",
-          "label": "Stage Video Input (SDI)",
+          "label": "Stage A/V Input (SDI)",
           "direction": "input",
           "medium": "digital",
           "protocol": "SDI",
@@ -986,7 +980,7 @@
         },
         {
           "id": "sdi_out",
-          "label": "Slide / Program Output (SDI)",
+          "label": "TV Video Output (SDI)",
           "direction": "output",
           "medium": "digital",
           "protocol": "SDI",
@@ -994,10 +988,10 @@
         },
         {
           "id": "ndi_out",
-          "label": "NDI Video Out",
+          "label": "NDI A/V Out",
           "direction": "output",
           "medium": "ip",
-          "protocol": "IP (NDI Video)",
+          "protocol": "IP (NDI A/V)",
           "hostPortId": "ethernet"
         }
       ]
@@ -1010,11 +1004,11 @@
       "ports": [
         {
           "id": "ndi_in",
-          "label": "NDI Video Source",
+          "label": "NDI A/V Source",
           "direction": "input",
           "medium": "ip",
-          "protocol": "IP (NDI Video)",
-          "hostPortId": "ndi_in"
+          "protocol": "IP (NDI A/V)",
+          "hostPortId": "ethernet"
         },
         {
           "id": "dante_rx",
@@ -1057,8 +1051,10 @@
       "to": "sdi_conv_front.hdmi_in",
       "medium": "digital",
       "protocol": "HDMI",
+      "notes": "Stage Laptop HDMI carries both video and embedded audio.",
       "domains": [
-        "video"
+        "video",
+        "audio"
       ]
     },
     {
@@ -1067,9 +1063,10 @@
       "to": "propresenter_app.sdi_in",
       "medium": "digital",
       "protocol": "SDI",
-      "notes": "Long SDI run from the Stage Laptop HDMI-to-SDI converter into ProPresenter PC SDI card input; back SDI-to-HDMI decoder is bypassed and embedded audio is kept muted.",
+      "notes": "Long SDI run carrying Stage Laptop video and embedded audio into ProPresenter PC SDI card input; back SDI-to-HDMI decoder is bypassed.",
       "domains": [
-        "video"
+        "video",
+        "audio"
       ]
     },
     {
@@ -1078,7 +1075,7 @@
       "to": "blackmagic_switcher.in_slides",
       "medium": "digital",
       "protocol": "SDI",
-      "notes": "Direct SDI output from ProPresenter PC SDI card to Blackmagic switcher SDI input.",
+      "notes": "Video only by design — direct SDI output from ProPresenter PC SDI card to Blackmagic switcher for sanctuary TVs (embedded audio excluded/muted).",
       "domains": [
         "video"
       ]
@@ -1086,12 +1083,14 @@
     {
       "id": "c6",
       "from": "propresenter_app.ndi_out",
-      "to": "sanctuary_lan.ndi_in",
+      "to": "obs_studio.ndi_in",
       "medium": "ip",
-      "protocol": "IP (NDI Video)",
-      "notes": "Direct NDI video output from ProPresenter over Ethernet to the Sanctuary Network Switch.",
+      "protocol": "IP (NDI A/V)",
+      "viaDeviceId": "sanctuary_lan",
+      "notes": "Direct NDI A/V stream (video + embedded Stage Laptop/ProPresenter audio) from ProPresenter to OBS Studio over the Sanctuary Network Switch.",
       "domains": [
-        "video"
+        "video",
+        "audio"
       ]
     },
     {
@@ -1100,7 +1099,7 @@
       "to": "sdi_hdmi_adapters_6tv.sdi_in",
       "medium": "digital",
       "protocol": "SDI",
-      "notes": "Grouped TV route; exact SDI output assignments and cable mapping to the six adapters are not specified.",
+      "notes": "Video only by design — grouped TV route; exact SDI output assignments and cable mapping to the six adapters are not specified.",
       "domains": [
         "video"
       ]
@@ -1111,16 +1110,7 @@
       "to": "sanctuary_tvs.hdmi_in",
       "medium": "digital",
       "protocol": "HDMI",
-      "domains": [
-        "video"
-      ]
-    },
-    {
-      "id": "c9",
-      "from": "sanctuary_lan.ndi_obs_out",
-      "to": "obs_pc.ndi_in",
-      "medium": "ip",
-      "protocol": "IP (NDI Video)",
+      "notes": "Video only by design — sanctuary TVs display video only without TV audio.",
       "domains": [
         "video"
       ]
@@ -1131,7 +1121,7 @@
       "to": "yamaha_tf1.ch_1",
       "medium": "digital",
       "protocol": "USB Audio",
-      "notes": "Streaming PC USB audio left channel to TF1 CH 1.",
+      "notes": "Streaming PC USB audio left channel (including monitored Stage Laptop/ProPresenter audio) to TF1 CH 1.",
       "domains": [
         "audio"
       ]
@@ -1142,7 +1132,7 @@
       "to": "yamaha_tf1.ch_2",
       "medium": "digital",
       "protocol": "USB Audio",
-      "notes": "Streaming PC USB audio right channel to TF1 CH 2.",
+      "notes": "Streaming PC USB audio right channel (including monitored Stage Laptop/ProPresenter audio) to TF1 CH 2.",
       "domains": [
         "audio"
       ]
@@ -1250,9 +1240,11 @@
     {
       "id": "c21a",
       "from": "yamaha_tf1.matrix_1",
-      "to": "sanctuary_lan.dante_primary",
+      "to": "obs_studio.dante_rx",
       "medium": "ip",
       "protocol": "IP (Dante Audio)",
+      "viaDeviceId": "sanctuary_lan",
+      "notes": "Yamaha TF1 Matrix 1 Dante feed to OBS Studio over the Sanctuary Network Switch.",
       "domains": [
         "audio"
       ]
@@ -1260,19 +1252,11 @@
     {
       "id": "c21b",
       "from": "yamaha_tf1.matrix_2",
-      "to": "sanctuary_lan.dante_primary",
-      "medium": "ip",
-      "protocol": "IP (Dante Audio)",
-      "domains": [
-        "audio"
-      ]
-    },
-    {
-      "id": "c22",
-      "from": "sanctuary_lan.dante_primary",
       "to": "obs_studio.dante_rx",
       "medium": "ip",
       "protocol": "IP (Dante Audio)",
+      "viaDeviceId": "sanctuary_lan",
+      "notes": "Yamaha TF1 Matrix 2 Dante feed to OBS Studio over the Sanctuary Network Switch.",
       "domains": [
         "audio"
       ]
@@ -1292,19 +1276,11 @@
     {
       "id": "c24",
       "from": "stage_box.dante_primary",
-      "to": "sanctuary_lan.dante_primary",
-      "medium": "ip",
-      "protocol": "IP (Dante Audio)",
-      "domains": [
-        "audio"
-      ]
-    },
-    {
-      "id": "c25",
-      "from": "sanctuary_lan.dante_primary",
       "to": "yamaha_tf1.dante_in",
       "medium": "ip",
       "protocol": "IP (Dante Audio)",
+      "viaDeviceId": "sanctuary_lan",
+      "notes": "Yamaha Tio1608-D stage box Dante primary link to Yamaha TF1 over the Sanctuary Network Switch.",
       "domains": [
         "audio"
       ]

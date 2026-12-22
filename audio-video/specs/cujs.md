@@ -30,19 +30,20 @@ This document defines the core end-to-end journeys supported by the CCIC-SV Wiri
 ## CUJ-2: Locate Equipment on the Floor Plan
 
 - **Persona & Mode:** AV Volunteer / Operator · Public GitHub Pages Viewer (or Local Editor)
-- **Goal:** Quickly find where a physical device group is located in the sanctuary and inspect its surrounding region and notes.
+- **Goal:** Quickly find where a physical device group is located in the sanctuary and inspect its surrounding zone, nearby passive stage/room objects (e.g., Piano, Drum Set), and notes.
 - **Flow:**
-  1. Open the app; the **Physical** tab opens by default (tabs ordered **Physical**, **Logical**, **Device**), with search empty, all four **Domains** checkboxes checked, and **Location** set to **All locations**.
-  2. Enter a search term, toggle **Domains** checkboxes (**Audio**, **Video**, **Control**, **Stream**), or pick a **Location** filter to narrow both the physical map markers and the equipment list. Selecting a specific **Location** automatically zooms the floor plan into that location while leaving ~1/3 of the viewport around it to show surrounding context; choosing **All locations** or clicking **Clear filters** restores full view and resets all filters. Switching between **Physical**, **Logical**, and **Device** preserves active domain/location/search filters.
+  1. Open the app; the **Physical** tab opens by default (tabs ordered **Physical**, **Logical**, **Device**), with search empty, all four **Domains** checkboxes checked, and **Zone** set to **All zones**.
+  2. Enter a search term, toggle **Domains** checkboxes (**Audio**, **Video**, **Control**, **Stream**), or pick a **Zone** filter to narrow both the physical map markers and the equipment list. Selecting a specific **Zone** automatically zooms the floor plan into that zone while leaving ~1/3 of the viewport around it to show surrounding context; choosing **All zones** or clicking **Clear filters** restores full view and resets all filters. Switching between **Physical**, **Logical**, and **Device** preserves active domain/zone/search filters.
   3. Navigate the floor plan using trackpad/mouse zoom and pan or keyboard shortcuts (`+`/`=`, `-`, `0`, `F`, arrow keys) without relying on toolbar buttons.
-  4. Click a region or physical marker (or marquee-select multiple objects) to inspect placement coordinates, parent region, dimensions, and provisional notes in the right-side inspector; hide/restore the inspector to reclaim canvas space.
+  4. Click a zone, passive object, or physical marker (or marquee-select multiple objects) to inspect placement coordinates, parent zone, dimensions, and provisional notes in the right-side inspector; hide/restore the inspector to reclaim canvas space.
 - **Guardrails:**
   - Physical floor plan and device inventory show **physical device groups only** (software/service endpoints appear only in the Logical view).
+  - Passive objects (e.g., Piano, Drum Set, Pulpit) appear as quiet architectural context on the Physical floor plan underneath active AV markers; they do not appear in the Logical diagram or Device inventory and remain visible when toggling signal domain filters.
   - Converters remain placed at their real physical location using smaller, muted markers without sacrificing selection or drag hit targets.
 - **Acceptance Criteria:**
   - **AC-2.1:** Top-level tabs are ordered **Physical**, **Logical**, **Device**, with **Physical** active on a fresh load.
-  - **AC-2.2:** Search, **Domains** checkboxes, and **Location** filter start in their default state (search empty, all domains checked, **All locations**), apply consistently across views, zoom the Physical floor plan into a selected location with ~1/3 surrounding context, and reset cleanly via **Clear filters**.
-  - **AC-2.3:** Zoom, pan, fit, reset, and node inspection work via keyboard and mouse/trackpad gestures (with concise inline tips beside the canvas) as well as toolbar buttons.
+  - **AC-2.2:** Search, **Domains** checkboxes, and **Zone** filter start in their default state (search empty, all domains checked, **All zones**), apply consistently across views, zoom the Physical floor plan into a selected zone with ~1/3 surrounding context, and reset cleanly via **Clear filters**.
+  - **AC-2.3:** Zoom, pan, fit, reset, and node/object inspection work via keyboard and mouse/trackpad gestures (with concise inline tips beside the canvas) as well as toolbar buttons.
   - **AC-2.4:** Page gutters and header/filter chrome remain compact so the active view stays near the top of the viewport without shrinking text readability or interactive hit targets.
   - **AC-2.5:** Switching between Logical and Physical layouts reuses the same wiring topology without duplicating configuration.
 
@@ -53,10 +54,10 @@ This document defines the core end-to-end journeys supported by the CCIC-SV Wiri
 - **Persona & Mode:** AV System Maintainer · Local Editor
 - **Goal:** Audit physical equipment in a sortable table and reclassify shared attributes (such as category or zone) across multiple device groups at once.
 - **Flow:**
-  1. Open the **Device** tab; sort columns and narrow rows using search, **Domains** checkboxes, and **Location** filter (without modifying source configuration).
+  1. Open the **Device** tab; sort columns and narrow rows using search, **Domains** checkboxes, and **Zone** filter (without modifying source configuration).
   2. Select device groups via row checkboxes, **Select visible**, or **Shift-click** for a continuous range in the current sorted/filtered order.
   3. Review the total selected count (including how many selected groups are outside the current filter view).
-  4. Open batch edit, choose an existing device category, specify a new device type, or rename an existing type—and/or update location/zone (leaving untouched fields blank)—and save as one validated local write.
+  4. Open batch edit, choose an existing device category, specify a new device type, or rename an existing type—and/or update **Zone** (leaving untouched fields blank)—and save as one validated local write.
 - **Guardrails:**
   - Blank / "leave unchanged" batch fields must preserve existing values on every selected group.
   - Batch edits must never modify IDs, names, ports, quantities, connections, software endpoints, or layout placements.
@@ -64,7 +65,7 @@ This document defines the core end-to-end journeys supported by the CCIC-SV Wiri
 - **Acceptance Criteria:**
   - **AC-3.1:** Inventory supports multi-column sorting and filtering without mutating configuration.
   - **AC-3.2:** Multi-select checkboxes, select-visible, Shift-click range selection, and out-of-view selection counts work reliably across sorted/filtered states.
-  - **AC-3.3:** Batch-editing category and/or location validates and saves atomically, preserves blank fields, leaves all other configuration untouched, and clears selection only on success.
+  - **AC-3.3:** Batch-editing category and/or zone validates and saves atomically, preserves blank fields, leaves all other configuration untouched, and clears selection only on success.
 
 ---
 
@@ -90,23 +91,27 @@ This document defines the core end-to-end journeys supported by the CCIC-SV Wiri
 
 ---
 
-## CUJ-5: Maintain Physical Regions and Placements
+## CUJ-5: Maintain Physical Zones, Passive Objects, and Placements
 
 - **Persona & Mode:** AV System Maintainer · Local Editor
-- **Goal:** Keep the nested floor-plan regions (rooms, racks, AV bench) and physical device markers aligned with the actual sanctuary layout.
+- **Goal:** Keep nested floor-plan zones (rooms, stage, racks, AV bench), passive physical objects (e.g., Piano, Drum Set, Pulpit for mic-placement context), and physical device markers aligned with the actual sanctuary layout without adding drawing-tool complexity.
 - **Flow:**
-  1. **Place or move a device:** Right-click an empty canvas spot (or press the context-menu key / `Shift+F10`) → choose **Place device here** → search and pick an existing device group (highlighting its current marker if already placed and previewing the proposed move into the most specific containing region with parent-relative coordinates) OR choose **Create new device** to create the device record and its first placement atomically. Alternatively, drag markers or use arrow keys in **Move node** mode.
-  2. **Add or edit regions:** Use **Add region**, **Edit region**, or (with a region selected) **Add child region** to define label, parent region, center-relative `x`/`y`, `width`, and `height` with explicit units and coordinate-axis labels.
-  3. Export updated layout JSON or reset to committed defaults as needed.
+  1. **Lock/unlock global layout movement:** Physical layout starts **Locked** (`🔒 Move: Locked`) so clicking and dragging pans safely without accidental moves. Toggle **`🔓 Move: Unlocked`** in the Physical toolbar whenever rearranging the room to drag or arrow-nudge any physical device, passive object, or movable zone seamlessly without per-item Move/Finish buttons; lock again via the button or `Esc`.
+  2. **Place one or multiple physical devices into a zone:** Select a zone (or right-click inside it) → choose **＋ Place devices** / **Place devices in \<Zone\>…** → check one or more physical devices (software endpoints and `Inline`/`Cloud`/`logicalOnly` items are automatically skipped; unplaced devices appear first with **Select all unplaced**) → confirm to place/move all checked devices in one atomic save with automatic non-overlapping zone spacing. Alternatively, click **Place** on an unplaced device (or right-click **Move …** on any device, passive object, or movable zone) and click directly inside the target zone (highlighted live on hover) for instant 1-click placement. Use **Tidy layout** in the Zone inspector anytime to arrange 2+ devices neatly inside a rack or bench.
+  3. **Add, arrange, or edit passive objects:** Right-click a canvas spot → choose **＋ Add passive object here** (or use the Physical toolbar's compact **＋ Add** menu) → pick a one-click starter preset (e.g., **Grand Piano**, **Upright/Digital Piano**, **Drum Set**, **Pulpit / Lectern**, **Choir / Risers**, or **Custom**) which pre-fills label, shape, and typical dimensions (`ft`) at the clicked point, optionally adjust size/rotation/notes, and save. Unlock layout movement to drag or arrow-nudge passive objects across zones, or click to inspect/edit/delete in the right-side inspector.
+  4. **Add, edit, or move zones:** Use **＋ Add → Add zone**, right-click **＋ Add zone here**, **Edit zone**, or (with a zone selected) **Add child zone** to define nested zones with center-relative coordinates and explicit units; toggle **🔓 Move: Unlocked** to drag or arrow-nudge movable zones directly (carrying all nested devices, passive objects, and child zones with them).
+  5. Export updated layout JSON or reset to committed defaults as needed.
 - **Guardrails:**
   - Choosing an existing device in the placement menu moves its single placement record; it must never create a duplicate device or marker.
+  - Adding, moving, editing, or deleting a passive object modifies only `physical-layout.json` and must never alter `ccic-sv-setup.json`, device inventory counts, or wiring topology.
   - Moving a placement changes only `physical-layout.json` and must not alter wiring topology.
-  - Region saves validate the full nested hierarchy: positive dimensions, valid non-cyclic parent, full containment within the parent, and no child regions or device placements pushed outside their parent. Invalid drafts stay open with an actionable error.
+  - Zone and passive-object saves validate the full nested hierarchy: positive dimensions, valid non-cyclic parent zone, full containment within the parent zone, and no child zones, passive objects, or device placements pushed outside their parent. Invalid drafts stay open with an actionable error.
 - **Acceptance Criteria:**
-  - **AC-5.1:** Right-click and keyboard context menu open the placement workflow; picking an already-placed device highlights its current marker, previews destination region/coordinates, and moves that one record.
+  - **AC-5.1:** Physical view defaults to **Move: Locked** to prevent accidental drags/nudges and provides a single global **Move: Locked / Unlocked** toolbar toggle (no per-item Move/Finish toggles in Physical inspectors); it skips logical-only, software, `Inline`, and `Cloud` entries; maintainers can place or move multiple physical devices into a zone in one multi-select action with automatic non-overlapping layout, or place/move a single device, passive object, or movable zone cleanly without creating duplicate records.
   - **AC-5.2:** Creating and placing a new device commits `ccic-sv-setup.json` and `physical-layout.json` atomically.
-  - **AC-5.3:** Nested regions can be added and edited with center-relative coordinates and dimensions; invalid containment, cycles, or non-positive dimensions are rejected without modifying files.
-  - **AC-5.4:** Layout export and reset-to-default work without mutating wiring topology.
+  - **AC-5.3:** Nested zones can be added and edited with center-relative coordinates and dimensions; invalid containment, cycles, or non-positive dimensions are rejected without modifying files.
+  - **AC-5.4:** Passive physical objects (Piano, Drum Set, Pulpit, Custom) can be created in a few clicks via starter presets or custom dimensions, dragged/reparented/edited/deleted on the Physical canvas, validated for parent-zone containment, and rendered cleanly below active AV markers without appearing in Logical or Device views.
+  - **AC-5.5:** Layout export and reset-to-default work without mutating wiring topology.
 
 ---
 

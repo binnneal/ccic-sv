@@ -42,12 +42,25 @@ export function getDeviceCategories(setup) {
   return result;
 }
 
+export function isPhysicalFloorPlanDevice(device) {
+  if (!device || typeof device !== "object") return false;
+  if (device.entityType && device.entityType !== "device") return false;
+  if (device.logicalOnly === true) return false;
+  const zone = String(device.zone ?? "").trim().toLowerCase();
+  if (zone === "inline" || zone === "cloud") return false;
+  return true;
+}
+
+export function getPhysicalFloorPlanDevices(setup) {
+  return (setup?.devices ?? []).filter((device) => isPhysicalFloorPlanDevice(device));
+}
+
 export function getLogicalEntities(setup) {
   const devicesById = new Map(setup.devices.map((device) => [device.id, device]));
   const devices = setup.devices.map((device) => ({
     ...device,
     entityType: "device",
-    logicalLocation: device.category === "converter" ? "Inline" : device.zone
+    logicalLocation: device.zone
   }));
   const softwareEndpoints = (setup.softwareEndpoints ?? []).map((endpoint) => {
     const host = endpoint.hostDeviceId ? devicesById.get(endpoint.hostDeviceId) : null;

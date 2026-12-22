@@ -99,6 +99,10 @@ export function validateSetupData(data, schema) {
         errors.push(`/connections/${index}/${side}: port "${endpoint}" has incompatible direction`);
       }
     }
+
+    if (connection.viaDeviceId !== undefined && !deviceById.has(connection.viaDeviceId)) {
+      errors.push(`/connections/${index}/viaDeviceId: unknown transport device "${connection.viaDeviceId}"`);
+    }
   }
 
   for (const [viewIndex, view] of (data.views ?? []).entries()) {

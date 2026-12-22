@@ -82,6 +82,10 @@
             "minimum": 1,
             "description": "Count of interchangeable physical units represented by this device record. Omit when the count has not been recorded; do not identify individual units."
           },
+          "logicalOnly": {
+            "type": "boolean",
+            "description": "When true, this device record is logical-only and omitted from the Physical floor plan."
+          },
           "notes": {
             "type": "string"
           },
@@ -289,6 +293,10 @@
           },
           "protocol": {
             "type": "string"
+          },
+          "viaDeviceId": {
+            "type": "string",
+            "description": "Optional physical transport device (e.g., an L2 network switch) carrying this logical connection without appearing as an inline signal-processing hop."
           },
           "status": {
             "type": "string",

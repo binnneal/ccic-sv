@@ -66,7 +66,8 @@ export function renameDeviceId(setup, logicalPositions, physicalLayout, currentI
   nextSetup.connections = nextSetup.connections.map((connection) => ({
     ...connection,
     from: renameEndpoint(connection.from),
-    to: renameEndpoint(connection.to)
+    to: renameEndpoint(connection.to),
+    ...(connection.viaDeviceId === currentId ? { viaDeviceId: nextId } : {})
   }));
   for (const view of nextSetup.views ?? []) {
     if (Array.isArray(view.highlightDeviceIds)) {
@@ -123,7 +124,7 @@ export function applyDeviceBatchEdit(setup, deviceIds, changes) {
   if (changes.zone) patch.zone = changes.zone;
 
   if (!Object.keys(patch).length && !hasRename) {
-    throw new Error("Choose a device type or location to change.");
+    throw new Error("Choose a device type or zone to change.");
   }
 
   if (Object.keys(patch).length) {

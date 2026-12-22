@@ -22,25 +22,25 @@ The initial CCIC-SV sanctuary inventory covers these physical groups (grouped qu
 ### Software & Service Endpoints
 Modeled in `softwareEndpoints` rather than physical inventory:
 - **ProPresenter** (`application`, hosted on `propresenter_pc`)
-- **OBS Studio** (`application`, hosted on `obs_pc`, receiving NDI video over the sanctuary network and Dante audio from TF1)
+- **OBS Studio** (`application`, hosted on `obs_pc`, receiving NDI A/V over the sanctuary network and Dante audio from TF1)
 - **YouTube Studio** (`service`, external `Cloud` ingest endpoint)
 
 ---
 
 ## 2. Starter Signal-Path Baseline
 
-1. **Stage & ProPresenter Video to Switcher:**
-   - Stage Laptop outputs HDMI only (no separate audio or Dante link), passing through the front-rack HDMI-to-SDI converter and long-run SDI directly into the ProPresenter PC SDI card input (bypassing the back-rack SDI-to-HDMI decoder). Embedded SDI audio is muted/unused.
-   - ProPresenter PC has an SDI input/output card (no HDMI output) and routes its SDI output directly to a Blackmagic Switcher SDI input.
-2. **ProPresenter to Live Stream (NDI → OBS → YouTube):**
-   - ProPresenter outputs NDI video directly over Ethernet to the sanctuary network switch → Streaming PC / OBS Studio (no Blackmagic-to-NDI converter chain).
+1. **Stage & ProPresenter A/V and Video-Only Switcher Path:**
+   - Stage Laptop outputs HDMI video + embedded audio (no separate analog audio or Dante link), passing through the front-rack HDMI-to-SDI converter and long-run SDI directly into the ProPresenter PC SDI card input (bypassing the back-rack SDI-to-HDMI decoder).
+   - ProPresenter PC has an SDI input/output card (no HDMI output) and routes a **video-only** SDI output directly to a Blackmagic Switcher SDI input for sanctuary TV distribution (audio excluded by design).
+2. **ProPresenter to Live Stream (NDI A/V → OBS → YouTube):**
+   - ProPresenter outputs **NDI A/V** (video + embedded Stage Laptop/ProPresenter audio) directly over Ethernet (via `Sanctuary Network Switch`) to **OBS Studio** (`obs_studio.ndi_in`, no Blackmagic-to-NDI converter chain). Logical IP connections record `viaDeviceId: "sanctuary_lan"` as transport metadata so the L2 switch stays in the Physical and Device views without introducing an inline hub or artificial loop in the Logical signal flow.
    - OBS Studio streams combined audio/video to YouTube Studio over RTMP.
-3. **Switcher to Sanctuary TVs:**
+3. **Switcher to Sanctuary TVs (Video Only by Design):**
    - The Blackmagic Smart Videohub 12×12 is an SDI router with Ethernet control only (not an NDI encoder).
-   - A Blackmagic SDI output feeds the grouped six SDI-to-HDMI adapters, whose HDMI outputs feed the six grouped sanctuary TVs.
+   - A Blackmagic SDI output feeds the grouped six SDI-to-HDMI adapters, whose HDMI outputs feed the six grouped sanctuary TVs (**video only**—sanctuary TVs do not carry audio).
    - NDI is **not** used for sanctuary TV distribution; do not introduce NDI-to-HDMI TV decoders or invent unconfirmed SDI fan-out / cable mappings.
 4. **Audio Inputs to Yamaha TF1:**
-   - Streaming PC provides USB audio to TF1 **CH 1/2**.
+   - Streaming PC provides USB audio to TF1 **CH 1/2** (carrying PC/monitored Stage Laptop audio to the sanctuary PA). Because TF1 simultaneously returns `Matrix 1/2` over Dante to OBS Studio on the same Streaming PC, this forms a **bidirectional Streaming PC ↔ TF1 audio loop** that requires careful mix-minus/monitoring discipline to avoid echo—and is a candidate for future refactoring (feeding ProPresenter/Stage Laptop audio directly into TF1 via Dante or USB so TF1 acts as the single audio master and TF1 → OBS becomes strictly one-way).
    - Yamaha Tio1608-D stage box receives analog stage microphones/instruments and feeds Dante via the sanctuary network switch to the TF1.
    - The starter model preserves key audio channel/bus concepts including **PC CH 1**, **CH 5**, **CH 22**, **Key L/R CH 23/24**, **WL1 CH 25**, **RX1/WL2 CH 26**, **Vox2 CH 27/32**, **AUX 1**, **Master**, and **Matrix 1/2** as structured port metadata.
    - The imported TF1 patch assigns USB audio to CH 1/2 and Dante to CH 3–21 and CH 23–24, marks legacy analog inputs CH 22 and CH 25–32 as deprecated, and includes stereo AUX buses and Matrix 1/2 Dante outputs. Treat imported labels as draft patch data until verified directly on the console.

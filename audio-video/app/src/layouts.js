@@ -1,10 +1,35 @@
-export const logicalCanvas = { width: 1740, height: 1056 };
+export const logicalCanvas = { width: 1680, height: 904 };
 export const logicalFlowDirections = ["left-to-right", "top-to-bottom"];
 export const LOGICAL_LANES = [
   { id: "video", label: "Video" },
-  { id: "stream", label: "Network & Stream" },
+  { id: "stream", label: "Stream" },
   { id: "audio", label: "Audio" }
 ];
+
+export function getLogicalNodeBox(entity, hostedCount = 0) {
+  if (entity?.entityType === "device" && entity?.category === "converter") {
+    return { width: 30, height: 30 };
+  }
+  if (hostedCount > 0) {
+    return { width: 192, height: 64 + hostedCount * 54 };
+  }
+  return { width: 192, height: 86 };
+}
+
+export function getLogicalUnitMap(devices) {
+  const entityList = Array.isArray(devices)
+    ? devices.filter((device) => device && typeof device.id === "string")
+    : [];
+  const entityIds = new Set(entityList.map((entity) => entity.id));
+  const unitById = new Map();
+  for (const entity of entityList) {
+    unitById.set(
+      entity.id,
+      entity.hostDeviceId && entityIds.has(entity.hostDeviceId) ? entity.hostDeviceId : entity.id
+    );
+  }
+  return unitById;
+}
 
 export function getLogicalCanvas(flowDirection = "left-to-right") {
   if (!logicalFlowDirections.includes(flowDirection)) {
@@ -69,21 +94,19 @@ function stronglyConnectedComponents(nodeIds, edges) {
 }
 
 function getSignalEdges(devices, connections) {
-  const deviceIds = new Set(devices
-    .filter((device) => device && typeof device.id === "string")
-    .map((device) => device.id));
+  const unitById = getLogicalUnitMap(devices);
   return (Array.isArray(connections) ? connections : []).flatMap((connection) => {
     if (!connection || typeof connection.from !== "string" || typeof connection.to !== "string") return [];
-    const from = endpointDeviceId(connection.from);
-    const to = endpointDeviceId(connection.to);
-    return deviceIds.has(from) && deviceIds.has(to) ? [{ id: connection.id, from, to }] : [];
+    const fromId = endpointDeviceId(connection.from);
+    const toId = endpointDeviceId(connection.to);
+    if (!unitById.has(fromId) || !unitById.has(toId)) return [];
+    return [{ id: connection.id, from: unitById.get(fromId), to: unitById.get(toId) }];
   });
 }
 
 export function getLogicalLoopConnectionIds(devices, connections) {
-  const nodeIds = devices
-    .filter((device) => device && typeof device.id === "string")
-    .map((device) => device.id);
+  const unitById = getLogicalUnitMap(devices);
+  const nodeIds = [...new Set(unitById.values())];
   const edges = getSignalEdges(devices, connections);
   const { components, componentById } = stronglyConnectedComponents(nodeIds, edges);
   return new Set(edges
@@ -96,9 +119,8 @@ export function getLogicalLoopConnectionIds(devices, connections) {
 }
 
 function getLogicalRanks(devices, connections) {
-  const nodeIds = devices
-    .filter((device) => device && typeof device.id === "string")
-    .map((device) => device.id);
+  const unitById = getLogicalUnitMap(devices);
+  const nodeIds = [...new Set(unitById.values())];
   const edges = getSignalEdges(devices, connections);
   const { components, componentById } = stronglyConnectedComponents(nodeIds, edges);
   const componentEdges = new Map(components.map((_, index) => [index, new Set()]));
@@ -123,62 +145,60 @@ function getLogicalRanks(devices, connections) {
     }
   }
 
-  return new Map(nodeIds.map((id) => [id, ranks.get(componentById.get(id))]));
+  return new Map([...unitById.entries()].map(([id, unitId]) => [id, ranks.get(componentById.get(unitId))]));
 }
 
 export function classifyLogicalLanes(devices, connections = []) {
   const entityList = Array.isArray(devices)
     ? devices.filter((device) => device && typeof device.id === "string")
     : [];
-  const domainsById = new Map(entityList.map((entity) => [entity.id, new Set()]));
+  const unitById = getLogicalUnitMap(entityList);
+  const domainsByUnit = new Map([...new Set(unitById.values())].map((unitId) => [unitId, new Set()]));
+  const audioOnlyUnits = new Set();
   for (const connection of Array.isArray(connections) ? connections : []) {
     if (!connection || typeof connection.from !== "string" || typeof connection.to !== "string") continue;
     const domains = Array.isArray(connection.domains) ? connection.domains : [];
-    for (const id of [endpointDeviceId(connection.from), endpointDeviceId(connection.to)]) {
-      const bucket = domainsById.get(id);
+    const isAudioOnlyConn = domains.includes("audio") && !domains.includes("video");
+    for (const rawId of [endpointDeviceId(connection.from), endpointDeviceId(connection.to)]) {
+      const unitId = unitById.get(rawId);
+      const bucket = domainsByUnit.get(unitId);
       if (!bucket) continue;
       for (const domain of domains) bucket.add(domain);
+      if (isAudioOnlyConn) audioOnlyUnits.add(unitId);
     }
   }
 
-  for (const entity of entityList) {
-    if (!entity.hostDeviceId) continue;
-    const hostDomains = domainsById.get(entity.hostDeviceId);
-    const appDomains = domainsById.get(entity.id);
-    if (hostDomains && hostDomains.size === 0 && appDomains) {
-      for (const domain of appDomains) hostDomains.add(domain);
-    }
-  }
-
-  const laneById = new Map();
-  for (const entity of entityList) {
-    const domains = domainsById.get(entity.id) ?? new Set();
+  const entityById = new Map(entityList.map((entity) => [entity.id, entity]));
+  const laneByUnit = new Map();
+  for (const unitId of domainsByUnit.keys()) {
+    const entity = entityById.get(unitId);
+    const domains = domainsByUnit.get(unitId) ?? new Set();
     const hasVideo = domains.has("video");
     const hasAudio = domains.has("audio");
     const hasStream = domains.has("stream");
     if (
-      entity.category === "network" ||
-      entity.entityType === "service" ||
+      entity?.category === "network" ||
+      entity?.entityType === "service" ||
       hasStream ||
-      (hasVideo && hasAudio)
+      (hasVideo && audioOnlyUnits.has(unitId))
     ) {
-      laneById.set(entity.id, "stream");
+      laneByUnit.set(unitId, "stream");
     } else if (hasVideo) {
-      laneById.set(entity.id, "video");
+      laneByUnit.set(unitId, "video");
     } else if (hasAudio) {
-      laneById.set(entity.id, "audio");
+      laneByUnit.set(unitId, "audio");
     } else {
-      const protocols = (entity.ports ?? []).map((port) => String(port.protocol ?? "").toLowerCase());
+      const protocols = (entity?.ports ?? []).map((port) => String(port.protocol ?? "").toLowerCase());
       if (protocols.some((p) => p.includes("sdi") || p.includes("hdmi") || p.includes("video"))) {
-        laneById.set(entity.id, "video");
+        laneByUnit.set(unitId, "video");
       } else if (protocols.some((p) => p.includes("audio") || p.includes("speaker") || p.includes("dante"))) {
-        laneById.set(entity.id, "audio");
+        laneByUnit.set(unitId, "audio");
       } else {
-        laneById.set(entity.id, "stream");
+        laneByUnit.set(unitId, "stream");
       }
     }
   }
-  return laneById;
+  return new Map(entityList.map((entity) => [entity.id, laneByUnit.get(unitById.get(entity.id))]));
 }
 
 function logicalAxisPosition(rank, layerCount, axisLength) {
@@ -193,32 +213,43 @@ export function createLogicalPositions(devices, connections = [], flowDirection 
   const flowLength = horizontal ? canvas.width : canvas.height;
   const crossLength = horizontal ? canvas.height : canvas.width;
   const entityList = devices.filter((device) => device && typeof device.id === "string");
+  const unitById = getLogicalUnitMap(entityList);
+  const topLevelUnits = entityList.filter((entity) => unitById.get(entity.id) === entity.id);
   const ranks = getLogicalRanks(entityList, connections);
   const edges = getSignalEdges(entityList, connections);
-  const connectedIds = new Set(edges.flatMap((edge) => [edge.from, edge.to]));
-  for (const entity of entityList) {
-    if (entity.hostDeviceId && !connectedIds.has(entity.hostDeviceId) && ranks.has(entity.id)) {
-      ranks.set(entity.hostDeviceId, ranks.get(entity.id));
-    }
-  }
+  const connectedUnitIds = new Set(edges.flatMap((edge) => [edge.from, edge.to]));
   const layerCount = Math.max(0, ...ranks.values()) + 1;
   const laneById = classifyLogicalLanes(entityList, connections);
   const laneOrder = LOGICAL_LANES.map((lane) => lane.id);
-  const activeLanes = laneOrder.filter((laneId) => entityList.some((entity) => laneById.get(entity.id) === laneId));
+  const activeLanes = laneOrder.filter((laneId) => topLevelUnits.some((entity) => laneById.get(entity.id) === laneId));
   const laneCount = Math.max(1, activeLanes.length);
   const outerPad = 14;
   const laneGap = 12;
-  const laneSpan = (crossLength - outerPad * 2 - laneGap * (laneCount - 1)) / laneCount;
-  const laneBounds = new Map(activeLanes.map((laneId, index) => {
-    const start = outerPad + index * (laneSpan + laneGap);
-    return [laneId, { start, end: start + laneSpan, mid: start + laneSpan / 2 }];
-  }));
-
   const byRank = new Map();
-  for (const device of entityList) {
+  for (const device of topLevelUnits) {
     const rank = ranks.get(device.id);
     if (!byRank.has(rank)) byRank.set(rank, []);
     byRank.get(rank).push(device);
+  }
+
+  const laneWeights = new Map(activeLanes.map((laneId) => {
+    let maxInRank = 1;
+    for (const rankDevices of byRank.values()) {
+      const count = rankDevices.filter((device) =>
+        laneById.get(device.id) === laneId && connectedUnitIds.has(device.id)
+      ).length;
+      if (count > maxInRank) maxInRank = count;
+    }
+    return [laneId, maxInRank];
+  }));
+  const totalWeight = [...laneWeights.values()].reduce((sum, weight) => sum + weight, 0) || 1;
+  const availableCross = crossLength - outerPad * 2 - laneGap * (laneCount - 1);
+  const laneBounds = new Map();
+  let cursor = outerPad;
+  for (const laneId of activeLanes) {
+    const span = availableCross * ((laneWeights.get(laneId) ?? 1) / totalWeight);
+    laneBounds.set(laneId, { start: cursor, end: cursor + span, mid: cursor + span / 2 });
+    cursor += span + laneGap;
   }
 
   const positions = {};
@@ -229,16 +260,10 @@ export function createLogicalPositions(devices, connections = [], flowDirection 
   for (const [rank, rankDevices] of byRank) {
     const flowPosition = logicalAxisPosition(rank, layerCount, flowLength);
     const laneRankIndex = (device) => Math.max(0, activeLanes.indexOf(laneById.get(device.id)));
-    const isHostInRank = (device) => rankDevices.some((candidate) => candidate.hostDeviceId === device.id);
-    const isConnectedInRank = (device) => connectedIds.has(device.id);
     const ordered = [...rankDevices].sort((a, b) => {
       const laneDiff = laneRankIndex(a) - laneRankIndex(b);
       if (laneDiff !== 0) return laneDiff;
-      const connectedDiff = (isConnectedInRank(a) ? 1 : 0) - (isConnectedInRank(b) ? 1 : 0);
-      if (connectedDiff !== 0) return connectedDiff;
-      const hostDiff = (isHostInRank(a) ? 0 : 1) - (isHostInRank(b) ? 0 : 1);
-      if (hostDiff !== 0) return hostDiff;
-      return 0;
+      return (connectedUnitIds.has(a.id) ? 0 : 1) - (connectedUnitIds.has(b.id) ? 0 : 1);
     });
 
     const byLaneInRank = new Map();
@@ -279,6 +304,13 @@ export function createLogicalPositions(devices, connections = [], flowDirection 
         : { x: Math.round(pos), y: flowPosition };
     }
   }
+
+  for (const entity of entityList) {
+    const unitId = unitById.get(entity.id);
+    if (unitId !== entity.id && positions[unitId]) {
+      positions[entity.id] = { ...positions[unitId] };
+    }
+  }
   return positions;
 }
 
@@ -314,11 +346,12 @@ export function validateLogicalLayout(layout, devices, siteId, connections = [])
   const validConnections = Array.isArray(connections) ? connections.filter((connection) =>
     connection && typeof connection.from === "string" && typeof connection.to === "string"
   ) : [];
+  const unitById = getLogicalUnitMap(devices);
   const loopConnectionIds = getLogicalLoopConnectionIds(devices, validConnections);
   for (const connection of validConnections) {
     if (loopConnectionIds.has(connection.id)) continue;
-    const sourceId = endpointDeviceId(connection.from);
-    const destinationId = endpointDeviceId(connection.to);
+    const sourceId = unitById.get(endpointDeviceId(connection.from)) ?? endpointDeviceId(connection.from);
+    const destinationId = unitById.get(endpointDeviceId(connection.to)) ?? endpointDeviceId(connection.to);
     const source = layout.positions?.[sourceId];
     const destination = layout.positions?.[destinationId];
     const backwards = flowDirection === "top-to-bottom"
@@ -331,6 +364,26 @@ export function validateLogicalLayout(layout, devices, siteId, connections = [])
   return errors;
 }
 
+export const PASSIVE_OBJECT_SHAPES = ["rect", "ellipse", "piano", "drums"];
+export const PASSIVE_OBJECT_PRESETS = [
+  { id: "grand_piano", label: "Grand Piano", shape: "piano", width: 5, height: 6 },
+  { id: "upright_piano", label: "Upright / Digital Piano", shape: "rect", width: 5, height: 2 },
+  { id: "drum_set", label: "Drum Set", shape: "drums", width: 6, height: 5 },
+  { id: "pulpit", label: "Pulpit / Lectern", shape: "rect", width: 3, height: 2 },
+  { id: "choir", label: "Choir / Risers", shape: "rect", width: 12, height: 6 },
+  { id: "custom", label: "Custom object", shape: "rect", width: 4, height: 3 }
+];
+
+export function getRotatedBounds(width, height, rotation = 0) {
+  const rad = ((Number(rotation) || 0) * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(rad));
+  const sin = Math.abs(Math.sin(rad));
+  return {
+    width: width * cos + height * sin,
+    height: width * sin + height * cos
+  };
+}
+
 export function resolvePhysicalLayout(layout) {
   if (!layout || typeof layout !== "object" || Array.isArray(layout)) {
     throw new Error("Physical layout must be an object.");
@@ -339,84 +392,140 @@ export function resolvePhysicalLayout(layout) {
       !Number.isFinite(layout.canvas?.height) || layout.canvas.height <= 0) {
     throw new Error("Physical layout canvas width and height must be positive numbers.");
   }
-  if (!Array.isArray(layout.regions)) {
-    throw new Error("Physical layout regions must be an array.");
+  if (!Array.isArray(layout.zones)) {
+    throw new Error("Physical layout zones must be an array.");
+  }
+  if (layout.passiveObjects !== undefined && !Array.isArray(layout.passiveObjects)) {
+    throw new Error("Physical layout passiveObjects must be an array.");
   }
   if (!layout.placements || typeof layout.placements !== "object" || Array.isArray(layout.placements)) {
     throw new Error("Physical layout placements must be an object.");
   }
 
-  const regions = new Map();
+  const zones = new Map();
   const pending = new Map();
-  for (const [index, region] of layout.regions.entries()) {
-    if (!region || typeof region.id !== "string" || !region.id.trim()) {
-      throw new Error(`Physical layout region at index ${index} must have a non-empty ID.`);
+  for (const [index, zone] of layout.zones.entries()) {
+    if (!zone || typeof zone.id !== "string" || !zone.id.trim()) {
+      throw new Error(`Physical layout zone at index ${index} must have a non-empty ID.`);
     }
-    if (region.id === "canvas") {
-      throw new Error('Physical layout region ID "canvas" is reserved.');
+    if (zone.id === "canvas") {
+      throw new Error('Physical layout zone ID "canvas" is reserved.');
     }
-    if (pending.has(region.id)) {
-      throw new Error(`Physical layout contains duplicate region ID "${region.id}".`);
+    if (pending.has(zone.id)) {
+      throw new Error(`Physical layout contains duplicate zone ID "${zone.id}".`);
     }
-    if (typeof region.label !== "string" || !region.label.trim()) {
-      throw new Error(`Physical layout region "${region.id}" must have a non-empty label.`);
+    if (typeof zone.label !== "string" || !zone.label.trim()) {
+      throw new Error(`Physical layout zone "${zone.id}" must have a non-empty label.`);
     }
-    if (typeof region.parentId !== "string" || !region.parentId) {
-      throw new Error(`Physical layout region "${region.id}" must have a parent ID.`);
+    if (typeof zone.parentId !== "string" || !zone.parentId) {
+      throw new Error(`Physical layout zone "${zone.id}" must have a parent ID.`);
     }
-    if (!Number.isFinite(region.x) || !Number.isFinite(region.y)) {
-      throw new Error(`Physical layout region "${region.id}" must have finite parent-relative coordinates.`);
+    if (!Number.isFinite(zone.x) || !Number.isFinite(zone.y)) {
+      throw new Error(`Physical layout zone "${zone.id}" must have finite parent-relative coordinates.`);
     }
-    if (!Number.isFinite(region.width) || region.width <= 0 ||
-        !Number.isFinite(region.height) || region.height <= 0) {
-      throw new Error(`Physical layout region "${region.id}" must have positive width and height.`);
+    if (!Number.isFinite(zone.width) || zone.width <= 0 ||
+        !Number.isFinite(zone.height) || zone.height <= 0) {
+      throw new Error(`Physical layout zone "${zone.id}" must have positive width and height.`);
     }
-    pending.set(region.id, region);
+    pending.set(zone.id, zone);
   }
   const canvas = layout.canvas;
 
   while (pending.size) {
     let resolvedOne = false;
-    for (const [id, region] of pending) {
-      const parent = region.parentId === "canvas"
+    for (const [id, zone] of pending) {
+      const parent = zone.parentId === "canvas"
         ? { x: 0, y: 0, width: canvas.width, height: canvas.height }
-        : regions.get(region.parentId);
+        : zones.get(zone.parentId);
       if (!parent) continue;
 
       const fits =
-        Math.abs(region.x) + region.width / 2 <= parent.width / 2 + 0.001 &&
-        Math.abs(region.y) + region.height / 2 <= parent.height / 2 + 0.001;
+        Math.abs(zone.x) + zone.width / 2 <= parent.width / 2 + 0.001 &&
+        Math.abs(zone.y) + zone.height / 2 <= parent.height / 2 + 0.001;
       if (!fits) {
-        throw new Error(`Physical layout region "${id}" extends outside its parent.`);
+        throw new Error(`Physical layout zone "${id}" extends outside its parent.`);
       }
 
-      regions.set(id, {
-        ...region,
+      zones.set(id, {
+        ...zone,
         center: {
-          x: (parent.center?.x ?? 0) + region.x,
-          y: (parent.center?.y ?? 0) + region.y
+          x: (parent.center?.x ?? 0) + zone.x,
+          y: (parent.center?.y ?? 0) + zone.y
         }
       });
       pending.delete(id);
       resolvedOne = true;
     }
     if (!resolvedOne) {
-      throw new Error("Physical layout has an unknown parent or circular region nesting.");
+      throw new Error("Physical layout has an unknown parent or circular zone nesting.");
     }
+  }
+
+  const passiveObjects = [];
+  const passiveObjectIds = new Set();
+  for (const [index, item] of (layout.passiveObjects ?? []).entries()) {
+    if (!item || typeof item.id !== "string" || !item.id.trim()) {
+      throw new Error(`Passive object at index ${index} must have a non-empty ID.`);
+    }
+    if (passiveObjectIds.has(item.id)) {
+      throw new Error(`Physical layout contains duplicate passive object ID "${item.id}".`);
+    }
+    passiveObjectIds.add(item.id);
+    if (typeof item.label !== "string" || !item.label.trim()) {
+      throw new Error(`Passive object "${item.id}" must have a non-empty label.`);
+    }
+    if (typeof item.parentId !== "string" || !item.parentId) {
+      throw new Error(`Passive object "${item.id}" must have a parent zone.`);
+    }
+    const parent = zones.get(item.parentId);
+    if (!parent) {
+      throw new Error(`Passive object "${item.id}" references unknown zone "${item.parentId}".`);
+    }
+    if (!Number.isFinite(item.x) || !Number.isFinite(item.y)) {
+      throw new Error(`Passive object "${item.id}" must have finite parent-relative coordinates.`);
+    }
+    if (!Number.isFinite(item.width) || item.width <= 0 ||
+        !Number.isFinite(item.height) || item.height <= 0) {
+      throw new Error(`Passive object "${item.id}" must have positive width and height.`);
+    }
+    const shape = item.shape ?? "rect";
+    if (!PASSIVE_OBJECT_SHAPES.includes(shape)) {
+      throw new Error(`Passive object "${item.id}" has unsupported shape "${shape}".`);
+    }
+    const rotation = item.rotation ?? 0;
+    if (!Number.isFinite(rotation)) {
+      throw new Error(`Passive object "${item.id}" must have a finite rotation angle.`);
+    }
+    const bounds = getRotatedBounds(item.width, item.height, rotation);
+    const fits =
+      Math.abs(item.x) + bounds.width / 2 <= parent.width / 2 + 0.001 &&
+      Math.abs(item.y) + bounds.height / 2 <= parent.height / 2 + 0.001;
+    if (!fits) {
+      throw new Error(`Passive object "${item.id}" extends outside its parent zone.`);
+    }
+    passiveObjects.push({
+      ...item,
+      shape,
+      rotation,
+      center: {
+        x: parent.center.x + item.x,
+        y: parent.center.y + item.y
+      }
+    });
   }
 
   const placements = {};
   for (const [deviceId, placement] of Object.entries(layout.placements)) {
     if (!placement || typeof placement.parentId !== "string" ||
         !Number.isFinite(placement.x) || !Number.isFinite(placement.y)) {
-      throw new Error(`Physical placement "${deviceId}" must have a parent region and finite coordinates.`);
+      throw new Error(`Physical placement "${deviceId}" must have a parent zone and finite coordinates.`);
     }
-    const parent = regions.get(placement.parentId);
+    const parent = zones.get(placement.parentId);
     if (!parent) {
-      throw new Error(`Physical placement "${deviceId}" references unknown region "${placement.parentId}".`);
+      throw new Error(`Physical placement "${deviceId}" references unknown zone "${placement.parentId}".`);
     }
     if (Math.abs(placement.x) > parent.width / 2 || Math.abs(placement.y) > parent.height / 2) {
-      throw new Error(`Physical placement "${deviceId}" is outside its parent region.`);
+      throw new Error(`Physical placement "${deviceId}" is outside its parent zone.`);
     }
     placements[deviceId] = {
       ...placement,
@@ -427,5 +536,254 @@ export function resolvePhysicalLayout(layout) {
     };
   }
 
-  return { ...layout, regions: [...regions.values()], resolvedPlacements: placements };
+  return {
+    ...layout,
+    zones: [...zones.values()],
+    passiveObjects,
+    resolvedPlacements: placements
+  };
+}
+
+function roundTenth(value) {
+  return Math.round(value * 10) / 10;
+}
+
+export function getDescendantZoneIds(zones, zoneId) {
+  const descendants = new Set();
+  const queue = [zoneId];
+  while (queue.length) {
+    const current = queue.shift();
+    for (const candidate of zones) {
+      if (candidate.parentId === current && !descendants.has(candidate.id)) {
+        descendants.add(candidate.id);
+        queue.push(candidate.id);
+      }
+    }
+  }
+  return descendants;
+}
+
+export function findContainingPhysicalZone(
+  physical,
+  worldX,
+  worldY,
+  { excludeZoneIds = null, minWidth = 0, minHeight = 0 } = {}
+) {
+  const candidates = physical.zones.filter((zone) => {
+    if (excludeZoneIds?.has(zone.id)) return false;
+    if (zone.width + 0.001 < minWidth || zone.height + 0.001 < minHeight) return false;
+    return (
+      Math.abs(worldX - zone.center.x) <= zone.width / 2 + 0.001 &&
+      Math.abs(worldY - zone.center.y) <= zone.height / 2 + 0.001
+    );
+  });
+  const depth = (zone) => {
+    let value = 0;
+    let current = zone;
+    while (current.parentId && current.parentId !== "canvas") {
+      value += 1;
+      current = physical.zones.find((item) => item.id === current.parentId);
+      if (!current) break;
+    }
+    return value;
+  };
+  return candidates.sort((a, b) => depth(b) - depth(a))[0] ?? null;
+}
+
+function clampInsideZone(parent, worldX, worldY, boundWidth, boundHeight) {
+  const maxX = Math.max(0, Math.floor((parent.width / 2 - boundWidth / 2 + 1e-6) * 10) / 10);
+  const maxY = Math.max(0, Math.floor((parent.height / 2 - boundHeight / 2 + 1e-6) * 10) / 10);
+  const rawX = roundTenth(worldX - parent.center.x);
+  const rawY = roundTenth(worldY - parent.center.y);
+  const x = Math.min(maxX, Math.max(-maxX, rawX));
+  const y = Math.min(maxY, Math.max(-maxY, rawY));
+  return { x, y, clamped: x !== rawX || y !== rawY };
+}
+
+export function computePassiveObjectPlacement(physical, passiveId, worldX, worldY) {
+  const item = (physical.passiveObjects ?? []).find((candidate) => candidate.id === passiveId);
+  if (!item) return { ok: false, reason: `Passive object "${passiveId}" does not exist.` };
+  const bounds = getRotatedBounds(item.width, item.height, item.rotation ?? 0);
+  const parent = findContainingPhysicalZone(physical, worldX, worldY, {
+    minWidth: bounds.width,
+    minHeight: bounds.height
+  });
+  if (!parent) {
+    return {
+      ok: false,
+      reason: `"${item.label}" (${roundTenth(bounds.width)} × ${roundTenth(bounds.height)} ${physical.coordinateSystem?.units ?? "ft"}) does not fit in any zone at this point.`
+    };
+  }
+  const { x, y, clamped } = clampInsideZone(parent, worldX, worldY, bounds.width, bounds.height);
+  return {
+    ok: true,
+    parentId: parent.id,
+    parentLabel: parent.label,
+    x,
+    y,
+    clamped
+  };
+}
+
+export function computeZoneMovePlacement(physical, zoneId, worldX, worldY) {
+  const zone = physical.zones.find((candidate) => candidate.id === zoneId);
+  if (!zone) return { ok: false, reason: `Zone "${zoneId}" does not exist.` };
+  if (zone.parentId === "canvas") {
+    return { ok: false, reason: `Root zone "${zone.label}" cannot be moved inside another zone.` };
+  }
+  const excluded = getDescendantZoneIds(physical.zones, zoneId);
+  excluded.add(zoneId);
+  const parent = findContainingPhysicalZone(physical, worldX, worldY, {
+    excludeZoneIds: excluded,
+    minWidth: zone.width,
+    minHeight: zone.height
+  });
+  if (!parent) {
+    return {
+      ok: false,
+      reason: `"${zone.label}" (${zone.width} × ${zone.height} ${physical.coordinateSystem?.units ?? "ft"}) does not fit in any containing zone at this point.`
+    };
+  }
+  const { x, y, clamped } = clampInsideZone(parent, worldX, worldY, zone.width, zone.height);
+  return {
+    ok: true,
+    parentId: parent.id,
+    parentLabel: parent.label,
+    x,
+    y,
+    clamped
+  };
+}
+
+export function computeNewZoneDefaults(physical, parentId, rawX = 0, rawY = 0) {
+  const parent = physical.zones.find((zone) => zone.id === parentId) ?? physical.zones[0];
+  if (!parent) return { parentId: "auditorium", x: 0, y: 0, width: 6, height: 4 };
+  const targetWidth = Math.max(1, roundTenth(Math.min(Math.max(4, parent.width / 4), Math.min(10, parent.width))));
+  const targetHeight = Math.max(1, roundTenth(Math.min(Math.max(3, parent.height / 4), Math.min(8, parent.height))));
+  const width = Math.min(targetWidth, roundTenth(parent.width));
+  const height = Math.min(targetHeight, roundTenth(parent.height));
+  const { x, y } = clampInsideZone(parent, parent.center.x + rawX, parent.center.y + rawY, width, height);
+  return { parentId: parent.id, x, y, width, height };
+}
+
+function chooseBestZoneGrid(width, height, count) {
+  const total = Math.max(1, count);
+  let best = { cols: 1, rows: total, cell: 0 };
+  for (let cols = 1; cols <= total; cols += 1) {
+    const rows = Math.ceil(total / cols);
+    const cell = Math.min(width / cols, height / rows);
+    const preferTie = Math.abs(cell - best.cell) < 1e-6 &&
+      ((width >= height && cols > best.cols) || (height > width && rows > best.rows));
+    if (cell > best.cell + 1e-6 || preferTie) {
+      best = { cols, rows, cell };
+    }
+  }
+  return best;
+}
+
+export function getZoneMarkerRadius(zone, countInZone = 1) {
+  if (!zone) return 0.76;
+  const { cell } = chooseBestZoneGrid(zone.width, zone.height, Math.max(1, countInZone));
+  return Math.round(Math.min(0.76, Math.max(0.42, cell * 0.36)) * 100) / 100;
+}
+
+export function computeTidyZonePlacements(zone, deviceIds) {
+  const result = {};
+  if (!zone || !deviceIds.length) return result;
+  const { cols, rows } = chooseBestZoneGrid(zone.width, zone.height, deviceIds.length);
+  const compact = zone.width <= 12 && zone.height <= 8;
+  const stepX = compact ? zone.width / cols : Math.min(zone.width / cols, 4.2);
+  const stepY = compact ? zone.height / rows : Math.min(zone.height / rows, 3.6);
+  const totalHeight = stepY * rows;
+  deviceIds.forEach((deviceId, index) => {
+    const row = Math.floor(index / cols);
+    const col = index % cols;
+    const itemsInRow = row === rows - 1 ? deviceIds.length - row * cols : cols;
+    const rowWidth = stepX * itemsInRow;
+    const x = roundTenth(-rowWidth / 2 + (col + 0.5) * stepX);
+    const y = roundTenth(totalHeight / 2 - (row + 0.5) * stepY);
+    result[deviceId] = {
+      parentId: zone.id,
+      x: Math.min(zone.width / 2 - 0.1, Math.max(-(zone.width / 2 - 0.1), x)),
+      y: Math.min(zone.height / 2 - 0.1, Math.max(-(zone.height / 2 - 0.1), y))
+    };
+  });
+  return result;
+}
+
+export function computeZoneDevicePlacements(
+  physical,
+  zoneId,
+  deviceIdsToPlace,
+  { preferredPoint = null } = {}
+) {
+  const zone = physical.zones.find((item) => item.id === zoneId);
+  if (!zone || !deviceIdsToPlace.length) return {};
+  const placingSet = new Set(deviceIdsToPlace);
+  const existingEntries = Object.entries(physical.placements ?? {})
+    .filter(([deviceId, placement]) => placement.parentId === zoneId && !placingSet.has(deviceId));
+  const existingIds = existingEntries.map(([deviceId]) => deviceId);
+  const allIds = [...existingIds, ...deviceIdsToPlace];
+  const radius = getZoneMarkerRadius(zone, allIds.length);
+  const minDist = radius * 2.15;
+  const padX = Math.min(radius, Math.max(0.1, zone.width / 2 - 0.1));
+  const padY = Math.min(radius, Math.max(0.1, zone.height / 2 - 0.1));
+  const safeMaxX = Math.max(0, Math.floor((zone.width / 2 - padX + 1e-6) * 10) / 10);
+  const safeMaxY = Math.max(0, Math.floor((zone.height / 2 - padY + 1e-6) * 10) / 10);
+  const clampPoint = (x, y) => ({
+    x: Math.min(safeMaxX, Math.max(-safeMaxX, roundTenth(x))),
+    y: Math.min(safeMaxY, Math.max(-safeMaxY, roundTenth(y)))
+  });
+
+  const occupied = existingEntries.map(([, placement]) => ({ x: placement.x, y: placement.y }));
+  const isClear = (pt, points) => points.every((other) => Math.hypot(pt.x - other.x, pt.y - other.y) >= minDist);
+
+  // Compact racks/benches stay cleanest when multi-device additions auto-arrange into a tidy grid
+  const compact = zone.width <= 12 && zone.height <= 8;
+  if (compact && (!preferredPoint || deviceIdsToPlace.length > 1)) {
+    return computeTidyZonePlacements(zone, allIds);
+  }
+
+  const anchor = preferredPoint ? clampPoint(preferredPoint.x, preferredPoint.y) : { x: 0, y: 0 };
+
+  // Single click placement at a clear spot preserves exact user-clicked coordinates
+  if (preferredPoint && deviceIdsToPlace.length === 1 && isClear(anchor, occupied)) {
+    return { [deviceIdsToPlace[0]]: { parentId: zoneId, x: anchor.x, y: anchor.y } };
+  }
+
+  // Generate candidate non-overlapping points inside the zone sorted by proximity to anchor
+  const step = Math.max(1.2, roundTenth(minDist));
+  const candidates = [];
+  if (preferredPoint) candidates.push(anchor);
+  const cols = Math.max(1, Math.floor((safeMaxX * 2) / step) + 1);
+  const rows = Math.max(1, Math.floor((safeMaxY * 2) / step) + 1);
+  for (let r = 0; r < rows; r += 1) {
+    const y = rows === 1 ? 0 : roundTenth(safeMaxY - (r * (safeMaxY * 2)) / (rows - 1));
+    for (let c = 0; c < cols; c += 1) {
+      const x = cols === 1 ? 0 : roundTenth(-safeMaxX + (c * (safeMaxX * 2)) / (cols - 1));
+      candidates.push({ x, y });
+    }
+  }
+  // Also include tidy grid slots as candidates
+  for (const pt of Object.values(computeTidyZonePlacements(zone, allIds))) {
+    candidates.push({ x: pt.x, y: pt.y });
+  }
+  candidates.sort((a, b) => Math.hypot(a.x - anchor.x, a.y - anchor.y) - Math.hypot(b.x - anchor.x, b.y - anchor.y));
+
+  const assigned = {};
+  const used = [...occupied];
+  let allFound = true;
+  for (const deviceId of deviceIdsToPlace) {
+    const open = candidates.find((pt) => isClear(pt, used));
+    if (!open) {
+      allFound = false;
+      break;
+    }
+    assigned[deviceId] = { parentId: zoneId, x: open.x, y: open.y };
+    used.push(open);
+  }
+  if (allFound) return assigned;
+
+  // Fallback when existing markers leave no open pocket: neatly tidy all markers in this zone
+  return computeTidyZonePlacements(zone, allIds);
 }

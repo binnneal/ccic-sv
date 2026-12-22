@@ -12,7 +12,7 @@ All maintained configuration lives in `audio-video/configuration/` and separates
 | --- | --- | --- |
 | `ccic-sv-setup.json` | Canonical site metadata, physical device groups, software/service endpoints, ports, signal connections, filter view presets, and optional ingestion provenance. | Yes |
 | `logical-layout.json` | Logical DAG flow direction, diagram canvas size, and per-entity `(x, y)` positions. | Yes |
-| `physical-layout.json` | Provisional room dimensions, coordinate metadata, assumptions, nested regions, seating/aisle visuals, and physical device placements. | Yes |
+| `physical-layout.json` | Provisional room dimensions, coordinate metadata, assumptions, nested physical zones, optional passive room/stage objects (e.g., Piano, Drum Set), seating/aisle visuals, and physical device placements. | Yes |
 | `setup.schema.json` | JSON Schema 2020-12 structural definition for `ccic-sv-setup.json`. | No (schema change is a code/spec PR) |
 
 ---
@@ -30,7 +30,7 @@ Defined structurally by [setup.schema.json](../configuration/setup.schema.json) 
 - Required fields: `id` (globally unique), `name`, `zone` (must exist in `site.zones`), `category` (valid non-empty slug `^[a-z0-9][a-z0-9_-]*$`, and present in `site.deviceTypes` when configured), `ports[]`.
 - Optional fields: `model`, `quantity` (positive integer ≥ 1 for interchangeable grouped units; omitted when unrecorded; never expand into per-unit IDs), `notes`.
 - Starter default `category` values: `source`, `converter`, `mixer`, `stagebox`, `switcher`, `amplifier`, `speaker`, `network`, `streaming`, `display`. Maintainers can define new types or rename existing types in single-device or batch edit; renaming an existing type updates `site.deviceTypes` and every device using that type atomically.
-- **Converter rule:** Every `converter` device has a derived logical location of **Inline**, independent of its physical `zone` and floor-plan placement.
+- **Converter rule:** Inline `converter` devices use `"Inline"` directly as their canonical `zone` in the data model (with `"Inline"` included in `site.zones`), while retaining optional floor-plan placement coordinates in `physical-layout.json`.
 
 ### 2.3 Software & Service Endpoints (`softwareEndpoints[]`)
 Stored separately from physical inventory so inventory counts, physical floor plans, and batch edits apply only to physical devices.
@@ -53,7 +53,7 @@ Explicitly defined on each physical device and software endpoint:
 ### 2.5 Connections (`connections[]`) & View Presets (`views[]`)
 - **Connection:** Directed link from an output-capable port (`output` or `bidirectional`) to an input-capable port (`input` or `bidirectional`).
   - Required: `id` (unique), `from` (`<entityId>.<portId>`), `to` (`<entityId>.<portId>`), `domains[]` (non-empty unique subset of `audio`, `video`, `control`, `stream`), `medium` (`analog` | `digital` | `ip`), `protocol`.
-  - Optional: `status` (`active` default, `muted`, `spare`, `planned`), `notes`.
+  - Optional: `viaDeviceId` (existing physical transport device such as an L2 network switch carrying the logical signal without appearing as an inline logical hop), `status` (`active` default, `muted`, `spare`, `planned`), `notes`.
   - Connections may terminate at either physical devices or software endpoints and may carry multiple domains (e.g., RTMP tagged `audio`, `video`, `stream`).
 - **View presets (`views[]`):** Named filter presets (`id`, `label`, `domains[]`, `media[]`, optional `highlightDeviceIds[]`) stored with the configuration separately from layout metadata. Default starter presets include **All signals**, **Audio + Video**, **Audio only**, and **Video only**.
 
@@ -73,18 +73,24 @@ Explicitly defined on each physical device and software endpoint:
 
 ## 4. Physical Layout Model (`physical-layout.json`)
 
-- Fields: `layoutVersion`, `siteId`, `status` (`"provisional"` or surveyed status), `coordinateSystem`, `canvas` (`{ width, height }`), `assumptions[]`, `regions[]`, optional visual metadata (`aisles`, `seatingRows`), `placements` (map of `<physicalDeviceId>` → `{ parentId, x, y, note? }`).
+- Fields: `layoutVersion`, `siteId`, `status` (`"provisional"` or surveyed status), `coordinateSystem`, `canvas` (`{ width, height }`), `assumptions[]`, `zones[]` (nested physical zones), optional visual metadata (`aisles`, `seatingRows`), optional `passiveObjects[]`, and `placements` (map of `<physicalDeviceId>` → `{ parentId, x, y, note? }`).
 - **Coordinate system:**
   - Units: feet (`ft`), kept explicit in metadata and UI forms.
-  - Anchor & origin: Every region and placement uses its **center** as the anchor, expressed relative to its **parent region's center** (`origin: "parent-center"`).
+  - Anchor & origin: Every zone, passive object, and placement uses its **center** as the anchor, expressed relative to its **parent zone's center** (`origin: "parent-center"`).
   - Axes: `+x` is right (audience-right while facing stage), `+y` is up (toward stage/front edge at top of diagram). Example: `(x: +2, y: -2)` is 2 ft right and 2 ft toward the rear/bottom of the parent.
-- **Region hierarchy (`regions[]`):**
-  - Each region defines `id`, `label`, `parentId` (`"canvas"` for root or another region's `id`), `x`, `y`, `width`, `height`, and optional `zone`.
+- **Physical zone hierarchy (`zones[]`):**
+  - Each zone defines `id`, `label`, `parentId` (`"canvas"` for root or another zone's `id`), `x`, `y`, `width`, `height`, and optional mapped site `zone`.
   - Dimensions (`width`, `height`) must be strictly positive.
-  - Non-root regions must reference a valid parent with no cycles, and their full bounding rectangle must stay completely contained within their parent's rectangle.
+  - Non-root zones must reference a valid parent with no cycles, and their full bounding rectangle must stay completely contained within their parent's rectangle.
+- **Passive physical objects (`passiveObjects[]`, optional):**
+  - Represent non-AV room and stage fixtures (e.g., `Grand Piano`, `Drum Set`, `Pulpit / Lectern`, `Choir Risers`) that inform microphone and equipment placement without carrying signal ports or connections.
+  - Stored solely in `physical-layout.json` (never in `ccic-sv-setup.json` `devices[]`), so adding or moving passive objects never alters wiring topology or active device inventory.
+  - Required fields: `id` (unique within `passiveObjects[]`), `label`, `parentId` (valid physical zone `id`), `x`, `y` (parent-center-relative coordinates in `ft`), `width`, `height` (strictly positive numbers), and `shape` (`"rect"` | `"ellipse"` | `"piano"` | `"drums"`).
+  - Optional fields: `preset` (starter template identifier such as `"grand_piano"`, `"upright_piano"`, `"drum_set"`, `"pulpit"`, `"choir"`, `"custom"`), `rotation` (degrees, finite number, defaults to `0`), and `notes`.
+  - Each passive object's bounding box (accounting for `rotation` when set) must stay completely contained within its `parentId` zone.
 - **Device placements (`placements`):**
-  - May reference **physical `devices` only** (never `softwareEndpoints`).
-  - Each placement's `parentId` must reference a valid region, and its coordinates must lie inside that parent region.
+  - May reference **physical floor-plan `devices` only** (never `softwareEndpoints`, `passiveObjects`, `Inline`/`Cloud`-zone entries, or devices with `logicalOnly: true`).
+  - Each placement's `parentId` must reference a valid physical zone, and its coordinates must lie inside that parent zone.
   - Physical placement never mutates wiring topology.
 
 ---
@@ -95,19 +101,19 @@ Explicitly defined on each physical device and software endpoint:
 Validation runs via CLI (`npm run validate` in `audio-video/app/`), in CI, on UI load, and prior to every local save or PR submission. It must enforce both JSON Schema 2020-12 compliance and cross-reference integrity:
 
 1. **Schema compliance:** `ccic-sv-setup.json` conforms strictly to `setup.schema.json`.
-2. **Identifier uniqueness:** Global uniqueness across `devices[].id` and `softwareEndpoints[].id`; unique port IDs per entity; unique connection IDs; unique physical region IDs.
+2. **Identifier uniqueness:** Global uniqueness across `devices[].id` and `softwareEndpoints[].id`; unique port IDs per entity; unique connection IDs; unique physical zone IDs; unique passive object IDs.
 3. **Reference integrity:**
    - Every device `zone` and external service `zone` belongs to `site.zones`.
    - Every `application` `hostDeviceId` references an existing physical device, and each application port's `hostPortId` exists on that host device; `service` endpoints have no `hostDeviceId`.
-   - Every connection `from`/`to` references an existing `entity.port` with compatible port direction.
+   - Every connection `from`/`to` references an existing `entity.port` with compatible port direction, and any optional `viaDeviceId` references an existing physical device.
    - Every `views[].highlightDeviceIds` entry references an existing entity ID.
 4. **Layout integrity:**
    - `logical-layout.json` references valid entity IDs and satisfies the non-loop forward-flow DAG rule for `flowDirection`.
-   - `physical-layout.json` references valid physical device IDs only, has positive region dimensions, valid acyclic parent chains, complete parent-child region containment, and placements contained within their parent regions.
+   - `physical-layout.json` references valid physical device IDs only, has positive zone and passive-object dimensions, valid acyclic parent chains, complete parent-child zone containment, and passive objects and placements contained within their parent zones.
 
 ### 5.2 Atomic Operations
 - **Multi-file saves** (e.g., creating and placing a device, or renaming an ID) validate the complete target state before writing and apply atomically from the user's perspective: either all affected files are written cleanly, or none are modified.
-- **Device ID rename:** Atomically updates the device's `id`, all matching `connections[].from` / `connections[].to`, `softwareEndpoints[].hostDeviceId`, `views[].highlightDeviceIds`, `logical-layout.json` `positions`, and `physical-layout.json` `placements`.
+- **Device ID rename:** Atomically updates the device's `id`, all matching `connections[].from` / `connections[].to` / `connections[].viaDeviceId`, `softwareEndpoints[].hostDeviceId`, `views[].highlightDeviceIds`, `logical-layout.json` `positions`, and `physical-layout.json` `placements`.
 
 ### 5.3 CI & GitHub Pages Deployment
 - Workflow: [.github/workflows/deploy-pages.yml](../../.github/workflows/deploy-pages.yml)

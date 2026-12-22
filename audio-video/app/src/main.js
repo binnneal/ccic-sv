@@ -4,10 +4,21 @@ import bundledLogicalLayout from "../../configuration/logical-layout.json";
 import bundledPhysicalLayout from "../../configuration/physical-layout.json";
 import {
   classifyLogicalLanes,
+  computeNewZoneDefaults,
+  computePassiveObjectPlacement,
+  computeTidyZonePlacements,
+  computeZoneDevicePlacements,
+  computeZoneMovePlacement,
   createLogicalPositions,
+  findContainingPhysicalZone,
+  getDescendantZoneIds,
   getLogicalLoopConnectionIds,
   getLogicalCanvas,
+  getLogicalNodeBox,
+  getRotatedBounds,
+  getZoneMarkerRadius,
   LOGICAL_LANES,
+  PASSIVE_OBJECT_PRESETS,
   resolvePhysicalLayout,
   validateLogicalLayout
 } from "./layouts.js";
@@ -20,6 +31,8 @@ import {
 import {
   getDeviceCategories,
   getLogicalEntities,
+  getPhysicalFloorPlanDevices,
+  isPhysicalFloorPlanDevice,
   normalizeDeviceCategory
 } from "./configuration-model.js";
 
@@ -57,7 +70,8 @@ const state = {
   logicalFlowDirection: logicalLayout.flowDirection ?? "left-to-right",
   selectedDeviceId: null,
   selectedConnectionId: null,
-  selectedRegionId: null,
+  selectedZoneId: null,
+  selectedPassiveObjectId: null,
   selectedCanvasObjects: [],
   traceConnectionIds: new Set(),
   traceDirection: null,
@@ -74,12 +88,13 @@ const state = {
   logicalCamera: { x: 0, y: 0, scale: 1 },
   physicalCamera: { x: 0, y: 0, scale: 1 },
   moveNode: false,
+  physicalMoveUnlocked: false,
   spaceDown: false,
   contextMenu: null,
-  placementCandidateId: null,
+  placementCandidate: null,
   pendingPlacement: null,
-  placingDeviceId: null,
-  dragTargetRegionId: null,
+  placingTarget: null,
+  dragTargetZoneId: null,
   physicalSidebarTab: "equipment",
   inspectorPortSearch: "",
   inspectorPortFilter: "connected",
@@ -97,6 +112,15 @@ window.addEventListener("blur", () => { state.spaceDown = false; });
 document.addEventListener("pointerdown", (event) => {
   const menu = app.querySelector(".canvas-context-menu");
   if (menu && !menu.contains(event.target)) closeContextMenu();
+  const addDropdown = app.querySelector(".toolbar-dropdown");
+  if (addDropdown && !addDropdown.contains(event.target)) {
+    const addMenu = addDropdown.querySelector(".toolbar-dropdown-menu");
+    const addButton = addDropdown.querySelector("[data-action='toggle-add-menu']");
+    if (addMenu && !addMenu.hidden) {
+      addMenu.hidden = true;
+      addButton?.setAttribute("aria-expanded", "false");
+    }
+  }
 });
 
 app.innerHTML = `<main class="boot-screen"><span class="brand-mark" aria-hidden="true">AV</span><p>Loading configuration…</p></main>`;
@@ -132,6 +156,11 @@ function rebuildDeviceIndexes() {
       connectionCounts.set(deviceId, (connectionCounts.get(deviceId) ?? 0) + 1);
       if (!entityDomains.has(deviceId)) entityDomains.set(deviceId, new Set());
       for (const domain of connection.domains ?? []) entityDomains.get(deviceId).add(domain);
+    }
+    if (connection.viaDeviceId) {
+      connectionCounts.set(connection.viaDeviceId, (connectionCounts.get(connection.viaDeviceId) ?? 0) + 1);
+      if (!entityDomains.has(connection.viaDeviceId)) entityDomains.set(connection.viaDeviceId, new Set());
+      for (const domain of connection.domains ?? []) entityDomains.get(connection.viaDeviceId).add(domain);
     }
   }
   for (const endpoint of setup.softwareEndpoints ?? []) {
@@ -174,9 +203,9 @@ async function initializeApp() {
   const errors = [...validateSetup(setup), ...validateLogicalLayout(logicalLayout, getLogicalEntities(setup), setup.site.id, setup.connections)];
   try {
     const resolved = resolvePhysicalLayout(state.physicalLayout);
-    for (const region of resolved.regions) {
-      if (region.zone && !setup.site.zones?.includes(region.zone)) {
-        errors.push(`/regions/${region.id}/zone: unknown site zone "${region.zone}"`);
+    for (const zone of resolved.zones) {
+      if (zone.zone && !setup.site.zones?.includes(zone.zone)) {
+        errors.push(`/zones/${zone.id}/zone: unknown site zone "${zone.zone}"`);
       }
     }
     for (const deviceId of Object.keys(resolved.resolvedPlacements)) {
@@ -247,10 +276,11 @@ function renderApp() {
         flushLayoutSave();
         state.page = targetPage;
         state.moveNode = false;
-        state.placingDeviceId = null;
+        state.physicalMoveUnlocked = false;
+        state.placingTarget = null;
         renderApp();
       };
-      const dirtyForm = app.querySelector(".modal-backdrop [data-device-form][data-dirty='true'], .modal-backdrop [data-batch-edit-form][data-dirty='true'], .modal-backdrop [data-region-form][data-dirty='true']");
+      const dirtyForm = app.querySelector(".modal-backdrop [data-device-form][data-dirty='true'], .modal-backdrop [data-batch-edit-form][data-dirty='true'], .modal-backdrop [data-zone-form][data-dirty='true'], .modal-backdrop [data-passive-object-form][data-dirty='true']");
       if (dirtyForm) {
         closeModal(false, navigate);
         return;
@@ -517,7 +547,7 @@ function closeModal(force = false, onClosed = null) {
     onClosed?.();
     return;
   }
-  const form = backdrop.querySelector("[data-device-form], [data-batch-edit-form], [data-region-form]");
+  const form = backdrop.querySelector("[data-device-form], [data-batch-edit-form], [data-zone-form], [data-passive-object-form]");
   const placementPicker = backdrop.querySelector(".placement-device-list");
   if (!force && form?.dataset.dirty === "true") {
     showConfirmOverlay({
@@ -556,7 +586,7 @@ function closeModal(force = false, onClosed = null) {
   }
   if (placementPicker) {
     state.pendingPlacement = null;
-    state.placementCandidateId = null;
+    state.placementCandidate = null;
     if (state.page === "physical") renderPhysicalScene(app.querySelector("#workspace"));
   }
   onClosed?.();
@@ -693,9 +723,10 @@ function showDeviceForm(deviceId = null, placement = null) {
           defaultRenameFrom: device?.category ?? categories[0] ?? "source",
           allowUnchanged: false
         })}
-        <label>Location / zone<select name="zone" required>${zones.map((item) => `<option value="${escapeHtml(item)}" ${item === zone ? "selected" : ""}>${escapeHtml(item)}</option>`).join("")}</select></label>
+        <label>Zone<select name="zone" required>${zones.map((item) => `<option value="${escapeHtml(item)}" ${item === zone ? "selected" : ""}>${escapeHtml(item)}</option>`).join("")}</select></label>
         <label>Model<input name="model" value="${escapeHtml(device?.model ?? "")}" maxlength="120"></label>
         <label>Grouped quantity<input name="quantity" type="number" min="1" step="1" value="${device?.quantity ?? ""}" placeholder="Optional"></label>
+        <label class="checkbox-field form-span-2"><input type="checkbox" name="logicalOnly" ${device?.logicalOnly ? "checked" : ""}><span>Logical / non-physical only <small>(skip on Physical floor plan; Inline and Cloud zones are always skipped)</small></span></label>
       </div>
       <label class="form-wide">Notes<textarea name="notes" rows="3" maxlength="1000">${escapeHtml(device?.notes ?? "")}</textarea></label>
       <section class="port-editor-section">
@@ -793,7 +824,7 @@ function showBatchDeviceForm() {
           defaultRenameFrom,
           allowUnchanged: true
         })}
-        <label class="form-span-2">Location<select name="zone"><option value="">Leave unchanged</option>${zones.map((zone) => `<option value="${escapeHtml(zone)}">${escapeHtml(zone)}</option>`).join("")}</select></label>
+        <label class="form-span-2">Zone<select name="zone"><option value="">Leave unchanged</option>${zones.map((zone) => `<option value="${escapeHtml(zone)}">${escapeHtml(zone)}</option>`).join("")}</select></label>
       </div>
       <div class="form-error" id="device-form-errors" role="alert" hidden></div>
       <div class="form-actions"><button type="button" class="secondary-button" data-cancel-form>Cancel</button><button type="submit" class="primary-button">Apply to selected groups</button></div>
@@ -828,11 +859,15 @@ function showBatchDeviceForm() {
       return;
     }
 
+    const nextPhysical = structuredClone(state.physicalLayout);
+    for (const item of nextSetup.devices) {
+      if (!isPhysicalFloorPlanDevice(item)) delete nextPhysical.placements[item.id];
+    }
     const nextLogical = {
       ...structuredClone(logicalLayout),
       positions: { ...state.logicalPositions }
     };
-    const saved = await persistConfiguration(nextSetup, nextLogical, structuredClone(state.physicalLayout), form);
+    const saved = await persistConfiguration(nextSetup, nextLogical, nextPhysical, form);
     if (saved) {
       const afterSave = form._afterSave;
       form._afterSave = null;
@@ -975,6 +1010,8 @@ async function saveDeviceForm(form, existingDevice, placement) {
   const quantity = form.elements.quantity.value.trim();
   if (quantity) device.quantity = Number(quantity);
   else delete device.quantity;
+  if (form.elements.logicalOnly?.checked) device.logicalOnly = true;
+  else delete device.logicalOnly;
 
   const removeConnectionIds = new Set(JSON.parse(form.dataset.removeConnectionIds ?? "[]"));
   nextSetup.connections = nextSetup.connections.filter((connection) => !removeConnectionIds.has(connection.id));
@@ -991,12 +1028,16 @@ async function saveDeviceForm(form, existingDevice, placement) {
     nextLogicalPositions = renamed.logicalPositions;
     nextPhysical = renamed.physicalLayout;
   }
-  if (placement) {
-    nextPhysical.placements[id] = {
-      parentId: placement.parentId,
-      x: roundToTenth(placement.x),
-      y: roundToTenth(placement.y)
-    };
+  if (!isPhysicalFloorPlanDevice(device)) {
+    delete nextPhysical.placements[id];
+  } else if (placement) {
+    const computed = computeZoneDevicePlacements(
+      resolvePhysicalLayout(nextPhysical),
+      placement.parentId,
+      [id],
+      { preferredPoint: { x: placement.x, y: placement.y } }
+    );
+    Object.assign(nextPhysical.placements, computed);
   }
   const nextLogical = {
     ...structuredClone(logicalLayout),
@@ -1015,7 +1056,7 @@ async function saveDeviceForm(form, existingDevice, placement) {
     form._afterSave = null;
     setCanvasSelection([{ type: "device", id }]);
     state.contextMenu = null;
-    state.placementCandidateId = null;
+    state.placementCandidate = null;
     state.pendingPlacement = null;
     if (afterSave) afterSave();
     else renderApp();
@@ -1045,11 +1086,15 @@ function deleteDevice(deviceId) {
     removedEntityIds.has(endpointDeviceId(connection.from)) ||
     removedEntityIds.has(endpointDeviceId(connection.to))
   );
+  const transportedConnections = setup.connections.filter((connection) =>
+    connection.viaDeviceId === deviceId && !dependentConnections.includes(connection)
+  );
   const hasPlacement = Boolean(state.physicalLayout.placements[deviceId]);
   const modal = showModal(`Delete ${device.name}?`, `
-    <p>This removes the device record${hostedEndpoints.length ? ` and ${hostedEndpoints.length} hosted software endpoint${hostedEndpoints.length === 1 ? "" : "s"}` : ""}${dependentConnections.length ? ` and ${dependentConnections.length} connected signal${dependentConnections.length === 1 ? "" : "s"}` : ""}${hasPlacement ? ", plus its physical placement" : ""} from the local configuration.</p>
+    <p>This removes the device record${hostedEndpoints.length ? ` and ${hostedEndpoints.length} hosted software endpoint${hostedEndpoints.length === 1 ? "" : "s"}` : ""}${dependentConnections.length ? ` and ${dependentConnections.length} connected signal${dependentConnections.length === 1 ? "" : "s"}` : ""}${transportedConnections.length ? `, clears transport references on ${transportedConnections.length} signal${transportedConnections.length === 1 ? "" : "s"}` : ""}${hasPlacement ? ", plus its physical placement" : ""} from the local configuration.</p>
     ${hostedEndpoints.length ? `<ul class="changed-file-list">${hostedEndpoints.map((endpoint) => `<li>${escapeHtml(endpoint.name)} · hosted by this device</li>`).join("")}</ul>` : ""}
     ${dependentConnections.length ? `<ul class="changed-file-list">${dependentConnections.map((connection) => `<li>${escapeHtml(connection.id)} · ${escapeHtml(connection.from)} → ${escapeHtml(connection.to)}</li>`).join("")}</ul>` : ""}
+    ${transportedConnections.length ? `<ul class="changed-file-list">${transportedConnections.map((connection) => `<li>${escapeHtml(connection.id)} · ${escapeHtml(connection.from)} → ${escapeHtml(connection.to)} · transport reference cleared</li>`).join("")}</ul>` : ""}
     <div class="form-actions"><button type="button" class="secondary-button" data-cancel-delete>Cancel</button><button type="button" class="danger-button" data-confirm-delete>Delete device and listed references</button></div>
   `);
   modal.querySelector("[data-cancel-delete]").addEventListener("click", () => closeModal());
@@ -1061,10 +1106,16 @@ function deleteDevice(deviceId) {
     nextSetup.softwareEndpoints = nextSetup.softwareEndpoints.filter((endpoint) =>
       !hostedEndpoints.some((hosted) => hosted.id === endpoint.id)
     );
-    nextSetup.connections = nextSetup.connections.filter((connection) =>
-      !removedEntityIds.has(endpointDeviceId(connection.from)) &&
-      !removedEntityIds.has(endpointDeviceId(connection.to))
-    );
+    nextSetup.connections = nextSetup.connections
+      .filter((connection) =>
+        !removedEntityIds.has(endpointDeviceId(connection.from)) &&
+        !removedEntityIds.has(endpointDeviceId(connection.to))
+      )
+      .map((connection) => {
+        if (connection.viaDeviceId !== deviceId) return connection;
+        const { viaDeviceId: _removed, ...rest } = connection;
+        return rest;
+      });
     for (const view of nextSetup.views ?? []) {
       if (Array.isArray(view.highlightDeviceIds)) {
         view.highlightDeviceIds = view.highlightDeviceIds.filter((id) => !removedEntityIds.has(id));
@@ -1094,9 +1145,9 @@ function validateConfiguration(setupData, logicalData, physicalData) {
   const ids = new Set(setupData.devices.map((device) => device.id));
   try {
     const resolved = resolvePhysicalLayout(physicalData);
-    for (const region of resolved.regions) {
-      if (region.zone && !setupData.site.zones?.includes(region.zone)) {
-        errors.push(`/regions/${region.id}/zone: unknown site zone "${region.zone}"`);
+    for (const zone of resolved.zones) {
+      if (zone.zone && !setupData.site.zones?.includes(zone.zone)) {
+        errors.push(`/zones/${zone.id}/zone: unknown site zone "${zone.zone}"`);
       }
     }
     for (const deviceId of Object.keys(resolved.resolvedPlacements)) {
@@ -1246,7 +1297,7 @@ function renderInventory(workspace) {
                 ${[
                   ["name", "Device"],
                   ["category", "Type"],
-                  ["zone", "Location"],
+                  ["zone", "Zone"],
                   ["quantity", "Qty"],
                   ["ports", "Ports"],
                   ["connections", "Links"]
@@ -1293,9 +1344,13 @@ function renderInventory(workspace) {
   renderInspector(workspace.querySelector("#inspector"));
 }
 
-function deviceFilterControlsMarkup() {
-  const physicalZones = new Set(setup.devices.map((device) => device.zone));
+function deviceFilterControlsMarkup({ physicalOnly = false } = {}) {
+  const sourceDevices = physicalOnly ? getPhysicalFloorPlanDevices(setup) : setup.devices;
+  const physicalZones = new Set(sourceDevices.map((device) => device.zone));
   const zones = (setup.site.zones ?? [...physicalZones]).filter((zone) => physicalZones.has(zone));
+  const selectedZone = physicalOnly && state.deviceZone !== "all" && !zones.includes(state.deviceZone)
+    ? "all"
+    : state.deviceZone;
   return `
     <div class="search-control">
       <label for="device-search">Find equipment</label>
@@ -1313,8 +1368,8 @@ function deviceFilterControlsMarkup() {
       </div>
     </div>
     <div class="select-control">
-      <label for="device-zone">Location</label>
-      <select id="device-zone"><option value="all">All locations</option>${zones.map((zone) => `<option value="${escapeHtml(zone)}" ${state.deviceZone === zone ? "selected" : ""}>${escapeHtml(zone)}</option>`).join("")}</select>
+      <label for="device-zone">Zone</label>
+      <select id="device-zone"><option value="all">All zones</option>${zones.map((zone) => `<option value="${escapeHtml(zone)}" ${selectedZone === zone ? "selected" : ""}>${escapeHtml(zone)}</option>`).join("")}</select>
     </div>
     <button type="button" class="text-button clear-filters" id="clear-device-filters">Clear filters <span aria-hidden="true">↺</span></button>
   `;
@@ -1370,8 +1425,8 @@ function renderInventoryTable(workspace) {
         ${selectionColumn ? `<td class="selection-column"><input type="checkbox" data-select-device="${escapeHtml(device.id)}" aria-label="Select ${escapeHtml(device.name)}" ${state.selectedDeviceIds.has(device.id) ? "checked" : ""}></td>` : ""}
         <td><span class="device-name-cell">${escapeHtml(device.name)}${device.quantity > 1 ? `<span class="quantity-chip">×${device.quantity}</span>` : ""}</span><small>${escapeHtml(device.model ?? "Equipment group")}</small></td>
         <td><span class="category-pill category-${safeClass(device.category)}">${escapeHtml(titleCase(device.category))}</span></td>
-        <td>${device.category === "converter"
-          ? `<span class="inline-location">Inline</span><small>${escapeHtml(device.zone)}</small>`
+        <td>${device.zone === "Inline"
+          ? `<span class="inline-location">Inline</span>`
           : escapeHtml(device.zone)}</td>
         <td>${device.quantity ?? "—"}</td>
         <td>${device.ports.length}</td>
@@ -1439,17 +1494,33 @@ function toggleDeviceSelection(deviceId, selected, shiftKey) {
   renderInventoryTable(app.querySelector("#workspace"));
 }
 
-function getVisibleDevices() {
+function getVisibleDevices({ physicalOnly = false } = {}) {
   const query = state.deviceSearch.trim().toLowerCase();
   const allDomainsSelected = state.activeDomains.size === SIGNAL_DOMAINS.length;
-  return setup.devices
+  const baseDevices = physicalOnly ? getPhysicalFloorPlanDevices(setup) : setup.devices;
+  const availableZones = new Set(baseDevices.map((device) => device.zone));
+  const activeZone = physicalOnly && state.deviceZone !== "all" && !availableZones.has(state.deviceZone)
+    ? "all"
+    : state.deviceZone;
+  const zoneById = physicalOnly
+    ? new Map(state.physicalLayout.zones.map((zone) => [zone.id, zone]))
+    : null;
+  return baseDevices
     .filter((device) => {
       if (allDomainsSelected) return true;
       const domains = deviceDomainsById.get(device.id);
       if (!domains?.size) return false;
       return [...domains].some((domain) => state.activeDomains.has(domain));
     })
-    .filter((device) => state.deviceZone === "all" || device.zone === state.deviceZone)
+    .filter((device) => {
+      if (activeZone === "all") return true;
+      if (device.zone === activeZone) return true;
+      if (physicalOnly) {
+        const placement = state.physicalLayout.placements[device.id];
+        if (placement && zoneById.get(placement.parentId)?.zone === activeZone) return true;
+      }
+      return false;
+    })
     .filter((device) => {
       if (!query) return true;
       const values = [
@@ -1604,6 +1675,84 @@ function logicalCanvasMarkup() {
   </svg>`;
 }
 
+function getLogicalHostUnitId(entityId) {
+  const entity = entityById.get(entityId);
+  return entity?.hostDeviceId && deviceById.has(entity.hostDeviceId) ? entity.hostDeviceId : entityId;
+}
+
+function setLogicalUnitPosition(entityId, nextPos) {
+  const unitId = getLogicalHostUnitId(entityId);
+  state.logicalPositions[unitId] = { x: nextPos.x, y: nextPos.y };
+  for (const endpoint of setup.softwareEndpoints ?? []) {
+    if (endpoint.hostDeviceId === unitId) {
+      state.logicalPositions[endpoint.id] = { x: nextPos.x, y: nextPos.y };
+    }
+  }
+}
+
+function getLogicalHostedAppsMap(visibleIds) {
+  const hostedAppsByHost = new Map();
+  for (const endpoint of setup.softwareEndpoints ?? []) {
+    if (endpoint.hostDeviceId && visibleIds.has(endpoint.id) && visibleIds.has(endpoint.hostDeviceId)) {
+      if (!hostedAppsByHost.has(endpoint.hostDeviceId)) hostedAppsByHost.set(endpoint.hostDeviceId, []);
+      hostedAppsByHost.get(endpoint.hostDeviceId).push(endpoint);
+    }
+  }
+  return hostedAppsByHost;
+}
+
+function getLogicalEntityFrame(entityId, hostedAppsByHost) {
+  const entity = entityById.get(entityId);
+  const unitId = getLogicalHostUnitId(entityId);
+  const hostEntity = entityById.get(unitId) ?? entity;
+  const pos = state.logicalPositions[unitId] ?? state.logicalPositions[entityId];
+  const hostedApps = hostedAppsByHost?.get(unitId) ?? [];
+  const box = getLogicalNodeBox(hostEntity, hostedApps.length);
+  const isInsetApp = Boolean(entity?.hostDeviceId && hostedApps.some((app) => app.id === entityId));
+  if (isInsetApp) {
+    const appIndex = hostedApps.findIndex((app) => app.id === entityId);
+    const insetTop = -box.height / 2 + 57 + appIndex * 54;
+    const insetHeight = 50;
+    return {
+      x: pos.x,
+      y: pos.y + insetTop + insetHeight / 2,
+      unitX: pos.x,
+      unitY: pos.y,
+      width: 172,
+      height: insetHeight,
+      unitWidth: box.width,
+      unitHeight: box.height,
+      topEdge: pos.y + insetTop,
+      bottomEdge: pos.y + insetTop + insetHeight,
+      unitTopEdge: pos.y - box.height / 2,
+      unitBottomEdge: pos.y + box.height / 2,
+      leftEdge: pos.x - 86,
+      rightEdge: pos.x + 86,
+      unitId,
+      isInsetApp: true
+    };
+  }
+  const hasHostedApps = hostedApps.length > 0;
+  return {
+    x: pos.x,
+    y: hasHostedApps ? pos.y - box.height / 2 + 28 : pos.y,
+    unitX: pos.x,
+    unitY: pos.y,
+    width: box.width,
+    height: box.height,
+    unitWidth: box.width,
+    unitHeight: box.height,
+    topEdge: pos.y - box.height / 2,
+    bottomEdge: pos.y + box.height / 2,
+    unitTopEdge: pos.y - box.height / 2,
+    unitBottomEdge: pos.y + box.height / 2,
+    leftEdge: pos.x - box.width / 2,
+    rightEdge: pos.x + box.width / 2,
+    unitId,
+    isInsetApp: false
+  };
+}
+
 function renderLogicalScene(workspace) {
   const viewport = workspace.querySelector("#logical-viewport");
   if (!viewport) return;
@@ -1618,6 +1767,9 @@ function renderLogicalScene(workspace) {
   }
   const allEntities = getLogicalEntities(setup);
   const visibleEntities = allEntities.filter((entity) => visibleIds.has(entity.id));
+  const hostedAppsByHost = getLogicalHostedAppsMap(visibleIds);
+  const enclosedAppIds = new Set([...hostedAppsByHost.values()].flat().map((app) => app.id));
+  const topLevelEntities = visibleEntities.filter((entity) => !enclosedAppIds.has(entity.id));
   const horizontal = state.logicalFlowDirection === "left-to-right";
   const canvas = getLogicalCanvas(state.logicalFlowDirection);
   const laneById = classifyLogicalLanes(allEntities, setup.connections);
@@ -1627,7 +1779,7 @@ function renderLogicalScene(workspace) {
 
   const laneBands = [];
   for (const lane of LOGICAL_LANES) {
-    const laneEntities = visibleEntities.filter((entity) => laneById.get(entity.id) === lane.id);
+    const laneEntities = topLevelEntities.filter((entity) => laneById.get(entity.id) === lane.id);
     if (!laneEntities.length) continue;
     let minCross = Infinity;
     let maxCross = -Infinity;
@@ -1635,8 +1787,10 @@ function renderLogicalScene(workspace) {
       const pos = state.logicalPositions[entity.id];
       if (!pos) continue;
       const center = horizontal ? pos.y : pos.x;
+      const hostedCount = hostedAppsByHost.get(entity.id)?.length ?? 0;
+      const box = getLogicalNodeBox(entity, hostedCount);
       const isConverter = entity.entityType === "device" && entity.category === "converter";
-      const half = isConverter ? 24 : (horizontal ? 43 : 96);
+      const half = isConverter ? 24 : (horizontal ? box.height / 2 : box.width / 2);
       minCross = Math.min(minCross, center - half);
       maxCross = Math.max(maxCross, center + half);
     }
@@ -1680,7 +1834,7 @@ function renderLogicalScene(workspace) {
     </g>`;
   }).join("");
 
-  const logicalLoopIds = getLogicalLoopConnectionIds(getLogicalEntities(setup), setup.connections);
+  const logicalLoopIds = getLogicalLoopConnectionIds(allEntities, setup.connections);
   const pairGroups = new Map();
   for (const connection of visibleConnections) {
     const key = `${endpointDeviceId(connection.from)}->${endpointDeviceId(connection.to)}`;
@@ -1690,11 +1844,20 @@ function renderLogicalScene(workspace) {
 
   let hasBackwardLoop = false;
   const wireLabels = [];
+  const routingContext = { hostedAppsByHost, topLevelEntities };
+  const unitsWithAudio = new Set();
+  for (const connection of setup.connections) {
+    if ((connection.domains ?? []).includes("audio")) {
+      unitsWithAudio.add(getLogicalHostUnitId(endpointDeviceId(connection.from)));
+      unitsWithAudio.add(getLogicalHostUnitId(endpointDeviceId(connection.to)));
+    }
+  }
+  const showPayloadHints = state.activeDomains.has("audio") && state.activeDomains.has("video");
   const edges = visibleConnections.map((connection) => {
     const sourceId = endpointDeviceId(connection.from);
     const destinationId = endpointDeviceId(connection.to);
-    const source = state.logicalPositions[sourceId];
-    const destination = state.logicalPositions[destinationId];
+    const source = state.logicalPositions[getLogicalHostUnitId(sourceId)] ?? state.logicalPositions[sourceId];
+    const destination = state.logicalPositions[getLogicalHostUnitId(destinationId)] ?? state.logicalPositions[destinationId];
     const isLoop = logicalLoopIds.has(connection.id);
     const pairKey = `${sourceId}->${destinationId}`;
     const siblings = pairGroups.get(pairKey) ?? [connection.id];
@@ -1708,17 +1871,22 @@ function renderLogicalScene(workspace) {
       isLoop,
       state.logicalFlowDirection,
       parallelIndex,
-      parallelCount
+      parallelCount,
+      routingContext
     );
     if (routed.isBackwardLoop) hasBackwardLoop = true;
     const selected = isCanvasObjectSelected("connection", connection.id) || state.selectedConnectionId === connection.id;
     const related = state.traceConnectionIds.has(connection.id) ||
       selected ||
-      state.selectedDeviceId === sourceId || state.selectedDeviceId === destinationId;
+      state.selectedDeviceId === sourceId || state.selectedDeviceId === destinationId ||
+      getLogicalHostUnitId(sourceId) === state.selectedDeviceId ||
+      getLogicalHostUnitId(destinationId) === state.selectedDeviceId;
     const faded = (state.traceConnectionIds.size && !state.traceConnectionIds.has(connection.id)) ||
       (state.selectedConnectionId && state.selectedConnectionId !== connection.id);
-    const tooltip = `${connection.id}: ${connection.from} → ${connection.to} · ${connection.protocol} · ${connection.domains.join(", ")}${connection.notes ? ` · ${connection.notes}` : ""}`;
-    if ((selected || (state.traceConnectionIds.size && state.traceConnectionIds.has(connection.id))) && !faded) {
+    const viaDevice = connection.viaDeviceId ? deviceById.get(connection.viaDeviceId) : null;
+    const tooltip = `${connection.id}: ${connection.from} → ${connection.to} · ${connection.protocol}${viaDevice ? ` · via ${viaDevice.name}` : ""} · ${connection.domains.join(", ")}${connection.notes ? ` · ${connection.notes}` : ""}`;
+    const showFullBadge = (selected || (state.traceConnectionIds.size && state.traceConnectionIds.has(connection.id))) && !faded;
+    if (showFullBadge) {
       const tag = shortConnectionLabel(connection);
       const pillWidth = Math.max(48, tag.length * 6.2 + 16);
       wireLabels.push(`
@@ -1727,6 +1895,28 @@ function renderLogicalScene(workspace) {
           <text y="3.5">${escapeHtml(tag)}</text>
         </g>
       `);
+    } else if (showPayloadHints && !faded) {
+      const carriesVideo = connection.domains.includes("video");
+      const carriesAudio = connection.domains.includes("audio");
+      const carriesStream = connection.domains.includes("stream");
+      let payloadText = null;
+      let payloadClass = "";
+      if (carriesVideo && carriesAudio && !carriesStream) {
+        payloadText = "A/V";
+        payloadClass = "payload-av";
+      } else if (carriesVideo && !carriesAudio && !carriesStream && unitsWithAudio.has(getLogicalHostUnitId(sourceId))) {
+        payloadText = "Video only";
+        payloadClass = "payload-video-only";
+      }
+      if (payloadText) {
+        const pillWidth = Math.max(30, payloadText.length * 5.6 + 12);
+        wireLabels.push(`
+          <g class="wire-payload-pill ${payloadClass}" data-payload-connection-id="${escapeHtml(connection.id)}" transform="translate(${routed.labelX} ${routed.labelY})">
+            <rect x="${-pillWidth / 2}" y="-8.5" width="${pillWidth}" height="17" rx="8.5"></rect>
+            <text y="3">${escapeHtml(payloadText)}</text>
+          </g>
+        `);
+      }
     }
     return `<g class="wire-group ${faded ? "faded" : ""}" data-connection-id="${escapeHtml(connection.id)}">
       <path class="wire-hit" d="${routed.d}"></path>
@@ -1736,43 +1926,73 @@ function renderLogicalScene(workspace) {
     </g>`;
   }).join("");
 
-  workspace.querySelector("#logical-legend").innerHTML = protocolLegend(
+  const legendEl = workspace.querySelector("#logical-legend");
+  legendEl.innerHTML = protocolLegend(
     visibleConnections,
-    visibleEntities.some((entity) => entity.hostDeviceId),
+    false,
     hasBackwardLoop
   );
+  legendEl.querySelectorAll("[data-jump-physical-device]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const targetId = button.dataset.jumpPhysicalDevice;
+      if (!deviceById.has(targetId)) return;
+      state.page = "physical";
+      state.physicalSidebarTab = "details";
+      selectDevice(targetId);
+    });
+  });
 
-  const hostingRelations = setup.softwareEndpoints
-    .filter((endpoint) => endpoint.hostDeviceId && visibleIds.has(endpoint.id))
-    .map((endpoint) => {
-      const host = state.logicalPositions[endpoint.hostDeviceId];
-      const software = state.logicalPositions[endpoint.id];
-      const routed = connectionPath(host, software, endpoint.hostDeviceId, endpoint.id, false, state.logicalFlowDirection);
-      return `<path class="hosting-link" data-host-id="${escapeHtml(endpoint.hostDeviceId)}" data-software-id="${escapeHtml(endpoint.id)}" d="${routed.d}"><title>${escapeHtml(`${endpoint.name} runs on ${entityById.get(endpoint.hostDeviceId)?.name ?? endpoint.hostDeviceId}`)}</title></path>`;
-    }).join("");
-
-  const nodes = visibleEntities.map((device) => {
+  const nodes = topLevelEntities.map((device) => {
     const position = state.logicalPositions[device.id];
+    const hostedApps = hostedAppsByHost.get(device.id) ?? [];
     const selected = isCanvasObjectSelected("device", device.id) || state.selectedDeviceId === device.id;
-    const related = state.traceConnectionIds.size && visibleConnections.some((connection) =>
+    const anyAppSelected = hostedApps.some((app) => isCanvasObjectSelected("device", app.id) || state.selectedDeviceId === app.id);
+    const isEntityRelated = (id) => state.traceConnectionIds.size && visibleConnections.some((connection) =>
       state.traceConnectionIds.has(connection.id) &&
-      [endpointDeviceId(connection.from), endpointDeviceId(connection.to)].includes(device.id)
+      [endpointDeviceId(connection.from), endpointDeviceId(connection.to)].includes(id)
     );
-    const faded = state.traceConnectionIds.size && !related && !selected;
+    const related = isEntityRelated(device.id) || hostedApps.some((app) => isEntityRelated(app.id));
+    const faded = state.traceConnectionIds.size && !related && !selected && !anyAppSelected;
     const ports = device.ports.slice(0, 3).map((port) => port.label).join(" · ");
     const quantity = device.quantity > 1 ? `<text class="svg-quantity" x="78" y="-25">×${device.quantity}</text>` : "";
     const nodeType = device.entityType === "device" ? titleCase(device.category) : titleCase(device.entityType);
-    const hostingNote = device.hostName ? ` · hosted on ${device.hostName}` : "";
-      const inlineConverter = device.entityType === "device" && device.category === "converter";
-      if (inlineConverter) {
-        return `<g class="device-node converter-node ${selected ? "selected-node" : ""} ${faded ? "faded" : ""}" data-device-id="${escapeHtml(device.id)}" transform="translate(${position.x} ${position.y})" tabindex="-1" role="button" aria-label="${escapeHtml(`${device.name} · inline converter`)}">
-          <circle class="converter-node-disc" r="15"></circle>
-          <text class="converter-node-glyph" y="4">↔</text>
-          <text class="converter-node-label" y="27">Inline</text>
-          <title>${escapeHtml(`${device.name} · Inline · physical zone ${device.zone} · ${device.ports.length} ports`)}${device.notes ? ` · ${escapeHtml(device.notes)}` : ""}</title>
-        </g>`;
-      }
+    const inlineConverter = device.entityType === "device" && device.category === "converter";
+    if (inlineConverter) {
+      const tag = converterConversionTag(device);
+      return `<g class="device-node converter-node ${selected ? "selected-node" : ""} ${faded ? "faded" : ""}" data-device-id="${escapeHtml(device.id)}" transform="translate(${position.x} ${position.y})" tabindex="-1" role="button" aria-label="${escapeHtml(`${device.name} · ${tag}`)}">
+        <circle class="converter-node-disc" r="15"></circle>
+        <text class="converter-node-glyph" y="4">↔</text>
+        <text class="converter-node-label" y="28">${escapeHtml(tag)}</text>
+        <title>${escapeHtml(`${device.name} · ${tag} · ${device.zone} · ${device.ports.length} ports`)}${device.notes ? ` · ${escapeHtml(device.notes)}` : ""}</title>
+      </g>`;
+    }
     const nodeLane = laneById.get(device.id) ?? "stream";
+    if (hostedApps.length > 0) {
+      const box = getLogicalNodeBox(device, hostedApps.length);
+      const topY = -box.height / 2;
+      const appBands = hostedApps.map((app, index) => {
+        const appTop = topY + 57 + index * 54;
+        const appSelected = isCanvasObjectSelected("device", app.id) || state.selectedDeviceId === app.id;
+        const appFaded = state.traceConnectionIds.size && !isEntityRelated(app.id) && !appSelected;
+        const appPorts = app.ports.slice(0, 3).map((port) => port.label).join(" · ");
+        return `<g class="hosted-app-band ${appSelected ? "selected-app" : ""} ${appFaded ? "faded" : ""}" data-device-id="${escapeHtml(app.id)}" data-host-device-id="${escapeHtml(device.id)}" transform="translate(0 ${appTop})" tabindex="-1" role="button" aria-label="${escapeHtml(`${app.name} · application on ${device.name}`)}">
+          <rect class="hosted-app-rect" x="-86" y="0" width="172" height="50" rx="9"></rect>
+          <rect class="hosted-app-tag-bg" x="-78" y="9" width="28" height="14" rx="4"></rect>
+          <text class="hosted-app-tag" x="-64" y="19">APP</text>
+          <text class="hosted-app-name" x="-44" y="21">${escapeHtml(truncate(app.name, 19))}</text>
+          <text class="hosted-app-ports" x="-78" y="39">${escapeHtml(truncate(appPorts || "No ports configured", 27))}</text>
+          <title>${escapeHtml(`${app.name} · Application · hosted on ${device.name} · ${app.ports.length} ports`)}${app.notes ? ` · ${escapeHtml(app.notes)}` : ""}</title>
+        </g>`;
+      }).join("");
+      return `<g class="device-node host-card lane-${nodeLane} ${selected ? "selected-node" : ""} ${faded ? "faded" : ""}" data-device-id="${escapeHtml(device.id)}" data-compound-host="true" transform="translate(${position.x} ${position.y})" tabindex="-1" role="button" aria-label="${escapeHtml(`${device.name} · hosts ${hostedApps.map((app) => app.name).join(", ")}`)}">
+        <rect class="node-card host-card-shell" x="-96" y="${topY}" width="${box.width}" height="${box.height}" rx="13"></rect>
+        <circle class="node-category" cx="-78" cy="${topY + 20}" r="5"></circle>
+        <text class="node-category-label" x="-67" y="${topY + 24}">${escapeHtml(truncate(`${nodeType} · ${device.logicalLocation}`, 26))}</text>
+        <text class="node-name" x="-83" y="${topY + 44}">${escapeHtml(truncate(device.name, 24))}</text>
+        <title>${escapeHtml(`${device.name} · ${device.zone} · ${device.ports.length} ports · hosts ${hostedApps.map((app) => app.name).join(", ")}`)}${device.notes ? ` · ${escapeHtml(device.notes)}` : ""}</title>
+        ${appBands}
+      </g>`;
+    }
     return `<g class="device-node lane-${nodeLane} ${device.entityType === "device" ? "" : "software-node"} ${selected ? "selected-node" : ""} ${faded ? "faded" : ""}" data-device-id="${escapeHtml(device.id)}" transform="translate(${position.x} ${position.y})" tabindex="-1" role="button" aria-label="${escapeHtml(device.name)}">
       <rect class="node-card" x="-96" y="-43" width="192" height="86" rx="13"></rect>
       <circle class="node-category" cx="-78" cy="-19" r="5"></circle>
@@ -1780,7 +2000,7 @@ function renderLogicalScene(workspace) {
       ${quantity}
       <text class="node-name" x="-83" y="7">${escapeHtml(truncate(device.name, 24))}</text>
       <text class="node-ports" x="-83" y="27">${escapeHtml(truncate(ports || "No ports configured", 29))}</text>
-      <title>${escapeHtml(`${device.name} · ${device.zone} · ${device.ports.length} ports${hostingNote}`)}${device.notes ? ` · ${escapeHtml(device.notes)}` : ""}</title>
+      <title>${escapeHtml(`${device.name} · ${device.zone} · ${device.ports.length} ports`)}${device.notes ? ` · ${escapeHtml(device.notes)}` : ""}</title>
     </g>`;
   }).join("");
 
@@ -1791,7 +2011,6 @@ function renderLogicalScene(workspace) {
       </marker>
     </defs>
     ${zones}
-    <g class="hosting-layer">${hostingRelations}</g>
     <g class="wire-layer">${edges}</g>
     <g class="node-layer">${nodes}</g>
     <g class="wire-label-layer">${wireLabels.join("")}</g>
@@ -1817,16 +2036,58 @@ function getPhysicalDimensions() {
   };
 }
 
+function getPlacingTargetMeta(target) {
+  if (!target) return null;
+  if (target.type === "device") {
+    const device = deviceById.get(target.id);
+    if (!device) return null;
+    const placed = Boolean(state.physicalLayout.placements[device.id]);
+    return { verb: placed ? "move" : "place", label: device.name };
+  }
+  if (target.type === "passive") {
+    const item = (state.physicalLayout.passiveObjects ?? []).find((candidate) => candidate.id === target.id);
+    return item ? { verb: "move", label: item.label } : null;
+  }
+  if (target.type === "zone") {
+    const zone = state.physicalLayout.zones.find((candidate) => candidate.id === target.id);
+    return zone && zone.parentId !== "canvas" ? { verb: "move", label: zone.label } : null;
+  }
+  return null;
+}
+
+function isPhysicalZoneDraggable(zone, allZones) {
+  if (!state.physicalMoveUnlocked || !zone || zone.parentId === "canvas") return false;
+  const parent = allZones.find((item) => item.id === zone.parentId);
+  const isNestedSubZone = parent
+    ? zone.width < parent.width - 0.5 && zone.height < parent.height - 0.5
+    : false;
+  return isNestedSubZone || state.selectedZoneId === zone.id;
+}
+
 function renderPhysical(workspace) {
   const physical = resolvePhysicalLayout(state.physicalLayout);
-  const placedCount = Object.keys(physical.resolvedPlacements).length;
-  const hasSelection = state.selectedCanvasObjects.length > 0 || Boolean(state.selectedDeviceId || state.selectedRegionId || state.selectedConnectionId);
-  const placingDevice = state.placingDeviceId ? deviceById.get(state.placingDeviceId) : null;
+  const placedCount = Object.keys(physical.resolvedPlacements)
+    .filter((id) => isPhysicalFloorPlanDevice(deviceById.get(id)))
+    .length;
+  const hasSelection = state.selectedCanvasObjects.length > 0 || Boolean(state.selectedDeviceId || state.selectedZoneId || state.selectedPassiveObjectId || state.selectedConnectionId);
+  const placingMeta = getPlacingTargetMeta(state.placingTarget);
+  const moveUnlocked = state.physicalMoveUnlocked;
   workspace.innerHTML = `
     <section class="canvas-toolbar physical-toolbar">
-      <div class="toolbar-filters">${deviceFilterControlsMarkup()}</div>
+      <div class="toolbar-filters">${deviceFilterControlsMarkup({ physicalOnly: true })}</div>
       <div class="canvas-actions">
-        ${editorState.available ? `<button type="button" class="secondary-button" data-action="add-region">＋ Add region</button>` : ""}
+        <button type="button" class="secondary-button move-lock-toggle ${moveUnlocked ? "active-toggle" : ""}" data-action="toggle-physical-move-lock" aria-pressed="${moveUnlocked}" title="${moveUnlocked ? "Lock layout to prevent accidental moves" : "Unlock drag and arrow-key moving for devices, objects, and zones"}">${moveUnlocked ? "🔓 Move: Unlocked" : "🔒 Move: Locked"}</button>
+        ${editorState.available ? `
+          <div class="toolbar-dropdown">
+            <button type="button" class="secondary-button" data-action="toggle-add-menu" aria-haspopup="menu" aria-expanded="false">＋ Add ▾</button>
+            <div class="toolbar-dropdown-menu" role="menu" hidden>
+              <button type="button" role="menuitem" data-add-action="place-devices">Place devices in zone…</button>
+              <button type="button" role="menuitem" data-add-action="zone">Add zone</button>
+              <button type="button" role="menuitem" data-add-action="passive-object">Add passive object</button>
+              <button type="button" role="menuitem" data-add-action="device">Create new device</button>
+            </div>
+          </div>
+        ` : ""}
         <button type="button" class="secondary-button" data-action="reset-layout">Reset layout</button>
         <button type="button" class="secondary-button" data-action="export-layout">Export layout</button>
         <button type="button" class="secondary-button" data-action="toggle-side-panel" aria-controls="physical-sidebar" aria-expanded="${state.showSidePanel}">${state.showSidePanel ? "Hide" : "Show"} details</button>
@@ -1834,9 +2095,15 @@ function renderPhysical(workspace) {
     </section>
     <div class="content-grid physical-grid ${state.showSidePanel ? "" : "panel-hidden"}">
       <section class="surface physical-surface">
-        <div class="canvas-caption"><span><strong>Approximate floor plan</strong> · ${physical.canvas.width} × ${physical.canvas.height} ${escapeHtml(physical.coordinateSystem.units)} · provisional</span><span>↑ Stage/front · right is audience-right · Drag a marker to adjust · Right-click to place</span></div>
+        <div class="canvas-caption ${moveUnlocked ? "move-unlocked-caption" : ""}">
+          <span><strong>Approximate floor plan</strong> · ${physical.canvas.width} × ${physical.canvas.height} ${escapeHtml(physical.coordinateSystem.units)} · physical devices only</span>
+          ${moveUnlocked
+            ? `<span class="caption-meta"><span>🔓 Move unlocked · Drag devices, objects, or zones · Arrow keys nudge selection</span><button type="button" class="text-button" data-action="lock-physical-move">Lock (Esc)</button></span>`
+            : `<span>Layout locked · Unlock move to drag or nudge · Click a zone to place multiple devices</span>`}
+        </div>
         <div class="canvas-stage">
-          ${placingDevice ? `<div class="placement-mode-banner" role="status"><span>Click inside any floor-plan region to place <strong>${escapeHtml(placingDevice.name)}</strong></span><button type="button" class="text-button" data-action="cancel-placement-mode">Cancel (Esc)</button></div>` : ""}
+          ${placingMeta ? `<div class="placement-mode-banner" role="status"><span data-placing-banner-text>Click inside any floor-plan zone to ${placingMeta.verb} <strong>${escapeHtml(placingMeta.label)}</strong></span><button type="button" class="text-button" data-action="cancel-placement-mode">Cancel (Esc)</button></div>` : ""}
+          <div class="live-coords-pill" id="physical-live-coords" aria-live="off" hidden></div>
           ${physicalCanvasMarkup()}
           <div class="canvas-floating-controls" role="group" aria-label="Canvas zoom controls">
             <button type="button" class="icon-button" data-zoom="out" aria-label="Zoom out">−</button>
@@ -1846,12 +2113,12 @@ function renderPhysical(workspace) {
           </div>
         </div>
         <div class="legend physical-legend">
-          <span class="legend-item"><i class="physical-swatch marker-swatch"></i>Device group</span>
-          <span class="legend-item"><i class="physical-swatch converter-swatch"></i>Inline converter</span>
+          <span class="legend-item"><i class="physical-swatch marker-swatch"></i>Physical device</span>
+          <span class="legend-item"><i class="physical-swatch passive-swatch"></i>Passive object</span>
           <span class="legend-item"><i class="physical-swatch bench-swatch"></i>Provisional AV bench</span>
           <span class="legend-item"><i class="physical-swatch rack-swatch"></i>Provisional rack</span>
         </div>
-        <p class="gesture-hint">Click a region or device to inspect · Drag markers across regions to reparent · Shift-drag to marquee select · Scroll to pan · ${escapeHtml(zoomModifierLabel())} + scroll or pinch to zoom · Space + drag to pan</p>
+        <p class="gesture-hint">Toggle Move: Unlocked to drag or arrow-nudge items · Click a zone to place multiple devices or inspect · Shift-drag to marquee select · Scroll to pan · ${escapeHtml(zoomModifierLabel())} + scroll or pinch to zoom · Space + drag to pan</p>
       </section>
       <aside class="surface physical-sidebar" id="physical-sidebar">
         <div class="sidebar-tabs" role="tablist" aria-label="Floor plan sidebar">
@@ -1870,7 +2137,7 @@ function renderPhysical(workspace) {
   `;
 
   bindDeviceFilters(workspace, () => refreshPhysicalView(workspace), {
-    onZoneChange: (zone) => zoomToPhysicalLocation(zone)
+    onZoneChange: (zone) => zoomToPhysicalZone(zone)
   });
   workspace.querySelectorAll("[data-sidebar-tab]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -1878,15 +2145,44 @@ function renderPhysical(workspace) {
       renderPhysical(workspace);
     });
   });
+  workspace.querySelector('[data-action="toggle-physical-move-lock"]')?.addEventListener("click", () => {
+    if (state.physicalMoveUnlocked) flushLayoutSave();
+    state.physicalMoveUnlocked = !state.physicalMoveUnlocked;
+    state.placingTarget = null;
+    renderPhysical(workspace);
+    if (state.physicalMoveUnlocked) workspace.querySelector("#physical-svg")?.focus();
+  });
   workspace.querySelector('[data-action="cancel-placement-mode"]')?.addEventListener("click", () => {
-    state.placingDeviceId = null;
+    state.placingTarget = null;
+    renderPhysical(workspace);
+  });
+  workspace.querySelector('[data-action="lock-physical-move"]')?.addEventListener("click", () => {
+    flushLayoutSave();
+    state.physicalMoveUnlocked = false;
     renderPhysical(workspace);
   });
   workspace.querySelectorAll("[data-zoom]").forEach((button) => {
     button.addEventListener("click", () => zoomCanvas("physical", button.dataset.zoom));
   });
   workspace.querySelector('[data-action="fit"]').addEventListener("click", () => fitCanvas("physical"));
-  workspace.querySelector('[data-action="add-region"]')?.addEventListener("click", () => showRegionForm());
+  const addMenuBtn = workspace.querySelector('[data-action="toggle-add-menu"]');
+  const addMenu = workspace.querySelector(".toolbar-dropdown-menu");
+  addMenuBtn?.addEventListener("click", () => {
+    const nextOpen = addMenu.hidden;
+    addMenu.hidden = !nextOpen;
+    addMenuBtn.setAttribute("aria-expanded", String(nextOpen));
+  });
+  workspace.querySelectorAll("[data-add-action]").forEach((button) => {
+    button.addEventListener("click", () => {
+      if (addMenu) addMenu.hidden = true;
+      addMenuBtn?.setAttribute("aria-expanded", "false");
+      const action = button.dataset.addAction;
+      if (action === "place-devices") openZoneDevicePicker(state.selectedZoneId);
+      else if (action === "zone") showZoneForm();
+      else if (action === "passive-object") showPassiveObjectForm();
+      else if (action === "device") showDeviceForm();
+    });
+  });
   workspace.querySelector('[data-action="reset-layout"]').addEventListener("click", () => {
     state.physicalLayout = structuredClone(originalPhysicalLayout);
     renderPhysical(workspace);
@@ -1898,14 +2194,45 @@ function renderPhysical(workspace) {
   renderPhysicalScene(workspace);
   attachCanvasInteractions(workspace.querySelector("#physical-svg"), "physical", getPhysicalDimensions(), workspace);
   if (state.deviceZone !== state.lastZoomedZone) {
-    zoomToPhysicalLocation(state.deviceZone);
+    zoomToPhysicalZone(state.deviceZone);
   }
+}
+
+function passiveObjectShapeMarkup(item) {
+  const w = item.width;
+  const h = item.height;
+  if (item.shape === "ellipse") {
+    return `<ellipse class="passive-shape" cx="0" cy="0" rx="${w / 2}" ry="${h / 2}"></ellipse>`;
+  }
+  if (item.shape === "piano") {
+    return `
+      <path class="passive-shape" d="M${-w / 2} ${h / 2} V${-h * 0.32} C${-w / 2} ${-h * 0.54}, ${w * 0.18} ${-h * 0.54}, ${w * 0.28} ${-h * 0.24} C${w * 0.34} ${-h * 0.02}, ${w * 0.5} ${h * 0.02}, ${w * 0.5} ${h * 0.24} V${h / 2} Z"></path>
+      <rect class="passive-detail" x="${-w * 0.44}" y="${h * 0.32}" width="${w * 0.88}" height="${h * 0.13}" rx="0.06"></rect>
+    `;
+  }
+  if (item.shape === "drums") {
+    const minSide = Math.min(w, h);
+    return `
+      <ellipse class="passive-shape" cx="0" cy="0" rx="${w / 2}" ry="${h / 2}"></ellipse>
+      <rect class="passive-detail" x="${-w * 0.13}" y="${-h * 0.24}" width="${w * 0.26}" height="${h * 0.28}" rx="0.1"></rect>
+      <circle class="passive-detail" cx="${-w * 0.24}" cy="${h * 0.1}" r="${minSide * 0.12}"></circle>
+      <circle class="passive-detail" cx="${w * 0.24}" cy="${h * 0.08}" r="${minSide * 0.13}"></circle>
+      <circle class="passive-cymbal" cx="${-w * 0.31}" cy="${-h * 0.14}" r="${minSide * 0.13}"></circle>
+      <circle class="passive-cymbal" cx="${w * 0.32}" cy="${-h * 0.12}" r="${minSide * 0.14}"></circle>
+    `;
+  }
+  return `<rect class="passive-shape" x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="0.25"></rect>`;
 }
 
 function physicalCanvasMarkup() {
   const camera = state.physicalCamera;
   const dims = getPhysicalDimensions();
-  return `<svg id="physical-svg" class="diagram-svg physical-svg ${state.placingDeviceId ? "placing-mode" : ""}" viewBox="${dims.minX} ${dims.minY} ${dims.width} ${dims.height}" role="application" aria-label="Interactive approximate auditorium floor plan" tabindex="0">
+  const modeClass = state.placingTarget
+    ? "placing-mode"
+    : state.physicalMoveUnlocked
+      ? "move-unlocked"
+      : "move-locked";
+  return `<svg id="physical-svg" class="diagram-svg physical-svg ${modeClass}" viewBox="${dims.minX} ${dims.minY} ${dims.width} ${dims.height}" role="application" aria-label="Interactive approximate auditorium floor plan" tabindex="0">
     <g id="physical-viewport" transform="${cameraTransform(camera)}"></g>
   </svg>`;
 }
@@ -1914,26 +2241,34 @@ function renderPhysicalScene(workspace) {
   const viewport = workspace.querySelector("#physical-viewport");
   if (!viewport) return;
   const physical = resolvePhysicalLayout(state.physicalLayout);
-  const visibleDeviceIds = new Set(getVisibleDevices().map((device) => device.id));
+  const visibleDeviceIds = new Set(getVisibleDevices({ physicalOnly: true }).map((device) => device.id));
+  const zoneById = new Map(physical.zones.map((zone) => [zone.id, zone]));
+  const zoneDeviceCounts = new Map();
+  for (const [deviceId, placement] of Object.entries(physical.resolvedPlacements)) {
+    if (!isPhysicalFloorPlanDevice(deviceById.get(deviceId))) continue;
+    zoneDeviceCounts.set(placement.parentId, (zoneDeviceCounts.get(placement.parentId) ?? 0) + 1);
+  }
   const { width: canvasWidth, height: canvasHeight } = physical.canvas;
   const units = physical.coordinateSystem.units;
-  const regionShapes = physical.regions.map((region) => {
-    const x = region.center.x - region.width / 2;
-    const y = -region.center.y - region.height / 2;
-    const isRoot = region.parentId === "canvas";
-    const selected = isCanvasObjectSelected("region", region.id) || state.selectedRegionId === region.id;
-    const dropTarget = state.dragTargetRegionId === region.id;
-    const regionLabelMarkup = !isRoot && !["av_bench", "front_rack", "seating"].includes(region.id)
-      ? `<text x="${x + 0.65}" y="${y + 1.4}" class="region-label">${escapeHtml(region.label)}</text>`
+  const zoneShapes = physical.zones.map((zone) => {
+    const x = zone.center.x - zone.width / 2;
+    const y = -zone.center.y - zone.height / 2;
+    const isRoot = zone.parentId === "canvas";
+    const selected = isCanvasObjectSelected("zone", zone.id) || state.selectedZoneId === zone.id;
+    const dropTarget = state.dragTargetZoneId === zone.id;
+    const candidate = state.placementCandidate?.type === "zone" && state.placementCandidate.id === zone.id;
+    const movable = isPhysicalZoneDraggable(zone, physical.zones);
+    const zoneLabelMarkup = !isRoot && !["av_bench", "front_rack", "seating"].includes(zone.id)
+      ? `<text x="${x + 0.65}" y="${y + 1.4}" class="plan-zone-label">${escapeHtml(zone.label)}</text>`
       : "";
-    return `<g class="plan-region region-${safeClass(region.id)} ${isRoot ? "root-region" : "nested-region"} ${selected ? "selected-region" : ""} ${dropTarget ? "drop-target-region" : ""}" data-region-id="${escapeHtml(region.id)}" tabindex="-1" role="button" aria-label="Select region: ${escapeHtml(region.label)}">
-      <rect x="${x}" y="${y}" width="${region.width}" height="${region.height}" rx="${isRoot ? 0.3 : 0.25}"></rect>
-      ${regionLabelMarkup}
-      <title>${escapeHtml(region.label)}${region.notes ? ` · ${escapeHtml(region.notes)}` : ""}</title>
+    return `<g class="plan-zone zone-${safeClass(zone.id)} ${isRoot ? "root-zone" : "nested-zone"} ${selected ? "selected-zone" : ""} ${dropTarget ? "drop-target-zone" : ""} ${candidate ? "placement-candidate" : ""} ${movable ? "movable-zone" : ""}" data-zone-id="${escapeHtml(zone.id)}" tabindex="-1" role="button" aria-label="Select zone: ${escapeHtml(zone.label)}">
+      <rect x="${x}" y="${y}" width="${zone.width}" height="${zone.height}" rx="${isRoot ? 0.3 : 0.25}"></rect>
+      ${zoneLabelMarkup}
+      <title>${escapeHtml(zone.label)}${zone.notes ? ` · ${escapeHtml(zone.notes)}` : ""}</title>
     </g>`;
   }).join("");
 
-  const seating = physical.regions.find((region) => region.id === "seating");
+  const seating = physical.zones.find((zone) => zone.id === "seating");
   let rows = "";
   let aisleMarks = "";
   if (seating && physical.aisles && physical.seatingRows) {
@@ -1962,25 +2297,41 @@ function renderPhysicalScene(workspace) {
     `;
   }
 
+  const passiveObjectShapes = physical.passiveObjects.map((item) => {
+    const selected = isCanvasObjectSelected("passive", item.id) || state.selectedPassiveObjectId === item.id;
+    const candidate = state.placementCandidate?.type === "passive" && state.placementCandidate.id === item.id;
+    const rotateAttr = item.rotation ? ` rotate(${item.rotation})` : "";
+    const parentLabel = physical.zones.find((zone) => zone.id === item.parentId)?.label ?? item.parentId;
+    return `<g class="passive-object ${selected ? "selected-passive" : ""} ${candidate ? "placement-candidate" : ""}" data-passive-id="${escapeHtml(item.id)}" transform="translate(${item.center.x} ${-item.center.y})${rotateAttr}" tabindex="-1" role="button" aria-label="Passive object: ${escapeHtml(item.label)}">
+      ${passiveObjectShapeMarkup(item)}
+      <text class="passive-label" x="0" y="${item.shape === "piano" ? -0.15 : 0.25}" ${item.rotation ? `transform="rotate(${-item.rotation})"` : ""}>${escapeHtml(truncate(item.label, 18))}</text>
+      <title>${escapeHtml(`${item.label} · Passive object · ${parentLabel} · ${item.width} × ${item.height} ${units}`)}${item.notes ? ` · ${escapeHtml(item.notes)}` : ""}</title>
+    </g>`;
+  }).join("");
+
   const markers = Object.entries(physical.resolvedPlacements).map(([deviceId, placement]) => {
     const device = deviceById.get(deviceId);
-    if (!device || !visibleDeviceIds.has(deviceId)) return "";
+    if (!device || !isPhysicalFloorPlanDevice(device) || !visibleDeviceIds.has(deviceId)) return "";
     const selected = isCanvasObjectSelected("device", deviceId) || state.selectedDeviceId === deviceId;
-    const candidate = state.placementCandidateId === deviceId;
+    const candidate = state.placementCandidate?.type === "device" && state.placementCandidate.id === deviceId;
     const quantity = device.quantity > 1 ? ` ×${device.quantity}` : "";
     const label = physicalShortLabel(device);
-    const converter = device.category === "converter";
-    return `<g class="physical-marker ${converter ? "converter-marker" : ""} ${selected ? "selected-marker" : ""} ${candidate ? "placement-candidate" : ""}" data-device-id="${escapeHtml(deviceId)}" transform="translate(${placement.center.x} ${-placement.center.y})" tabindex="-1" role="button" aria-label="${escapeHtml(`${device.name}${quantity}`)}">
-      <circle class="marker-hit-area" r="${converter ? "0.75" : "0.88"}"></circle>
-      <circle class="marker-disc" r="${converter ? "0.5" : "0.76"}"></circle>
-      ${converter ? "" : `<text class="marker-label" x="0" y="0.22">${escapeHtml(label)}</text>`}
+    const parentZone = zoneById.get(placement.parentId);
+    const radius = getZoneMarkerRadius(parentZone, zoneDeviceCounts.get(placement.parentId) ?? 1);
+    const hitRadius = Math.max(radius + 0.12, 0.72);
+    const labelFontSize = (radius * 0.71).toFixed(2);
+    const labelOffsetY = (radius * 0.28).toFixed(2);
+    return `<g class="physical-marker ${selected ? "selected-marker" : ""} ${candidate ? "placement-candidate" : ""}" data-device-id="${escapeHtml(deviceId)}" transform="translate(${placement.center.x} ${-placement.center.y})" tabindex="-1" role="button" aria-label="${escapeHtml(`${device.name}${quantity}`)}">
+      <circle class="marker-hit-area" r="${hitRadius}"></circle>
+      <circle class="marker-disc" r="${radius}"></circle>
+      <text class="marker-label" x="0" y="${labelOffsetY}" style="font-size:${labelFontSize}px">${escapeHtml(label)}</text>
       <title>${escapeHtml(`${device.name}${quantity} · ${device.zone}`)}${device.notes ? ` · ${escapeHtml(device.notes)}` : ""}${placement.note ? ` · ${escapeHtml(placement.note)}` : ""}</title>
     </g>`;
   }).join("");
-  const frontRack = physical.regions.find((region) => region.id === "front_rack");
-  const avBench = physical.regions.find((region) => region.id === "av_bench");
-  const auditorium = physical.regions.find((region) => region.id === "auditorium");
-  const rear = physical.regions.find((region) => region.id === "rear_foyer");
+  const frontRack = physical.zones.find((zone) => zone.id === "front_rack");
+  const avBench = physical.zones.find((zone) => zone.id === "av_bench");
+  const auditorium = physical.zones.find((zone) => zone.id === "auditorium");
+  const rear = physical.zones.find((zone) => zone.id === "rear_foyer");
 
   viewport.innerHTML = `
     <defs>
@@ -1989,7 +2340,7 @@ function renderPhysicalScene(workspace) {
       </pattern>
     </defs>
     <rect class="plan-paper" x="${-canvasWidth / 2}" y="${-canvasHeight / 2}" width="${canvasWidth}" height="${canvasHeight}"></rect>
-    ${regionShapes}
+    ${zoneShapes}
     ${rear ? `<rect class="rear-grid" x="${rear.center.x - rear.width / 2}" y="${-rear.center.y - rear.height / 2}" width="${rear.width}" height="${rear.height}"></rect>` : ""}
     ${aisleMarks}
     ${rows ? `<g class="seating-rows">${rows}</g>` : ""}
@@ -1998,48 +2349,66 @@ function renderPhysicalScene(workspace) {
     <text class="dimension-label" x="0" y="${-canvasHeight / 2 - 1.7}" text-anchor="middle">≈ ${canvasWidth} ${escapeHtml(units)} wall-to-wall</text>
     <path class="dimension-line" d="M${canvasWidth / 2 + 1.1} ${-canvasHeight / 2 + 2} V${canvasHeight / 2 - 2}"></path>
     <text class="dimension-label" x="${canvasWidth / 2 + 2.3}" y="0" transform="rotate(90 ${canvasWidth / 2 + 2.3} 0)" text-anchor="middle">≈ ${canvasHeight} ${escapeHtml(units)} total length</text>
-    <g class="special-region-label">
-      ${seating ? `<text class="region-label seating-region-label" x="${seating.center.x + seating.width / 2 - (physical.aisles?.sideWidth ?? 0) - 0.8}" y="${-seating.center.y - seating.height / 2 + 1.4}" text-anchor="end">${escapeHtml(seating.label)}</text>` : ""}
-      ${frontRack ? `<text class="special-region-trigger" data-region-id="front_rack" role="button" tabindex="-1" aria-label="Select region label: ${escapeHtml(frontRack.label)}" x="${frontRack.center.x - frontRack.width / 2}" y="${-frontRack.center.y - frontRack.height / 2 - 0.55}">${escapeHtml(frontRack.label.toUpperCase())}</text>` : ""}
-      ${avBench ? `<text class="special-region-trigger av-label" data-region-id="av_bench" role="button" tabindex="-1" aria-label="Select region label: ${escapeHtml(avBench.label)}" x="${avBench.center.x}" y="${-avBench.center.y - avBench.height / 2 - 0.55}" text-anchor="middle">${escapeHtml(avBench.label.toUpperCase())}</text>` : ""}
+    <g class="special-zone-label">
+      ${seating ? `<text class="plan-zone-label seating-zone-label" x="${seating.center.x + seating.width / 2 - (physical.aisles?.sideWidth ?? 0) - 0.8}" y="${-seating.center.y - seating.height / 2 + 1.4}" text-anchor="end">${escapeHtml(seating.label)}</text>` : ""}
+      ${frontRack ? `<text class="special-zone-trigger" data-zone-id="front_rack" role="button" tabindex="-1" aria-label="Select zone label: ${escapeHtml(frontRack.label)}" x="${frontRack.center.x - frontRack.width / 2}" y="${-frontRack.center.y - frontRack.height / 2 - 0.55}">${escapeHtml(frontRack.label.toUpperCase())}</text>` : ""}
+      ${avBench ? `<text class="special-zone-trigger av-label" data-zone-id="av_bench" role="button" tabindex="-1" aria-label="Select zone label: ${escapeHtml(avBench.label)}" x="${avBench.center.x}" y="${-avBench.center.y - avBench.height / 2 - 0.55}" text-anchor="middle">${escapeHtml(avBench.label.toUpperCase())}</text>` : ""}
     </g>
+    <g class="passive-object-layer">${passiveObjectShapes}</g>
     <g class="marker-layer">${markers}</g>
   `;
   viewport.setAttribute("transform", cameraTransform(state.physicalCamera));
 }
 
-function openPhysicalContextMenu(event, svg, workspace, keyboardDeviceId = null) {
+function openPhysicalContextMenu(event, svg, workspace, keyboardTarget = null) {
   event.preventDefault();
   const bounds = svg.getBoundingClientRect();
   const marker = event.target?.closest?.("[data-device-id]");
-  const deviceId = keyboardDeviceId ?? marker?.dataset.deviceId ?? null;
-  const markerBounds = deviceId
-    ? [...svg.querySelectorAll(".physical-marker")].find((item) => item.dataset.deviceId === deviceId)?.getBoundingClientRect()
+  const passiveNode = !marker ? event.target?.closest?.("[data-passive-id]") : null;
+  const zoneNode = !marker && !passiveNode ? event.target?.closest?.("[data-zone-id]") : null;
+  const deviceId = (keyboardTarget?.type === "device" ? keyboardTarget.id : null) ?? marker?.dataset.deviceId ?? null;
+  const passiveId = !deviceId
+    ? ((keyboardTarget?.type === "passive" ? keyboardTarget.id : null) ?? passiveNode?.dataset.passiveId ?? null)
     : null;
+  const zoneId = !deviceId && !passiveId
+    ? ((keyboardTarget?.type === "zone" ? keyboardTarget.id : null) ?? zoneNode?.dataset.zoneId ?? null)
+    : null;
+  const targetElement = deviceId
+    ? [...svg.querySelectorAll(".physical-marker")].find((item) => item.dataset.deviceId === deviceId)
+    : passiveId
+      ? [...svg.querySelectorAll(".passive-object")].find((item) => item.dataset.passiveId === passiveId)
+      : zoneId
+        ? [...svg.querySelectorAll(".plan-zone")].find((item) => item.dataset.zoneId === zoneId)
+        : null;
+  const targetBounds = targetElement?.getBoundingClientRect() ?? null;
   const clientX = Number.isFinite(event.clientX) && event.clientX > 0
     ? event.clientX
-    : markerBounds
-      ? markerBounds.left + markerBounds.width / 2
+    : targetBounds
+      ? targetBounds.left + targetBounds.width / 2
       : bounds.left + bounds.width / 2;
   const clientY = Number.isFinite(event.clientY) && event.clientY > 0
     ? event.clientY
-    : markerBounds
-      ? markerBounds.top + markerBounds.height / 2
+    : targetBounds
+      ? targetBounds.top + targetBounds.height / 2
       : bounds.top + bounds.height / 2;
   const point = pointerToViewBox({ clientX, clientY }, svg, getPhysicalDimensions());
   const worldX = (point.x - state.physicalCamera.x) / state.physicalCamera.scale;
   const worldY = -(point.y - state.physicalCamera.y) / state.physicalCamera.scale;
   const physical = resolvePhysicalLayout(state.physicalLayout);
-  const parent = findContainingPhysicalRegion(physical, worldX, worldY);
+  const parent = findContainingPhysicalZone(physical, worldX, worldY);
   state.contextMenu = {
-    x: Math.min(clientX, window.innerWidth - 235),
-    y: Math.min(clientY, window.innerHeight - (deviceId ? 108 : 60)),
+    x: Math.min(clientX, window.innerWidth - 245),
+    y: Math.min(clientY, window.innerHeight - 235),
     deviceId,
+    passiveId,
+    zoneId: zoneId ?? parent?.id ?? null,
     placement: parent
       ? {
           parentId: parent.id,
           x: roundToTenth(worldX - parent.center.x),
           y: roundToTenth(worldY - parent.center.y),
+          worldX: roundToTenth(worldX),
+          worldY: roundToTenth(worldY),
           zone: parent.zone
         }
       : null
@@ -2047,51 +2416,123 @@ function openPhysicalContextMenu(event, svg, workspace, keyboardDeviceId = null)
   renderPhysicalContextMenu(workspace);
 }
 
-function findContainingPhysicalRegion(physical, worldX, worldY) {
-  const candidates = physical.regions.filter((region) =>
-    Math.abs(worldX - region.center.x) <= region.width / 2 &&
-    Math.abs(worldY - region.center.y) <= region.height / 2
-  );
-  const depth = (region) => {
-    let value = 0;
-    let current = region;
-    while (current.parentId && current.parentId !== "canvas") {
-      value += 1;
-      current = physical.regions.find((item) => item.id === current.parentId);
-      if (!current) break;
-    }
-    return value;
-  };
-  return candidates.sort((a, b) => depth(b) - depth(a))[0] ?? null;
-}
-
 function renderPhysicalContextMenu(workspace) {
   app.querySelector(".canvas-context-menu")?.remove();
   const context = state.contextMenu;
   if (!context) return;
+  const deviceObj = context.deviceId ? deviceById.get(context.deviceId) : null;
+  const passiveObj = context.passiveId
+    ? (state.physicalLayout.passiveObjects ?? []).find((item) => item.id === context.passiveId)
+    : null;
+  const zoneObj = !deviceObj && !passiveObj && context.zoneId
+    ? state.physicalLayout.zones.find((item) => item.id === context.zoneId)
+    : null;
+  const targetZone = context.placement
+    ? state.physicalLayout.zones.find((item) => item.id === context.placement.parentId)
+    : null;
+  const movableZone = Boolean(zoneObj && zoneObj.parentId !== "canvas");
+  const hasMovableObjectsOrZones =
+    (state.physicalLayout.passiveObjects ?? []).length > 0 ||
+    state.physicalLayout.zones.some((item) => item.parentId !== "canvas");
+
+  const itemActions = [
+    deviceObj && editorState.available ? `<button type="button" role="menuitem" data-context-edit-device>Edit ${escapeHtml(deviceObj.name)}</button>` : "",
+    deviceObj ? `<button type="button" role="menuitem" data-context-move-device>Move ${escapeHtml(deviceObj.name)}…</button>` : "",
+    deviceObj && editorState.available ? `<button type="button" role="menuitem" data-context-unplace-device>Remove from floor plan</button>` : "",
+    passiveObj && editorState.available ? `<button type="button" role="menuitem" data-context-edit-passive>Edit ${escapeHtml(passiveObj.label)}</button>` : "",
+    passiveObj ? `<button type="button" role="menuitem" data-context-move-passive>Move ${escapeHtml(passiveObj.label)}…</button>` : "",
+    passiveObj && editorState.available ? `<button type="button" role="menuitem" data-context-delete-passive>Delete ${escapeHtml(passiveObj.label)}</button>` : ""
+  ].filter(Boolean).join("");
+
+  const zoneActions = [
+    zoneObj && editorState.available ? `<button type="button" role="menuitem" data-context-edit-zone>Edit zone: ${escapeHtml(zoneObj.label)}</button>` : "",
+    movableZone ? `<button type="button" role="menuitem" data-context-move-zone>Move zone: ${escapeHtml(zoneObj.label)}…</button>` : "",
+    !deviceObj && !passiveObj && hasMovableObjectsOrZones && context.placement
+      ? `<button type="button" role="menuitem" data-context-move-item>Move object or zone here…</button>`
+      : ""
+  ].filter(Boolean).join("");
+
   const menu = document.createElement("div");
   menu.className = "canvas-context-menu";
   menu.setAttribute("role", "menu");
   menu.style.left = `${Math.max(8, context.x)}px`;
   menu.style.top = `${Math.max(8, context.y)}px`;
   menu.innerHTML = `
-    ${context.deviceId ? `<button type="button" role="menuitem" data-context-edit>Edit ${escapeHtml(deviceById.get(context.deviceId)?.name ?? "device")}</button><button type="button" role="menuitem" data-context-move>Move this device here</button>` : ""}
-    <button type="button" role="menuitem" data-context-place ${context.placement ? "" : "disabled"}>${context.deviceId ? "Place another device here" : "Place / move device here"}</button>
-    ${context.placement ? `<small>Destination: ${escapeHtml(context.placement.parentId)}</small>` : `<small>Choose a spot inside the floor plan.</small>`}
+    ${itemActions ? `${itemActions}<hr class="context-menu-divider">` : ""}
+    ${editorState.available ? `<button type="button" role="menuitem" data-context-place-devices ${context.placement ? "" : "disabled"}>Place devices in ${escapeHtml(targetZone?.label ?? "zone")}…</button>` : ""}
+    ${editorState.available && !deviceObj && !passiveObj ? `<button type="button" role="menuitem" data-context-add-passive ${context.placement ? "" : "disabled"}>＋ Add passive object here</button>` : ""}
+    ${editorState.available && !deviceObj && !passiveObj ? `<button type="button" role="menuitem" data-context-add-zone ${context.placement ? "" : "disabled"}>＋ Add zone here</button>` : ""}
+    ${zoneActions ? `<hr class="context-menu-divider">${zoneActions}` : ""}
+    ${targetZone ? `<small>Zone: ${escapeHtml(targetZone.label)}</small>` : `<small>Choose a spot inside the floor plan.</small>`}
   `;
   app.append(menu);
-  menu.querySelector("[data-context-edit]")?.addEventListener("click", () => {
+  menu.querySelector("[data-context-edit-device]")?.addEventListener("click", () => {
     const id = context.deviceId;
     closeContextMenu();
     showDeviceForm(id);
   });
-  menu.querySelector("[data-context-move]")?.addEventListener("click", () => {
+  menu.querySelector("[data-context-move-device]")?.addEventListener("click", () => {
+    const id = context.deviceId;
     closeContextMenu();
-    openPlacementPicker(context.placement, context.deviceId);
+    state.moveNode = false;
+    state.placingTarget = { type: "device", id };
+    renderPhysical(workspace);
   });
-  menu.querySelector("[data-context-place]")?.addEventListener("click", () => {
+  menu.querySelector("[data-context-unplace-device]")?.addEventListener("click", () => {
+    const id = context.deviceId;
     closeContextMenu();
-    openPlacementPicker(context.placement);
+    void removeDevicePlacement(id);
+  });
+  menu.querySelector("[data-context-edit-passive]")?.addEventListener("click", () => {
+    const id = context.passiveId;
+    closeContextMenu();
+    showPassiveObjectForm(id);
+  });
+  menu.querySelector("[data-context-move-passive]")?.addEventListener("click", () => {
+    const id = context.passiveId;
+    closeContextMenu();
+    state.moveNode = false;
+    state.placingTarget = { type: "passive", id };
+    renderPhysical(workspace);
+  });
+  menu.querySelector("[data-context-delete-passive]")?.addEventListener("click", () => {
+    const id = context.passiveId;
+    closeContextMenu();
+    deletePassiveObject(id);
+  });
+  menu.querySelector("[data-context-edit-zone]")?.addEventListener("click", () => {
+    const id = context.zoneId;
+    closeContextMenu();
+    showZoneForm(id);
+  });
+  menu.querySelector("[data-context-move-zone]")?.addEventListener("click", () => {
+    const id = context.zoneId;
+    closeContextMenu();
+    state.moveNode = false;
+    state.placingTarget = { type: "zone", id };
+    renderPhysical(workspace);
+  });
+  menu.querySelector("[data-context-place-devices]")?.addEventListener("click", () => {
+    const placement = context.placement;
+    closeContextMenu();
+    openZoneDevicePicker(placement?.parentId ?? null, {
+      preferredPoint: placement ? { x: placement.x, y: placement.y } : null
+    });
+  });
+  menu.querySelector("[data-context-move-item]")?.addEventListener("click", () => {
+    const placement = context.placement;
+    closeContextMenu();
+    openObjectOrZoneMovePicker(placement);
+  });
+  menu.querySelector("[data-context-add-passive]")?.addEventListener("click", () => {
+    const placement = context.placement;
+    closeContextMenu();
+    showPassiveObjectForm(null, placement);
+  });
+  menu.querySelector("[data-context-add-zone]")?.addEventListener("click", () => {
+    const placement = context.placement;
+    closeContextMenu();
+    showZoneForm(null, placement);
   });
 }
 
@@ -2100,91 +2541,442 @@ function closeContextMenu() {
   app.querySelector(".canvas-context-menu")?.remove();
 }
 
-function openPlacementPicker(placement, initialDeviceId = null) {
+function openZoneDevicePicker(initialZoneId = null, { preferredPoint = null } = {}) {
+  if (!editorState.available) return;
+  const physical = resolvePhysicalLayout(state.physicalLayout);
+  const zones = physical.zones;
+  const defaultZoneId = initialZoneId && zones.some((z) => z.id === initialZoneId)
+    ? initialZoneId
+    : state.selectedZoneId && zones.some((z) => z.id === state.selectedZoneId)
+      ? state.selectedZoneId
+      : zones.find((z) => z.id === "stage")?.id ?? zones[0]?.id;
+  if (!defaultZoneId) return;
+
+  let selectedZoneId = defaultZoneId;
+  const checkedDeviceIds = new Set();
+  const physicalDevices = getPhysicalFloorPlanDevices(setup);
+  const units = state.physicalLayout.coordinateSystem.units;
+  const zoneById = new Map(zones.map((z) => [z.id, z]));
+
+  const modal = showModal("Place physical devices in zone", `
+    <div class="zone-device-picker">
+      <div class="zone-picker-top">
+        <label class="zone-picker-select">Destination zone
+          <select data-target-zone>
+            ${zones.map((zone) => `<option value="${escapeHtml(zone.id)}" ${zone.id === selectedZoneId ? "selected" : ""}>${escapeHtml(zone.label)} (${zone.width} × ${zone.height} ${escapeHtml(units)})</option>`).join("")}
+          </select>
+        </label>
+        <p class="muted-copy zone-picker-note">Physical hardware only — software endpoints and inline/cloud items are skipped. Multiple devices arrange neatly without overlapping.</p>
+      </div>
+      <div class="zone-picker-controls">
+        <input type="search" data-zone-device-search placeholder="Filter physical devices by name or zone…" autocomplete="off" aria-label="Filter physical devices">
+        <button type="button" class="secondary-button" data-select-all-unplaced hidden>Select all unplaced</button>
+      </div>
+      <div class="placement-device-list zone-device-checklist" role="group" aria-label="Physical devices"></div>
+      <div class="form-actions sticky-form-actions">
+        <button type="button" class="secondary-button" data-create-device-in-zone>＋ New physical device</button>
+        <div class="zone-picker-submit-group">
+          <button type="button" class="secondary-button" data-cancel-placement>Cancel</button>
+          <button type="button" class="primary-button" data-confirm-zone-devices disabled>Place in zone</button>
+        </div>
+      </div>
+    </div>
+  `);
+
+  const zoneSelect = modal.querySelector("[data-target-zone]");
+  const search = modal.querySelector("[data-zone-device-search]");
+  const list = modal.querySelector(".zone-device-checklist");
+  const selectAllUnplacedBtn = modal.querySelector("[data-select-all-unplaced]");
+  const confirmBtn = modal.querySelector("[data-confirm-zone-devices]");
+
+  const updateConfirmButton = () => {
+    const targetZone = zoneById.get(selectedZoneId);
+    const count = checkedDeviceIds.size;
+    confirmBtn.disabled = count === 0;
+    confirmBtn.textContent = count === 0
+      ? `Select devices to place`
+      : `Place ${count} device${count === 1 ? "" : "s"} in ${targetZone?.label ?? "zone"}`;
+  };
+
+  const renderChecklist = () => {
+    const query = search.value.trim().toLowerCase();
+    const targetZone = zoneById.get(selectedZoneId);
+    const matching = physicalDevices.filter((device) =>
+      !query ||
+      device.name.toLowerCase().includes(query) ||
+      device.id.toLowerCase().includes(query) ||
+      device.zone.toLowerCase().includes(query) ||
+      device.category.toLowerCase().includes(query)
+    );
+    const unplaced = matching.filter((device) => !state.physicalLayout.placements[device.id]);
+    const inOtherZones = matching.filter((device) => {
+      const p = state.physicalLayout.placements[device.id];
+      return p && p.parentId !== selectedZoneId;
+    });
+    const alreadyHere = matching.filter((device) =>
+      state.physicalLayout.placements[device.id]?.parentId === selectedZoneId
+    );
+    const allUnplaced = physicalDevices.filter((device) => !state.physicalLayout.placements[device.id]);
+    selectAllUnplacedBtn.hidden = allUnplaced.length < 2;
+    if (allUnplaced.length >= 2) {
+      const allChecked = allUnplaced.every((d) => checkedDeviceIds.has(d.id));
+      selectAllUnplacedBtn.textContent = allChecked ? "Clear unplaced" : `Select all unplaced (${allUnplaced.length})`;
+    }
+
+    const rowMarkup = (device, { statusLabel, statusClass = "", disabled = false } = {}) => {
+      const checked = !disabled && checkedDeviceIds.has(device.id);
+      return `
+        <label class="zone-device-option ${checked ? "checked" : ""} ${disabled ? "already-placed" : ""}">
+          <input type="checkbox" data-pick-device="${escapeHtml(device.id)}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""}>
+          <span class="device-index">${escapeHtml(physicalShortLabel(device))}</span>
+          <span class="zone-device-option-text">
+            <strong>${escapeHtml(device.name)}${device.quantity > 1 ? ` ×${device.quantity}` : ""}</strong>
+            <small>${escapeHtml(device.zone)} · ${escapeHtml(titleCase(device.category))}</small>
+          </span>
+          <span class="placement-kind-badge ${statusClass}">${escapeHtml(statusLabel)}</span>
+        </label>
+      `;
+    };
+
+    const sections = [];
+    if (unplaced.length) {
+      sections.push(`
+        <div class="checklist-section-label">Not yet on floor plan (${unplaced.length})</div>
+        ${unplaced.map((d) => rowMarkup(d, { statusLabel: "Unplaced", statusClass: "kind-unplaced" })).join("")}
+      `);
+    }
+    if (inOtherZones.length) {
+      sections.push(`
+        <div class="checklist-section-label">Move from another zone (${inOtherZones.length})</div>
+        ${inOtherZones.map((d) => {
+          const currentParentId = state.physicalLayout.placements[d.id]?.parentId;
+          const currentLabel = zoneById.get(currentParentId)?.label ?? currentParentId;
+          return rowMarkup(d, {
+            statusLabel: `In ${currentLabel}`,
+            statusClass: "kind-device"
+          });
+        }).join("")}
+      `);
+    }
+    if (alreadyHere.length) {
+      sections.push(`
+        <div class="checklist-section-label">Already in ${escapeHtml(targetZone?.label ?? selectedZoneId)} (${alreadyHere.length})</div>
+        ${alreadyHere.map((d) => rowMarkup(d, { statusLabel: "Already here", statusClass: "kind-here", disabled: true })).join("")}
+      `);
+    }
+
+    list.innerHTML = sections.join("") || `<p class="muted-copy" style="padding: 12px;">No matching physical devices.</p>`;
+    list.querySelectorAll("[data-pick-device]").forEach((input) => {
+      input.addEventListener("change", () => {
+        const id = input.dataset.pickDevice;
+        if (input.checked) checkedDeviceIds.add(id);
+        else checkedDeviceIds.delete(id);
+        input.closest(".zone-device-option")?.classList.toggle("checked", input.checked);
+        updateConfirmButton();
+        if (allUnplaced.length >= 2) {
+          const allChecked = allUnplaced.every((d) => checkedDeviceIds.has(d.id));
+          selectAllUnplacedBtn.textContent = allChecked ? "Clear unplaced" : `Select all unplaced (${allUnplaced.length})`;
+        }
+      });
+    });
+    updateConfirmButton();
+  };
+
+  zoneSelect.addEventListener("change", () => {
+    selectedZoneId = zoneSelect.value;
+    for (const id of [...checkedDeviceIds]) {
+      if (state.physicalLayout.placements[id]?.parentId === selectedZoneId) {
+        checkedDeviceIds.delete(id);
+      }
+    }
+    renderChecklist();
+  });
+  search.addEventListener("input", renderChecklist);
+  selectAllUnplacedBtn.addEventListener("click", () => {
+    const allUnplaced = physicalDevices.filter((device) => !state.physicalLayout.placements[device.id]);
+    const allChecked = allUnplaced.every((d) => checkedDeviceIds.has(d.id));
+    for (const d of allUnplaced) {
+      if (allChecked) checkedDeviceIds.delete(d.id);
+      else checkedDeviceIds.add(d.id);
+    }
+    renderChecklist();
+  });
+  confirmBtn.addEventListener("click", () => {
+    if (!checkedDeviceIds.size) return;
+    const ids = [...checkedDeviceIds];
+    const point = selectedZoneId === initialZoneId ? preferredPoint : null;
+    void placeDevicesInZone(selectedZoneId, ids, { preferredPoint: point });
+  });
+  modal.querySelector("[data-create-device-in-zone]").addEventListener("click", () => {
+    const targetZone = zoneById.get(selectedZoneId);
+    closeModal(true);
+    showDeviceForm(null, {
+      parentId: selectedZoneId,
+      x: selectedZoneId === initialZoneId && preferredPoint ? preferredPoint.x : 0,
+      y: selectedZoneId === initialZoneId && preferredPoint ? preferredPoint.y : 0,
+      zone: targetZone?.zone
+    });
+  });
+  modal.querySelector("[data-cancel-placement]").addEventListener("click", () => closeModal());
+  renderChecklist();
+  search.focus();
+}
+
+function openObjectOrZoneMovePicker(placement) {
   if (!placement) {
-    showModal("Choose a spot inside the floor plan", `<p>Device groups must be placed inside a defined room or region.</p>`);
+    showModal("Choose a spot inside the floor plan", `<p>Choose a spot inside a defined floor-plan zone.</p>`);
     return;
   }
-  state.pendingPlacement = placement;
-  state.placementCandidateId = initialDeviceId;
-  const targetRegion = state.physicalLayout.regions.find((region) => region.id === placement.parentId);
+  const physical = resolvePhysicalLayout(state.physicalLayout);
+  const targetZone = physical.zones.find((zone) => zone.id === placement.parentId);
+  const worldX = Number.isFinite(placement.worldX)
+    ? placement.worldX
+    : roundToTenth((targetZone?.center.x ?? 0) + placement.x);
+  const worldY = Number.isFinite(placement.worldY)
+    ? placement.worldY
+    : roundToTenth((targetZone?.center.y ?? 0) + placement.y);
+  const fullPlacement = { ...placement, worldX, worldY };
+  state.pendingPlacement = fullPlacement;
+  state.placementCandidate = null;
+
+  const passiveItems = state.physicalLayout.passiveObjects ?? [];
+  const movableZones = state.physicalLayout.zones.filter((zone) => zone.parentId !== "canvas");
   const units = state.physicalLayout.coordinateSystem.units;
-  const modal = showModal("Place or move a device", `
-    <p>Destination: <strong>${escapeHtml(targetRegion?.label ?? placement.parentId)}</strong> (<code>${escapeHtml(placement.parentId)}</code>) · center offset (${placement.x}, ${placement.y}) ${escapeHtml(units)} <small>(+x right, +y up from parent center)</small>.</p>
-    <label class="picker-search">Find a device<input type="search" data-placement-search placeholder="Type a device name…" autocomplete="off"></label>
-    <div class="placement-device-list" role="listbox" aria-label="Existing device groups"></div>
-    <div class="placement-selection" aria-live="polite"></div>
-    <div class="form-actions"><button type="button" class="secondary-button" data-create-at-location>＋ Create new device</button><button type="button" class="secondary-button" data-cancel-placement>Cancel</button></div>
+
+  const modal = showModal("Move passive object or zone here", `
+    <p>Destination: <strong>${escapeHtml(targetZone?.label ?? placement.parentId)}</strong> · offset (${placement.x}, ${placement.y}) ${escapeHtml(units)}.</p>
+    <label class="picker-search">Find an object or zone<input type="search" data-placement-search placeholder="Type a name…" autocomplete="off"></label>
+    <div class="placement-device-list" role="listbox" aria-label="Passive objects and movable zones"></div>
+    <div class="placement-selection" aria-live="polite"><p class="muted-copy">Click an object or zone above to preview moving it here.</p></div>
+    <div class="form-actions"><button type="button" class="secondary-button" data-cancel-placement>Cancel</button></div>
   `);
   const list = modal.querySelector(".placement-device-list");
   const selection = modal.querySelector(".placement-selection");
   const search = modal.querySelector("[data-placement-search]");
 
-  const renderChoices = () => {
-    const query = search.value.trim().toLowerCase();
-    const candidates = setup.devices.filter((device) =>
-      device.name.toLowerCase().includes(query) || device.id.toLowerCase().includes(query)
-    );
-    list.innerHTML = candidates.map((device) => {
-      const current = state.physicalLayout.placements[device.id];
-      return `<button type="button" class="placement-choice ${state.placementCandidateId === device.id ? "selected" : ""}" role="option" aria-selected="${state.placementCandidateId === device.id}" data-placement-candidate="${escapeHtml(device.id)}">
-        <strong>${escapeHtml(device.name)}</strong><small>${escapeHtml(device.zone)}${current ? " · already placed" : " · not placed"}</small>
-      </button>`;
-    }).join("") || `<p class="muted-copy">No matching devices.</p>`;
-    list.querySelectorAll("[data-placement-candidate]").forEach((button) => {
-      const choose = () => selectPlacementCandidate(button.dataset.placementCandidate);
-      button.addEventListener("mouseenter", choose);
-      button.addEventListener("focus", choose);
-      button.addEventListener("click", choose);
-    });
-  };
-  const selectPlacementCandidate = (deviceId) => {
-    state.placementCandidateId = deviceId;
+  const entries = [
+    ...passiveItems.map((item) => {
+      const parentLabel = state.physicalLayout.zones.find((zone) => zone.id === item.parentId)?.label ?? item.parentId;
+      return {
+        type: "passive",
+        id: item.id,
+        label: item.label,
+        kindLabel: "Object",
+        meta: `Passive object · in ${parentLabel} · ${item.width} × ${item.height} ${units}`,
+        searchText: `${item.label} ${item.id} ${parentLabel} passive object`.toLowerCase()
+      };
+    }),
+    ...movableZones.map((zone) => {
+      const parentLabel = state.physicalLayout.zones.find((item) => item.id === zone.parentId)?.label ?? zone.parentId;
+      return {
+        type: "zone",
+        id: zone.id,
+        label: zone.label,
+        kindLabel: "Zone",
+        meta: `Zone · in ${parentLabel} · ${zone.width} × ${zone.height} ${units}`,
+        searchText: `${zone.label} ${zone.id} ${parentLabel} zone`.toLowerCase()
+      };
+    })
+  ];
+
+  const isSelectedCandidate = (entry) =>
+    state.placementCandidate?.type === entry.type && state.placementCandidate?.id === entry.id;
+
+  const selectCandidate = (candidate) => {
+    state.placementCandidate = candidate;
     renderPhysicalScene(app.querySelector("#workspace"));
-    list.querySelectorAll("[data-placement-candidate]").forEach((button) => {
-      const selected = button.dataset.placementCandidate === deviceId;
+    list.querySelectorAll("[data-placement-id]").forEach((button) => {
+      const selected = button.dataset.placementType === candidate.type && button.dataset.placementId === candidate.id;
       button.classList.toggle("selected", selected);
       button.setAttribute("aria-selected", String(selected));
     });
-    const device = deviceById.get(deviceId);
-    const current = state.physicalLayout.placements[deviceId];
-    selection.innerHTML = `
-      <p><strong>${escapeHtml(device.name)}</strong>${current ? " is already on this map. Its marker is highlighted." : " has no placement on this map."} Saving will place this single device group at the selected point.</p>
-      <button type="button" class="primary-button" data-confirm-placement>${current ? "Move here" : "Place here"}</button>
-    `;
-    selection.querySelector("[data-confirm-placement]").addEventListener("click", () => {
-      placeExistingDevice(deviceId, placement);
+
+    if (candidate.type === "passive") {
+      const item = passiveItems.find((entry) => entry.id === candidate.id);
+      if (!item) return;
+      const computed = computePassiveObjectPlacement(physical, candidate.id, worldX, worldY);
+      if (!computed.ok) {
+        selection.innerHTML = `<p class="placement-error">${escapeHtml(computed.reason)}</p><button type="button" class="primary-button" disabled>Move object here</button>`;
+        return;
+      }
+      selection.innerHTML = `
+        <p>Move <strong>${escapeHtml(item.label)}</strong> into <strong>${escapeHtml(computed.parentLabel)}</strong> at (${computed.x}, ${computed.y}) ${escapeHtml(units)}${computed.clamped ? " <small>(adjusted to fit bounds)</small>" : ""}.</p>
+        <button type="button" class="primary-button" data-confirm-placement>Move object here</button>
+      `;
+      selection.querySelector("[data-confirm-placement]").addEventListener("click", () => {
+        void moveExistingPassiveObject(candidate.id, computed);
+      });
+      return;
+    }
+
+    if (candidate.type === "zone") {
+      const zone = movableZones.find((entry) => entry.id === candidate.id);
+      if (!zone) return;
+      const computed = computeZoneMovePlacement(physical, candidate.id, worldX, worldY);
+      if (!computed.ok) {
+        selection.innerHTML = `<p class="placement-error">${escapeHtml(computed.reason)}</p><button type="button" class="primary-button" disabled>Move zone here</button>`;
+        return;
+      }
+      selection.innerHTML = `
+        <p>Move zone <strong>${escapeHtml(zone.label)}</strong> inside <strong>${escapeHtml(computed.parentLabel)}</strong> at (${computed.x}, ${computed.y}) ${escapeHtml(units)}${computed.clamped ? " <small>(adjusted to fit bounds)</small>" : ""}. Nested devices, objects, and child zones move with it.</p>
+        <button type="button" class="primary-button" data-confirm-placement>Move zone here</button>
+      `;
+      selection.querySelector("[data-confirm-placement]").addEventListener("click", () => {
+        void moveExistingZone(candidate.id, computed);
+      });
+    }
+  };
+
+  const renderChoices = () => {
+    const query = search.value.trim().toLowerCase();
+    const visible = entries.filter((entry) => !query || entry.searchText.includes(query));
+    list.innerHTML = visible.map((entry) => `
+      <button type="button" class="placement-choice ${isSelectedCandidate(entry) ? "selected" : ""}" role="option" aria-selected="${isSelectedCandidate(entry)}" data-placement-type="${escapeHtml(entry.type)}" data-placement-id="${escapeHtml(entry.id)}">
+        <span class="placement-choice-head"><strong>${escapeHtml(entry.label)}</strong><span class="placement-kind-badge kind-${escapeHtml(entry.type)}">${escapeHtml(entry.kindLabel)}</span></span>
+        <small>${escapeHtml(entry.meta)}</small>
+      </button>
+    `).join("") || `<p class="muted-copy" style="padding: 12px;">No matching objects or zones.</p>`;
+    list.querySelectorAll("[data-placement-id]").forEach((button) => {
+      button.addEventListener("click", () => selectCandidate({
+        type: button.dataset.placementType,
+        id: button.dataset.placementId
+      }));
     });
   };
+
   search.addEventListener("input", renderChoices);
-  modal.querySelector("[data-create-at-location]").addEventListener("click", () => {
-    state.placementCandidateId = null;
-    renderPhysicalScene(app.querySelector("#workspace"));
-    showDeviceForm(null, placement);
-  });
   modal.querySelector("[data-cancel-placement]").addEventListener("click", () => closeModal());
   renderChoices();
-  if (initialDeviceId) selectPlacementCandidate(initialDeviceId);
-  else search.focus();
+  search.focus();
 }
 
-async function placeExistingDevice(deviceId, placement) {
+async function placeDevicesInZone(zoneId, deviceIds, { preferredPoint = null, selectSingleDevice = false } = {}) {
+  const validIds = deviceIds.filter((id) => isPhysicalFloorPlanDevice(deviceById.get(id)));
+  if (!validIds.length) return;
   const nextPhysical = structuredClone(state.physicalLayout);
-  nextPhysical.placements[deviceId] = {
-    parentId: placement.parentId,
-    x: placement.x,
-    y: placement.y
-  };
+  const resolved = resolvePhysicalLayout(nextPhysical);
+  const updates = computeZoneDevicePlacements(resolved, zoneId, validIds, { preferredPoint });
+  Object.assign(nextPhysical.placements, updates);
+  try {
+    resolvePhysicalLayout(nextPhysical);
+  } catch (error) {
+    showModal("Could not place devices", `<p>${escapeHtml(error.message)}</p>`);
+    return;
+  }
   const nextLogical = {
     ...structuredClone(logicalLayout),
     positions: { ...state.logicalPositions }
   };
   const saved = await persistConfiguration(setup, nextLogical, nextPhysical);
   if (saved) {
-    setCanvasSelection([{ type: "device", id: deviceId }]);
+    closeModal(true);
     state.pendingPlacement = null;
-    state.placementCandidateId = null;
-    state.placingDeviceId = null;
+    state.placementCandidate = null;
+    state.placingTarget = null;
+    state.dragTargetZoneId = null;
+    if (selectSingleDevice && validIds.length === 1) {
+      setCanvasSelection([{ type: "device", id: validIds[0] }]);
+    } else {
+      setCanvasSelection([{ type: "zone", id: zoneId }]);
+    }
+    state.physicalSidebarTab = "details";
+    renderApp();
+  }
+}
+
+async function tidyZoneDevices(zoneId) {
+  const nextPhysical = structuredClone(state.physicalLayout);
+  const zone = nextPhysical.zones.find((item) => item.id === zoneId);
+  if (!zone) return;
+  const zoneDeviceIds = Object.entries(nextPhysical.placements)
+    .filter(([deviceId, placement]) => placement.parentId === zoneId && isPhysicalFloorPlanDevice(deviceById.get(deviceId)))
+    .map(([deviceId]) => deviceId);
+  if (zoneDeviceIds.length < 2) return;
+  Object.assign(nextPhysical.placements, computeTidyZonePlacements(zone, zoneDeviceIds));
+  const nextLogical = {
+    ...structuredClone(logicalLayout),
+    positions: { ...state.logicalPositions }
+  };
+  const saved = await persistConfiguration(setup, nextLogical, nextPhysical);
+  if (saved) {
+    setCanvasSelection([{ type: "zone", id: zoneId }]);
+    renderApp();
+  }
+}
+
+async function removeDevicePlacement(deviceId) {
+  if (!state.physicalLayout.placements[deviceId]) return;
+  const nextPhysical = structuredClone(state.physicalLayout);
+  const previousParentId = nextPhysical.placements[deviceId].parentId;
+  delete nextPhysical.placements[deviceId];
+  const nextLogical = {
+    ...structuredClone(logicalLayout),
+    positions: { ...state.logicalPositions }
+  };
+  const saved = await persistConfiguration(setup, nextLogical, nextPhysical);
+  if (saved) {
+    if (state.selectedDeviceId === deviceId) {
+      setCanvasSelection(previousParentId ? [{ type: "zone", id: previousParentId }] : []);
+    }
+    renderApp();
+  }
+}
+
+async function moveExistingPassiveObject(passiveId, target) {
+  const nextPhysical = structuredClone(state.physicalLayout);
+  const item = (nextPhysical.passiveObjects ?? []).find((entry) => entry.id === passiveId);
+  if (!item) return;
+  item.parentId = target.parentId;
+  item.x = target.x;
+  item.y = target.y;
+  try {
+    resolvePhysicalLayout(nextPhysical);
+  } catch (error) {
+    showModal("Could not move passive object", `<p>${escapeHtml(error.message)}</p>`);
+    return;
+  }
+  const nextLogical = {
+    ...structuredClone(logicalLayout),
+    positions: { ...state.logicalPositions }
+  };
+  const saved = await persistConfiguration(setup, nextLogical, nextPhysical);
+  if (saved) {
+    closeModal(true);
+    setCanvasSelection([{ type: "passive", id: passiveId }]);
+    state.pendingPlacement = null;
+    state.placementCandidate = null;
+    state.placingTarget = null;
+    state.dragTargetZoneId = null;
+    state.physicalSidebarTab = "details";
+    renderApp();
+  }
+}
+
+async function moveExistingZone(zoneId, target) {
+  const nextPhysical = structuredClone(state.physicalLayout);
+  const zone = nextPhysical.zones.find((entry) => entry.id === zoneId);
+  if (!zone) return;
+  zone.parentId = target.parentId;
+  zone.x = target.x;
+  zone.y = target.y;
+  try {
+    resolvePhysicalLayout(nextPhysical);
+  } catch (error) {
+    showModal("Could not move zone", `<p>${escapeHtml(error.message)}</p>`);
+    return;
+  }
+  const nextLogical = {
+    ...structuredClone(logicalLayout),
+    positions: { ...state.logicalPositions }
+  };
+  const saved = await persistConfiguration(setup, nextLogical, nextPhysical);
+  if (saved) {
+    closeModal(true);
+    setCanvasSelection([{ type: "zone", id: zoneId }]);
+    state.pendingPlacement = null;
+    state.placementCandidate = null;
+    state.placingTarget = null;
+    state.dragTargetZoneId = null;
     state.physicalSidebarTab = "details";
     renderApp();
   }
@@ -2193,18 +2985,21 @@ async function placeExistingDevice(deviceId, placement) {
 function renderPhysicalList(workspace, physical) {
   const list = workspace.querySelector("#physical-device-list");
   if (!list) return;
-  const placedIds = new Set(Object.keys(physical.resolvedPlacements));
-  const visibleDevices = getVisibleDevices();
+  const physicalDevices = getPhysicalFloorPlanDevices(setup);
+  const placedIds = new Set(
+    Object.keys(physical.resolvedPlacements).filter((id) => isPhysicalFloorPlanDevice(deviceById.get(id)))
+  );
+  const visibleDevices = getVisibleDevices({ physicalOnly: true });
   const unplaced = visibleDevices.filter((device) => !placedIds.has(device.id));
   const placed = visibleDevices.filter((device) => placedIds.has(device.id));
   const countNode = workspace.querySelector("#physical-device-count");
-  if (countNode) countNode.textContent = `${placed.length}/${placedIds.size}`;
+  if (countNode) countNode.textContent = `${placed.length}/${physicalDevices.length}`;
   list.innerHTML = placed.length ? placed.map((device) => `
     <button type="button" class="placed-device ${isCanvasObjectSelected("device", device.id) ? "active" : ""}" data-focus-device="${escapeHtml(device.id)}"${device.notes ? ` title="${escapeHtml(device.notes)}"` : ""}>
       <span class="device-index">${escapeHtml(physicalShortLabel(device))}</span>
       <span class="placed-name">${escapeHtml(device.name)}${device.quantity > 1 ? `<small>×${device.quantity} · ${escapeHtml(device.zone)}</small>` : `<small>${escapeHtml(device.zone)}</small>`}</span>
     </button>
-  `).join("") : `<p class="physical-empty-state">No placed groups match these filters.</p>`;
+  `).join("") : `<p class="physical-empty-state">No placed physical devices match these filters.</p>`;
   list.querySelectorAll("[data-focus-device]").forEach((button) => {
     button.addEventListener("click", () => {
       state.physicalSidebarTab = "details";
@@ -2214,7 +3009,10 @@ function renderPhysicalList(workspace, physical) {
   const unplacedCard = workspace.querySelector("#unplaced-card");
   unplacedCard.hidden = !unplaced.length;
   unplacedCard.innerHTML = unplaced.length
-    ? `<p class="eyebrow">NOT PLACED ON FLOOR PLAN (${unplaced.length})</p>
+    ? `<div class="unplaced-header">
+        <p class="eyebrow">NOT PLACED ON FLOOR PLAN (${unplaced.length})</p>
+        ${editorState.available ? `<button type="button" class="text-button unplaced-place-btn" data-place-unplaced-into-zone>Place in zone…</button>` : ""}
+      </div>
       <div class="unplaced-device-list">${unplaced.map((device) => `
         <div class="unplaced-device-row">
           <button type="button" class="unplaced-device-chip" data-unplaced-inspect="${escapeHtml(device.id)}">${escapeHtml(device.name)}</button>
@@ -2222,6 +3020,9 @@ function renderPhysicalList(workspace, physical) {
         </div>
       `).join("")}</div>`
     : "";
+  unplacedCard.querySelector("[data-place-unplaced-into-zone]")?.addEventListener("click", () => {
+    openZoneDevicePicker(state.selectedZoneId);
+  });
   unplacedCard.querySelectorAll("[data-unplaced-inspect]").forEach((button) => {
     button.addEventListener("click", () => {
       state.physicalSidebarTab = "details";
@@ -2230,7 +3031,8 @@ function renderPhysicalList(workspace, physical) {
   });
   unplacedCard.querySelectorAll("[data-unplaced-place]").forEach((button) => {
     button.addEventListener("click", () => {
-      state.placingDeviceId = button.dataset.unplacedPlace;
+      state.moveNode = false;
+      state.placingTarget = { type: "device", id: button.dataset.unplacedPlace };
       renderPhysical(workspace);
     });
   });
@@ -2242,37 +3044,54 @@ function refreshPhysicalView(workspace) {
   renderPhysicalScene(workspace);
 }
 
-function showRegionForm(regionId = null, initialParentId = null) {
+function showZoneForm(zoneId = null, initialParentOrPlacement = null) {
   if (!editorState.available) return;
-  const region = regionId ? state.physicalLayout.regions.find((item) => item.id === regionId) : null;
-  if (regionId && !region) return;
+  const zoneRecord = zoneId ? state.physicalLayout.zones.find((item) => item.id === zoneId) : null;
+  if (zoneId && !zoneRecord) return;
   const resolved = resolvePhysicalLayout(state.physicalLayout);
-  const descendants = region ? getDescendantRegionIds(state.physicalLayout, region.id) : new Set();
-  const parentOptions = resolved.regions.filter((item) => item.id !== region?.id && !descendants.has(item.id));
-  const parentId = region?.parentId ?? initialParentId ?? state.selectedRegionId ?? "auditorium";
-  const parent = resolved.regions.find((item) => item.id === parentId);
-  const zones = setup.site.zones ?? [];
-  const rootRegion = region?.parentId === "canvas";
-  const modal = showModal(region ? "Edit physical region" : "Create physical region", `
-    <form class="device-form region-form" data-region-form>
-    <p class="form-intro">Regions are nested rectangles. Their x/y values locate the center relative to the selected parent region's center; positive x is right and positive y is up.</p>
+  const descendants = zoneRecord ? getDescendantZoneIds(state.physicalLayout.zones, zoneRecord.id) : new Set();
+  const parentOptions = resolved.zones.filter((item) => item.id !== zoneRecord?.id && !descendants.has(item.id));
+  const initialPlacement = initialParentOrPlacement && typeof initialParentOrPlacement === "object"
+    ? initialParentOrPlacement
+    : null;
+  const initialParentId = typeof initialParentOrPlacement === "string"
+    ? initialParentOrPlacement
+    : initialPlacement?.parentId ?? null;
+  const parentId = zoneRecord?.parentId ?? initialParentId ?? state.selectedZoneId ?? "auditorium";
+  const parent = resolved.zones.find((item) => item.id === parentId);
+  const newDefaults = !zoneRecord
+    ? initialPlacement
+      ? computeNewZoneDefaults(resolved, parentId, initialPlacement.x ?? 0, initialPlacement.y ?? 0)
+      : {
+          parentId,
+          x: 0,
+          y: 0,
+          width: roundToTenth((parent?.width ?? 10) / 2),
+          height: roundToTenth((parent?.height ?? 10) / 2)
+        }
+    : null;
+  const siteZones = setup.site.zones ?? [];
+  const rootZone = zoneRecord?.parentId === "canvas";
+  const modal = showModal(zoneRecord ? "Edit physical zone" : "Create physical zone", `
+    <form class="device-form zone-form" data-zone-form>
+    <p class="form-intro">Zones are nested floor-plan rectangles. Their x/y values locate the center relative to the selected parent zone's center; positive x is right and positive y is up.</p>
     <div class="form-grid">
-      <label>Region name<input name="label" required maxlength="100" value="${escapeHtml(region?.label ?? "")}" placeholder="e.g. Camera platform"></label>
-      ${rootRegion
-        ? `<label>Parent<input value="Canvas (root region)" disabled><input type="hidden" name="parentId" value="canvas"></label>`
-        : `<label>Parent region<select name="parentId" required>${parentOptions.map((item) => `<option value="${escapeHtml(item.id)}" ${item.id === parentId ? "selected" : ""}>${escapeHtml(item.label)}</option>`).join("")}</select></label>`}
-      <label>Center x (${escapeHtml(state.physicalLayout.coordinateSystem.units)})<input name="x" type="number" step="0.1" required value="${region?.x ?? 0}"></label>
-      <label>Center y (${escapeHtml(state.physicalLayout.coordinateSystem.units)})<input name="y" type="number" step="0.1" required value="${region?.y ?? 0}"></label>
-      <label>Width (${escapeHtml(state.physicalLayout.coordinateSystem.units)})<input name="width" type="number" min="0.1" step="0.1" required value="${region?.width ?? roundToTenth((parent?.width ?? 10) / 2)}"></label>
-      <label>Height (${escapeHtml(state.physicalLayout.coordinateSystem.units)})<input name="height" type="number" min="0.1" step="0.1" required value="${region?.height ?? roundToTenth((parent?.height ?? 10) / 2)}"></label>
-      <label>Site zone<select name="zone"><option value="">No zone assignment</option>${zones.map((zone) => `<option value="${escapeHtml(zone)}" ${zone === region?.zone ? "selected" : ""}>${escapeHtml(zone)}</option>`).join("")}</select></label>
+      <label>Zone name<input name="label" required maxlength="100" value="${escapeHtml(zoneRecord?.label ?? "")}" placeholder="e.g. Camera platform"></label>
+      ${rootZone
+        ? `<label>Parent<input value="Canvas (root zone)" disabled><input type="hidden" name="parentId" value="canvas"></label>`
+        : `<label>Parent zone<select name="parentId" required>${parentOptions.map((item) => `<option value="${escapeHtml(item.id)}" ${item.id === parentId ? "selected" : ""}>${escapeHtml(item.label)}</option>`).join("")}</select></label>`}
+      <label>Center x (${escapeHtml(state.physicalLayout.coordinateSystem.units)})<input name="x" type="number" step="0.1" required value="${zoneRecord?.x ?? newDefaults.x}"></label>
+      <label>Center y (${escapeHtml(state.physicalLayout.coordinateSystem.units)})<input name="y" type="number" step="0.1" required value="${zoneRecord?.y ?? newDefaults.y}"></label>
+      <label>Width (${escapeHtml(state.physicalLayout.coordinateSystem.units)})<input name="width" type="number" min="0.1" step="0.1" required value="${zoneRecord?.width ?? newDefaults.width}"></label>
+      <label>Height (${escapeHtml(state.physicalLayout.coordinateSystem.units)})<input name="height" type="number" min="0.1" step="0.1" required value="${zoneRecord?.height ?? newDefaults.height}"></label>
+      <label>Mapped site zone<select name="zone"><option value="">No zone filter mapping</option>${siteZones.map((item) => `<option value="${escapeHtml(item)}" ${item === zoneRecord?.zone ? "selected" : ""}>${escapeHtml(item)}</option>`).join("")}</select></label>
     </div>
-    <p class="muted-copy">The full region must fit inside its parent. Resizing or moving a parent is rejected if its child regions or device placements no longer fit.</p>
+    <p class="muted-copy">The full zone must fit inside its parent. Resizing or moving a parent is rejected if its child zones, passive objects, or device placements no longer fit.</p>
     <div class="form-error" id="device-form-errors" role="alert" hidden></div>
     <div class="form-actions"><button type="button" class="secondary-button" data-cancel-form>Cancel</button><button type="submit" class="primary-button">Save to local config</button></div>
     </form>
   `);
-  const form = modal.querySelector("[data-region-form]");
+  const form = modal.querySelector("[data-zone-form]");
   form.addEventListener("input", () => markDeviceFormDirty(form));
   form.addEventListener("change", () => markDeviceFormDirty(form));
   modal.querySelector("[data-cancel-form]").addEventListener("click", () => closeModal());
@@ -2280,8 +3099,8 @@ function showRegionForm(regionId = null, initialParentId = null) {
     event.preventDefault();
     if (editorState.saving) return;
     const updated = {
-      ...(region ?? {}),
-      id: region?.id ?? createRegionId(form.elements.label.value),
+      ...(zoneRecord ?? {}),
+      id: zoneRecord?.id ?? createZoneId(form.elements.label.value),
       label: form.elements.label.value.trim(),
       parentId: form.elements.parentId.value,
       x: Number(form.elements.x.value),
@@ -2289,15 +3108,15 @@ function showRegionForm(regionId = null, initialParentId = null) {
       width: Number(form.elements.width.value),
       height: Number(form.elements.height.value)
     };
-    const zone = form.elements.zone.value;
-    if (zone) updated.zone = zone;
+    const mappedZone = form.elements.zone.value;
+    if (mappedZone) updated.zone = mappedZone;
     else delete updated.zone;
 
     const nextPhysical = structuredClone(state.physicalLayout);
-    if (region) {
-      nextPhysical.regions = nextPhysical.regions.map((item) => item.id === region.id ? updated : item);
+    if (zoneRecord) {
+      nextPhysical.zones = nextPhysical.zones.map((item) => item.id === zoneRecord.id ? updated : item);
     } else {
-      nextPhysical.regions.push(updated);
+      nextPhysical.zones.push(updated);
     }
     try {
       resolvePhysicalLayout(nextPhysical);
@@ -2307,39 +3126,213 @@ function showRegionForm(regionId = null, initialParentId = null) {
     }
 
     const nextLogical = {
-    ...structuredClone(logicalLayout),
-    positions: { ...state.logicalPositions }
+      ...structuredClone(logicalLayout),
+      positions: { ...state.logicalPositions }
     };
     const saved = await persistConfiguration(setup, nextLogical, nextPhysical, form);
     if (saved) {
-    const afterSave = form._afterSave;
-    form._afterSave = null;
-    setCanvasSelection([{ type: "region", id: updated.id }]);
-    if (afterSave) afterSave();
-    else renderApp();
+      const afterSave = form._afterSave;
+      form._afterSave = null;
+      setCanvasSelection([{ type: "zone", id: updated.id }]);
+      if (afterSave) afterSave();
+      else renderApp();
     }
   });
 }
 
-function getDescendantRegionIds(layout, parentId) {
-  const descendants = new Set();
-  const pending = [parentId];
-  while (pending.length) {
-    const currentId = pending.pop();
-    for (const region of layout.regions) {
-    if (region.parentId !== currentId || descendants.has(region.id)) continue;
-    descendants.add(region.id);
-    pending.push(region.id);
+function showPassiveObjectForm(passiveId = null, initialPlacement = null) {
+  if (!editorState.available) return;
+  const existing = passiveId
+    ? (state.physicalLayout.passiveObjects ?? []).find((item) => item.id === passiveId)
+    : null;
+  if (passiveId && !existing) return;
+  const resolved = resolvePhysicalLayout(state.physicalLayout);
+  const defaultParentId = existing?.parentId
+    ?? initialPlacement?.parentId
+    ?? state.selectedZoneId
+    ?? (resolved.zones.some((zone) => zone.id === "stage") ? "stage" : resolved.zones[0]?.id);
+  const defaultPreset = existing?.preset ?? (existing ? "custom" : PASSIVE_OBJECT_PRESETS[0].id);
+  const starter = PASSIVE_OBJECT_PRESETS.find((item) => item.id === defaultPreset) ?? PASSIVE_OBJECT_PRESETS[0];
+  const units = state.physicalLayout.coordinateSystem.units;
+  const initialLabel = existing?.label ?? starter.label;
+  const initialShape = existing?.shape ?? starter.shape;
+  const initialWidth = existing?.width ?? starter.width;
+  const initialHeight = existing?.height ?? starter.height;
+  const initialRotation = existing?.rotation ?? 0;
+  const initialParent = resolved.zones.find((zone) => zone.id === defaultParentId);
+  const initialBounds = getRotatedBounds(initialWidth, initialHeight, initialRotation);
+  const clampCoord = (value, maxHalf) => roundToTenth(clamp(value, -Math.max(0, maxHalf), Math.max(0, maxHalf)));
+  const initialX = existing?.x ?? (initialPlacement && initialParent
+    ? clampCoord(initialPlacement.x, initialParent.width / 2 - initialBounds.width / 2)
+    : 0);
+  const initialY = existing?.y ?? (initialPlacement && initialParent
+    ? clampCoord(initialPlacement.y, initialParent.height / 2 - initialBounds.height / 2)
+    : 0);
+
+  const modal = showModal(existing ? "Edit passive object" : "Add passive physical object", `
+    <form class="device-form passive-object-form" data-passive-object-form>
+      <p class="form-intro">Passive objects (e.g., Piano, Drum Set, Pulpit) provide stage/room reference for mic placement. They live only on the Physical floor plan and have no signal ports.</p>
+      ${!existing ? `
+        <div class="preset-picker" role="group" aria-label="Quick object presets">
+          <span class="field-label">Quick presets</span>
+          <div class="preset-chip-row">
+            ${PASSIVE_OBJECT_PRESETS.map((preset) => `
+              <button type="button" class="preset-chip ${preset.id === defaultPreset ? "active" : ""}" data-passive-preset="${escapeHtml(preset.id)}">${escapeHtml(preset.label)}</button>
+            `).join("")}
+          </div>
+        </div>
+      ` : ""}
+      <input type="hidden" name="preset" value="${escapeHtml(defaultPreset)}">
+      <div class="form-grid">
+        <label>Label<input name="label" required maxlength="80" value="${escapeHtml(initialLabel)}" placeholder="e.g. Grand Piano"></label>
+        <label>Shape
+          <select name="shape" required>
+            <option value="piano" ${initialShape === "piano" ? "selected" : ""}>Grand Piano silhouette</option>
+            <option value="drums" ${initialShape === "drums" ? "selected" : ""}>Drum Set silhouette</option>
+            <option value="rect" ${initialShape === "rect" ? "selected" : ""}>Rectangle</option>
+            <option value="ellipse" ${initialShape === "ellipse" ? "selected" : ""}>Ellipse / Circle</option>
+          </select>
+        </label>
+        <label>Parent zone
+          <select name="parentId" required>
+            ${resolved.zones.map((zone) => `<option value="${escapeHtml(zone.id)}" ${zone.id === defaultParentId ? "selected" : ""}>${escapeHtml(zone.label)}</option>`).join("")}
+          </select>
+        </label>
+        <label>Rotation (°)
+          <div class="rotation-input-row">
+            <input name="rotation" type="number" step="15" value="${initialRotation}">
+            <button type="button" class="secondary-button" data-rotate-90 title="Rotate 90° clockwise">+90°</button>
+          </div>
+        </label>
+        <label>Center x (${escapeHtml(units)})<input name="x" type="number" step="0.1" required value="${initialX}"></label>
+        <label>Center y (${escapeHtml(units)})<input name="y" type="number" step="0.1" required value="${initialY}"></label>
+        <label>Width (${escapeHtml(units)})<input name="width" type="number" min="0.5" step="0.1" required value="${initialWidth}"></label>
+        <label>Height (${escapeHtml(units)})<input name="height" type="number" min="0.5" step="0.1" required value="${initialHeight}"></label>
+      </div>
+      <label class="form-wide">Notes<textarea name="notes" rows="2" placeholder="Optional stage/mic context (e.g. lid half-stick, drum shield)">${escapeHtml(existing?.notes ?? "")}</textarea></label>
+      <div class="form-error" id="device-form-errors" role="alert" hidden></div>
+      <div class="form-actions"><button type="button" class="secondary-button" data-cancel-form>Cancel</button><button type="submit" class="primary-button">${existing ? "Save changes" : "Add to floor plan"}</button></div>
+    </form>
+  `);
+  const form = modal.querySelector("[data-passive-object-form]");
+  form.addEventListener("input", () => markDeviceFormDirty(form));
+  form.addEventListener("change", () => markDeviceFormDirty(form));
+  modal.querySelector("[data-cancel-form]").addEventListener("click", () => closeModal());
+  form.querySelector("[data-rotate-90]")?.addEventListener("click", () => {
+    const current = Number(form.elements.rotation.value) || 0;
+    form.elements.rotation.value = ((current + 90) % 360 + 360) % 360;
+    markDeviceFormDirty(form);
+  });
+  form.querySelectorAll("[data-passive-preset]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const preset = PASSIVE_OBJECT_PRESETS.find((item) => item.id === button.dataset.passivePreset);
+      if (!preset) return;
+      form.querySelectorAll("[data-passive-preset]").forEach((chip) => chip.classList.toggle("active", chip === button));
+      form.elements.preset.value = preset.id;
+      form.elements.label.value = preset.id === "custom" ? "" : preset.label;
+      form.elements.shape.value = preset.shape;
+      form.elements.width.value = preset.width;
+      form.elements.height.value = preset.height;
+      const parent = resolved.zones.find((zone) => zone.id === form.elements.parentId.value);
+      if (parent) {
+        const bounds = getRotatedBounds(preset.width, preset.height, Number(form.elements.rotation.value) || 0);
+        form.elements.x.value = clampCoord(Number(form.elements.x.value) || 0, parent.width / 2 - bounds.width / 2);
+        form.elements.y.value = clampCoord(Number(form.elements.y.value) || 0, parent.height / 2 - bounds.height / 2);
+      }
+      if (preset.id === "custom") form.elements.label.focus();
+      markDeviceFormDirty(form);
+    });
+  });
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (editorState.saving) return;
+    const label = form.elements.label.value.trim();
+    const notes = form.elements.notes.value.trim();
+    const rotation = Number(form.elements.rotation.value) || 0;
+    const updated = {
+      id: existing?.id ?? createPassiveObjectId(label),
+      label,
+      parentId: form.elements.parentId.value,
+      x: Number(form.elements.x.value),
+      y: Number(form.elements.y.value),
+      width: Number(form.elements.width.value),
+      height: Number(form.elements.height.value),
+      shape: form.elements.shape.value
+    };
+    const presetVal = form.elements.preset.value;
+    if (presetVal && presetVal !== "custom") updated.preset = presetVal;
+    if (rotation !== 0) updated.rotation = rotation;
+    if (notes) updated.notes = notes;
+
+    const nextPhysical = structuredClone(state.physicalLayout);
+    nextPhysical.passiveObjects = Array.isArray(nextPhysical.passiveObjects) ? nextPhysical.passiveObjects : [];
+    if (existing) {
+      nextPhysical.passiveObjects = nextPhysical.passiveObjects.map((item) => item.id === existing.id ? updated : item);
+    } else {
+      nextPhysical.passiveObjects.push(updated);
     }
-  }
-  return descendants;
+    try {
+      resolvePhysicalLayout(nextPhysical);
+    } catch (error) {
+      showFormErrors(form, [error.message]);
+      return;
+    }
+
+    const nextLogical = {
+      ...structuredClone(logicalLayout),
+      positions: { ...state.logicalPositions }
+    };
+    const saved = await persistConfiguration(setup, nextLogical, nextPhysical, form);
+    if (saved) {
+      const afterSave = form._afterSave;
+      form._afterSave = null;
+      setCanvasSelection([{ type: "passive", id: updated.id }]);
+      if (afterSave) afterSave();
+      else renderApp();
+    }
+  });
 }
 
-function createRegionId(label) {
-  const base = label.toLowerCase().trim().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "new_region";
+function deletePassiveObject(passiveId) {
+  const existing = (state.physicalLayout.passiveObjects ?? []).find((item) => item.id === passiveId);
+  if (!existing) return;
+  const modal = showModal(`Delete ${existing.label}?`, `
+    <p>This removes the passive object <strong>${escapeHtml(existing.label)}</strong> from the Physical floor plan. Active AV equipment and wiring topology are not affected.</p>
+    <div class="form-actions"><button type="button" class="secondary-button" data-cancel-delete>Cancel</button><button type="button" class="danger-button" data-confirm-delete>Delete object</button></div>
+  `);
+  modal.querySelector("[data-cancel-delete]").addEventListener("click", () => closeModal());
+  modal.querySelector("[data-confirm-delete]").addEventListener("click", async (event) => {
+    event.currentTarget.disabled = true;
+    const nextPhysical = structuredClone(state.physicalLayout);
+    nextPhysical.passiveObjects = (nextPhysical.passiveObjects ?? []).filter((item) => item.id !== passiveId);
+    const nextLogical = {
+      ...structuredClone(logicalLayout),
+      positions: { ...state.logicalPositions }
+    };
+    const saved = await persistConfiguration(setup, nextLogical, nextPhysical);
+    if (saved) {
+      setCanvasSelection([]);
+      renderApp();
+    }
+  });
+}
+
+function createZoneId(label) {
+  const base = label.toLowerCase().trim().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "new_zone";
   let candidate = base;
   let suffix = 2;
-  while (candidate === "canvas" || state.physicalLayout.regions.some((region) => region.id === candidate)) {
+  while (candidate === "canvas" || state.physicalLayout.zones.some((zone) => zone.id === candidate)) {
+    candidate = `${base}_${suffix++}`;
+  }
+  return candidate;
+}
+
+function createPassiveObjectId(label) {
+  const base = label.toLowerCase().trim().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "passive_object";
+  let candidate = base;
+  let suffix = 2;
+  while ((state.physicalLayout.passiveObjects ?? []).some((item) => item.id === candidate)) {
     candidate = `${base}_${suffix++}`;
   }
   return candidate;
@@ -2352,8 +3345,13 @@ function renderInspector(inspector) {
     bindInspectorActions(inspector);
     return;
   }
-  if (state.selectedRegionId) {
-    inspector.innerHTML = renderRegionInspector(state.selectedRegionId);
+  if (state.selectedZoneId) {
+    inspector.innerHTML = renderZoneInspector(state.selectedZoneId);
+    bindInspectorActions(inspector);
+    return;
+  }
+  if (state.selectedPassiveObjectId) {
+    inspector.innerHTML = renderPassiveObjectInspector(state.selectedPassiveObjectId);
     bindInspectorActions(inspector);
     return;
   }
@@ -2370,7 +3368,7 @@ function renderInspector(inspector) {
   if (!device) {
     inspector.innerHTML = `
       <div class="inspector-empty"><span class="empty-orbit" aria-hidden="true">＋</span><p class="eyebrow">INSPECT DETAILS</p>
-        <h2>Select a node</h2><p>Choose an inventory row or a node on either map to see ports, host relationships, and connected signals.</p>
+        <h2>Select a node</h2><p>Choose an inventory row or an item on either map to see ports, zones, host relationships, and connected signals.</p>
       </div>
     `;
     return;
@@ -2379,6 +3377,7 @@ function renderInspector(inspector) {
   const connections = setup.connections.filter((item) =>
     endpointDeviceId(item.from) === device.id || endpointDeviceId(item.to) === device.id
   );
+  const transportedConnections = setup.connections.filter((item) => item.viaDeviceId === device.id);
   const connectedPortIds = new Set(
     connections.flatMap((item) => {
       const ids = [];
@@ -2392,17 +3391,22 @@ function renderInspector(inspector) {
     : "";
   const hostDevice = device.hostDeviceId ? deviceById.get(device.hostDeviceId) : null;
   const hostPortById = new Map((hostDevice?.ports ?? []).map((port) => [port.id, port]));
+  const hostedApps = device.entityType === "device"
+    ? (setup.softwareEndpoints ?? []).filter((endpoint) => endpoint.hostDeviceId === device.id)
+    : [];
   const hostingLines = hostDevice
     ? `<div class="detail-line"><span>Runs on</span><strong><button type="button" class="inline-jump-link" data-jump-entity="${escapeHtml(hostDevice.id)}">${escapeHtml(hostDevice.name)} ↗</button></strong></div>`
-    : device.entityType === "service"
-      ? `<div class="detail-line"><span>Endpoint type</span><strong>External service</strong></div>`
-      : "";
+    : hostedApps.length
+      ? `<div class="detail-line"><span>Hosts</span><strong>${hostedApps.map((app) => `<button type="button" class="inline-jump-link" data-jump-entity="${escapeHtml(app.id)}">${escapeHtml(app.name)} ↗</button>`).join(", ")}</strong></div>`
+      : device.entityType === "service"
+        ? `<div class="detail-line"><span>Endpoint type</span><strong>External service</strong></div>`
+        : "";
   const placement = device.entityType === "device" ? state.physicalLayout.placements[device.id] : null;
-  const placementRegion = placement ? state.physicalLayout.regions.find((item) => item.id === placement.parentId) : null;
+  const placementZone = placement ? state.physicalLayout.zones.find((item) => item.id === placement.parentId) : null;
   const placementLine = device.entityType === "device"
     ? placement
-      ? `<div class="detail-line"><span>Floor plan</span><strong>${escapeHtml(placementRegion?.label ?? placement.parentId)} (${placement.x}, ${placement.y} ${escapeHtml(state.physicalLayout.coordinateSystem.units)})</strong></div>`
-      : `<div class="detail-line"><span>Floor plan</span><strong>Not placed</strong></div>`
+      ? `<div class="detail-line"><span>Floor plan</span><strong data-live-floor-plan="${escapeHtml(device.id)}">${escapeHtml(placementZone?.label ?? placement.parentId)} (${placement.x}, ${placement.y} ${escapeHtml(state.physicalLayout.coordinateSystem.units)})</strong></div>`
+      : `<div class="detail-line"><span>Floor plan</span><strong data-live-floor-plan="${escapeHtml(device.id)}">Not placed</strong></div>`
     : "";
   const entityTitle = device.entityType === "device" ? "DEVICE GROUP" : `${titleCase(device.entityType)} ENDPOINT`;
   const hasManyPorts = device.ports.length > 8;
@@ -2423,7 +3427,7 @@ function renderInspector(inspector) {
   inspector.innerHTML = `
     <div class="inspector-head"><div><p class="eyebrow">${escapeHtml(entityTitle)} · ${escapeHtml(device.id)}</p><h2>${escapeHtml(device.name)}</h2></div><span class="category-pill category-${safeClass(device.category)}">${escapeHtml(titleCase(device.category))}</span></div>
     <div class="detail-lines">
-      <div class="detail-line"><span>Location</span><strong>${device.category === "converter" ? `Inline · ${escapeHtml(device.zone)}` : escapeHtml(device.zone)}</strong></div>
+      <div class="detail-line"><span>Zone</span><strong>${escapeHtml(device.zone)}</strong></div>
       ${device.model ? `<div class="detail-line"><span>Model</span><strong>${escapeHtml(device.model)}</strong></div>` : ""}
       ${quantityLine}
       ${hostingLines}
@@ -2433,18 +3437,29 @@ function renderInspector(inspector) {
     <div class="inspector-actions">
       ${editorState.available && device.entityType === "device" ? `<button type="button" class="primary-button" data-action="edit-device">Edit device</button>` : ""}
       ${editorState.available && device.entityType === "device" && state.page === "physical" && !placement ? `<button type="button" class="secondary-button" data-action="start-place-device">Place on map</button>` : ""}
-      <button type="button" class="secondary-button" data-trace="upstream">Trace upstream</button>
-      <button type="button" class="secondary-button" data-trace="downstream">Trace downstream</button>
-      ${state.page !== "inventory" && (state.page === "logical" || placement) ? `<button type="button" class="secondary-button ${state.moveNode ? "active-toggle" : ""}" data-action="move-node" aria-pressed="${state.moveNode}">${state.moveNode ? "Finish move" : "Move node"}</button>` : ""}
+      ${transportedConnections.length && !connections.length
+        ? `<button type="button" class="secondary-button" data-trace="transport">Trace transported signals</button>`
+        : `<button type="button" class="secondary-button" data-trace="upstream">Trace upstream</button>
+      <button type="button" class="secondary-button" data-trace="downstream">Trace downstream</button>`}
+      ${state.page === "logical" ? `<button type="button" class="secondary-button ${state.moveNode ? "active-toggle" : ""}" data-action="move-node" aria-pressed="${state.moveNode}">${state.moveNode ? "Finish move" : "Move node"}</button>` : ""}
       ${editorState.available && device.entityType === "device" ? `<button type="button" class="danger-button" data-action="delete-device">Delete</button>` : ""}
       ${state.traceConnectionIds.size ? `<button type="button" class="text-button" data-action="clear-trace">Clear trace</button>` : ""}
     </div>
-    <div class="inspector-section"><div class="section-title"><h3>Connected signals</h3><span>${connections.length}</span></div>
-      ${connections.length ? `<ul class="connection-list">${connections.map((item) => `
+    ${connections.length || !transportedConnections.length ? `<div class="inspector-section"><div class="section-title"><h3>Connected signals</h3><span>${connections.length}</span></div>
+      ${connections.length ? `<ul class="connection-list">${connections.map((item) => {
+        const viaName = item.viaDeviceId ? deviceById.get(item.viaDeviceId)?.name : null;
+        return `
+        <li><button type="button" data-connection-select="${escapeHtml(item.id)}"${item.notes ? ` title="${escapeHtml(item.notes)}"` : ""}><span class="protocol-dot ${protocolClass(item.protocol)}"></span>
+          <span><strong>${escapeHtml(item.protocol)}${viaName ? ` · via ${escapeHtml(viaName)}` : ""}</strong><small>${escapeHtml(formatEndpointDisplay(item.from))} → ${escapeHtml(formatEndpointDisplay(item.to))}</small></span><span class="arrow">↗</span></button></li>
+      `;
+      }).join("")}</ul>` : `<p class="muted-copy">No connections configured.</p>`}
+    </div>` : ""}
+    ${transportedConnections.length ? `<div class="inspector-section"><div class="section-title"><h3>Transported signals</h3><span>${transportedConnections.length}</span></div>
+      <ul class="connection-list">${transportedConnections.map((item) => `
         <li><button type="button" data-connection-select="${escapeHtml(item.id)}"${item.notes ? ` title="${escapeHtml(item.notes)}"` : ""}><span class="protocol-dot ${protocolClass(item.protocol)}"></span>
           <span><strong>${escapeHtml(item.protocol)}</strong><small>${escapeHtml(formatEndpointDisplay(item.from))} → ${escapeHtml(formatEndpointDisplay(item.to))}</small></span><span class="arrow">↗</span></button></li>
-      `).join("")}</ul>` : `<p class="muted-copy">No connections configured.</p>`}
-    </div>
+      `).join("")}</ul>
+    </div>` : ""}
     <div class="inspector-section"><div class="section-title"><h3>Ports</h3><span>${visiblePorts.length === device.ports.length ? device.ports.length : `${visiblePorts.length} of ${device.ports.length}`}</span></div>
       ${hasManyPorts ? `
         <div class="inspector-port-controls">
@@ -2466,25 +3481,75 @@ function renderInspector(inspector) {
   bindInspectorActions(inspector);
 }
 
-function renderRegionInspector(regionId) {
-  const region = state.physicalLayout.regions.find((item) => item.id === regionId);
-  if (!region) return `<div class="inspector-empty"><h2>Region not found</h2></div>`;
+function renderZoneInspector(zoneId) {
+  const zoneRecord = state.physicalLayout.zones.find((item) => item.id === zoneId);
+  if (!zoneRecord) return `<div class="inspector-empty"><h2>Zone not found</h2></div>`;
   const resolved = resolvePhysicalLayout(state.physicalLayout);
-  const parent = region.parentId === "canvas" ? null : resolved.regions.find((item) => item.id === region.parentId);
-  const childCount = state.physicalLayout.regions.filter((item) => item.parentId === region.id).length;
-  const placementCount = Object.values(state.physicalLayout.placements).filter((placement) => placement.parentId === region.id).length;
+  const parent = zoneRecord.parentId === "canvas" ? null : resolved.zones.find((item) => item.id === zoneRecord.parentId);
+  const childCount = state.physicalLayout.zones.filter((item) => item.parentId === zoneRecord.id).length;
+  const zoneDevices = Object.entries(state.physicalLayout.placements)
+    .filter(([deviceId, placement]) => placement.parentId === zoneRecord.id && isPhysicalFloorPlanDevice(deviceById.get(deviceId)))
+    .map(([deviceId]) => deviceById.get(deviceId))
+    .filter(Boolean)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const passiveCount = (state.physicalLayout.passiveObjects ?? []).filter((item) => item.parentId === zoneRecord.id).length;
   const units = state.physicalLayout.coordinateSystem.units;
   return `
-    <div class="inspector-head"><div><p class="eyebrow">PHYSICAL REGION · ${escapeHtml(region.id)}</p><h2>${escapeHtml(region.label)}</h2></div><span class="category-pill">Region</span></div>
+    <div class="inspector-head"><div><p class="eyebrow">PHYSICAL ZONE · ${escapeHtml(zoneRecord.id)}</p><h2>${escapeHtml(zoneRecord.label)}</h2></div><span class="category-pill">Zone</span></div>
     <div class="detail-lines">
-      <div class="detail-line"><span>Parent region</span><strong>${escapeHtml(parent?.label ?? "Canvas (root)")}</strong></div>
-      <div class="detail-line"><span>Center relative to parent</span><strong>x ${region.x}, y ${region.y} ${escapeHtml(units)}</strong></div>
-      <div class="detail-line"><span>Dimensions</span><strong>${region.width} × ${region.height} ${escapeHtml(units)}</strong></div>
-      ${region.zone ? `<div class="detail-line"><span>Site zone</span><strong>${escapeHtml(region.zone)}</strong></div>` : ""}
-      <div class="detail-line"><span>Nested contents</span><strong>${childCount} child regions · ${placementCount} device groups</strong></div>
+      <div class="detail-line"><span>Parent zone</span><strong data-live-parent="zone:${escapeHtml(zoneRecord.id)}">${escapeHtml(parent?.label ?? "Canvas (root)")}</strong></div>
+      <div class="detail-line"><span>Center relative to parent</span><strong data-live-coords="zone:${escapeHtml(zoneRecord.id)}">x ${zoneRecord.x}, y ${zoneRecord.y} ${escapeHtml(units)}</strong></div>
+      <div class="detail-line"><span>Dimensions</span><strong>${zoneRecord.width} × ${zoneRecord.height} ${escapeHtml(units)}</strong></div>
+      ${zoneRecord.zone ? `<div class="detail-line"><span>Mapped site zone</span><strong>${escapeHtml(zoneRecord.zone)}</strong></div>` : ""}
+      <div class="detail-line"><span>Nested contents</span><strong>${childCount} child zones · ${zoneDevices.length} devices${passiveCount ? ` · ${passiveCount} passive` : ""}</strong></div>
     </div>
     <div class="inspector-actions">
-      ${editorState.available ? `<button type="button" class="primary-button" data-action="edit-region">Edit region</button><button type="button" class="secondary-button" data-action="add-child-region">Add child region</button>` : ""}
+      ${editorState.available ? `<button type="button" class="primary-button" data-action="place-devices-in-zone">＋ Place devices</button>` : ""}
+      ${editorState.available && zoneDevices.length >= 2 ? `<button type="button" class="secondary-button" data-action="tidy-zone-devices">Tidy layout</button>` : ""}
+      ${editorState.available ? `<button type="button" class="secondary-button" data-action="edit-zone">Edit zone</button>` : ""}
+      ${editorState.available ? `<button type="button" class="secondary-button" data-action="add-child-zone">Add child zone</button><button type="button" class="secondary-button" data-action="add-passive-in-zone">＋ Add passive object</button>` : ""}
+      <button type="button" class="text-button" data-action="clear-selection">Clear selection</button>
+    </div>
+    <div class="inspector-section">
+      <div class="section-title"><h3>Devices in this zone</h3><span>${zoneDevices.length}</span></div>
+      ${zoneDevices.length ? `<ul class="zone-device-list">${zoneDevices.map((device) => `
+        <li class="zone-device-row">
+          <button type="button" class="zone-device-jump" data-jump-physical-device="${escapeHtml(device.id)}">
+            <span class="device-index">${escapeHtml(physicalShortLabel(device))}</span>
+            <span>${escapeHtml(device.name)}${device.quantity > 1 ? ` ×${device.quantity}` : ""}</span>
+          </button>
+          ${editorState.available ? `<button type="button" class="zone-device-remove" data-unplace-device="${escapeHtml(device.id)}" title="Remove ${escapeHtml(device.name)} from floor plan" aria-label="Remove ${escapeHtml(device.name)} from floor plan">×</button>` : ""}
+        </li>
+      `).join("")}</ul>` : `<p class="muted-copy">No physical devices placed directly in this zone yet.</p>`}
+    </div>
+  `;
+}
+
+function renderPassiveObjectInspector(passiveId) {
+  const item = (state.physicalLayout.passiveObjects ?? []).find((candidate) => candidate.id === passiveId);
+  if (!item) return `<div class="inspector-empty"><h2>Object not found</h2></div>`;
+  const parent = state.physicalLayout.zones.find((zone) => zone.id === item.parentId);
+  const units = state.physicalLayout.coordinateSystem.units;
+  const shapeLabel = {
+    piano: "Grand Piano silhouette",
+    drums: "Drum Set silhouette",
+    rect: "Rectangle",
+    ellipse: "Ellipse / Circle"
+  }[item.shape ?? "rect"] ?? titleCase(item.shape ?? "rect");
+  return `
+    <div class="inspector-head"><div><p class="eyebrow">PASSIVE OBJECT · ${escapeHtml(item.id)}</p><h2>${escapeHtml(item.label)}</h2></div><span class="category-pill category-passive">Passive</span></div>
+    <div class="detail-lines">
+      <div class="detail-line"><span>Parent zone</span><strong data-live-parent="passive:${escapeHtml(item.id)}">${escapeHtml(parent?.label ?? item.parentId)}</strong></div>
+      <div class="detail-line"><span>Center relative to parent</span><strong data-live-coords="passive:${escapeHtml(item.id)}">x ${item.x}, y ${item.y} ${escapeHtml(units)}</strong></div>
+      <div class="detail-line"><span>Dimensions</span><strong>${item.width} × ${item.height} ${escapeHtml(units)}</strong></div>
+      <div class="detail-line"><span>Shape</span><strong>${escapeHtml(shapeLabel)}</strong></div>
+      ${item.rotation ? `<div class="detail-line"><span>Rotation</span><strong>${item.rotation}°</strong></div>` : ""}
+    </div>
+    ${item.notes ? `<p class="notes-block">${escapeHtml(item.notes)}</p>` : ""}
+    <p class="muted-copy">Physical floor-plan reference only · no signal ports or connections.</p>
+    <div class="inspector-actions">
+      ${editorState.available ? `<button type="button" class="primary-button" data-action="edit-passive-object">Edit object</button>` : ""}
+      ${editorState.available ? `<button type="button" class="danger-button" data-action="delete-passive-object">Delete</button>` : ""}
       <button type="button" class="text-button" data-action="clear-selection">Clear selection</button>
     </div>
   `;
@@ -2493,22 +3558,29 @@ function renderRegionInspector(regionId) {
 function renderMultiObjectInspector(objects) {
   const units = state.physicalLayout.coordinateSystem.units;
   const items = objects.map(({ type, id }) => {
-    if (type === "region") {
-      const region = state.physicalLayout.regions.find((item) => item.id === id);
-      if (!region) return "";
-      const parent = region.parentId === "canvas"
+    if (type === "zone") {
+      const zoneRecord = state.physicalLayout.zones.find((item) => item.id === id);
+      if (!zoneRecord) return "";
+      const parent = zoneRecord.parentId === "canvas"
         ? "Canvas (root)"
-        : state.physicalLayout.regions.find((item) => item.id === region.parentId)?.label ?? region.parentId;
-      return `<li><strong>${escapeHtml(region.label)}</strong><small>Region · parent ${escapeHtml(parent)} · center (${region.x}, ${region.y}) ${escapeHtml(units)} · ${region.width} × ${region.height} ${escapeHtml(units)}${region.zone ? ` · ${escapeHtml(region.zone)}` : ""}</small></li>`;
+        : state.physicalLayout.zones.find((item) => item.id === zoneRecord.parentId)?.label ?? zoneRecord.parentId;
+      return `<li><strong>${escapeHtml(zoneRecord.label)}</strong><small>Zone · parent ${escapeHtml(parent)} · center (${zoneRecord.x}, ${zoneRecord.y}) ${escapeHtml(units)} · ${zoneRecord.width} × ${zoneRecord.height} ${escapeHtml(units)}${zoneRecord.zone ? ` · ${escapeHtml(zoneRecord.zone)}` : ""}</small></li>`;
+    }
+    if (type === "passive") {
+      const item = (state.physicalLayout.passiveObjects ?? []).find((candidate) => candidate.id === id);
+      if (!item) return "";
+      const parent = state.physicalLayout.zones.find((zone) => zone.id === item.parentId)?.label ?? item.parentId;
+      return `<li><strong>${escapeHtml(item.label)}</strong><small>Passive object · zone ${escapeHtml(parent)} · center (${item.x}, ${item.y}) ${escapeHtml(units)} · ${item.width} × ${item.height} ${escapeHtml(units)}${item.notes ? ` · ${escapeHtml(item.notes)}` : ""}</small></li>`;
     }
     if (type === "connection") {
       const connection = setup.connections.find((item) => item.id === id);
       if (!connection) return "";
-      return `<li><strong>${escapeHtml(connection.id)} · ${escapeHtml(connection.protocol)}</strong><small>Connection · ${escapeHtml(connection.from)} → ${escapeHtml(connection.to)} · ${escapeHtml(titleCase(connection.medium))} · ${connection.domains.map((domain) => escapeHtml(domain)).join(", ")}${connection.notes ? ` · ${escapeHtml(connection.notes)}` : ""}</small></li>`;
+      const viaName = connection.viaDeviceId ? deviceById.get(connection.viaDeviceId)?.name : null;
+      return `<li><strong>${escapeHtml(connection.id)} · ${escapeHtml(connection.protocol)}</strong><small>Connection · ${escapeHtml(connection.from)} → ${escapeHtml(connection.to)} · ${escapeHtml(titleCase(connection.medium))}${viaName ? ` · via ${escapeHtml(viaName)}` : ""} · ${connection.domains.map((domain) => escapeHtml(domain)).join(", ")}${connection.notes ? ` · ${escapeHtml(connection.notes)}` : ""}</small></li>`;
     }
     const device = entityById.get(id);
     if (!device) return "";
-    const location = device.category === "converter" ? `Inline · ${device.zone}` : device.zone;
+    const location = device.zone;
     const portProperties = device.ports.map((port) =>
       `${port.label} (${port.direction}, ${port.protocol})${port.hostPortId ? `, host port ${port.hostPortId}` : ""}`
     ).join("; ");
@@ -2531,11 +3603,13 @@ function renderMultiObjectInspector(objects) {
 function renderConnectionInspector(connection) {
   const fromId = endpointDeviceId(connection.from);
   const toId = endpointDeviceId(connection.to);
+  const viaDevice = connection.viaDeviceId ? deviceById.get(connection.viaDeviceId) : null;
   return `
     <div class="inspector-head"><div><p class="eyebrow">CONNECTION · ${escapeHtml(connection.id)}</p><h2>${escapeHtml(connection.protocol)}</h2></div><span class="protocol-dot ${protocolClass(connection.protocol)}"></span></div>
     <div class="detail-lines">
       <div class="detail-line"><span>From</span><strong><button type="button" class="inline-jump-link" data-jump-entity="${escapeHtml(fromId)}" title="${escapeHtml(connection.from)}">${escapeHtml(formatEndpointDisplay(connection.from))} ↗</button></strong></div>
       <div class="detail-line"><span>To</span><strong><button type="button" class="inline-jump-link" data-jump-entity="${escapeHtml(toId)}" title="${escapeHtml(connection.to)}">${escapeHtml(formatEndpointDisplay(connection.to))} ↗</button></strong></div>
+      ${viaDevice ? `<div class="detail-line"><span>Transport</span><strong><button type="button" class="inline-jump-link" data-jump-physical-device="${escapeHtml(viaDevice.id)}">via ${escapeHtml(viaDevice.name)} ↗</button></strong></div>` : ""}
       <div class="detail-line"><span>Medium</span><strong>${escapeHtml(titleCase(connection.medium))}</strong></div>
       <div class="detail-line"><span>Status</span><strong>${escapeHtml(titleCase(connection.status ?? "active"))}</strong></div>
       <div class="detail-line"><span>Domains</span><strong class="domain-badges">${connection.domains.map((domain) => `<span class="domain-badge domain-${safeClass(domain)}">${escapeHtml(titleCase(domain))}</span>`).join("")}</strong></div>
@@ -2556,6 +3630,15 @@ function bindInspectorActions(inspector) {
       const target = entityById.get(targetId);
       if (!target) return;
       if (target.entityType !== "device" && state.page !== "logical") state.page = "logical";
+      selectDevice(targetId);
+    });
+  });
+  inspector.querySelectorAll("[data-jump-physical-device]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const targetId = button.dataset.jumpPhysicalDevice;
+      if (!deviceById.has(targetId)) return;
+      state.page = "physical";
+      state.physicalSidebarTab = "details";
       selectDevice(targetId);
     });
   });
@@ -2593,23 +3676,44 @@ function bindInspectorActions(inspector) {
     setCanvasSelection([]);
     renderApp();
   });
-  inspector.querySelector('[data-action="edit-region"]')?.addEventListener("click", () => {
-    showRegionForm(state.selectedRegionId);
+  inspector.querySelector('[data-action="place-devices-in-zone"]')?.addEventListener("click", () => {
+    openZoneDevicePicker(state.selectedZoneId);
   });
-  inspector.querySelector('[data-action="add-child-region"]')?.addEventListener("click", () => {
-    showRegionForm(null, state.selectedRegionId);
+  inspector.querySelector('[data-action="tidy-zone-devices"]')?.addEventListener("click", () => {
+    void tidyZoneDevices(state.selectedZoneId);
+  });
+  inspector.querySelectorAll("[data-unplace-device]").forEach((button) => {
+    button.addEventListener("click", () => {
+      void removeDevicePlacement(button.dataset.unplaceDevice);
+    });
+  });
+  inspector.querySelector('[data-action="edit-zone"]')?.addEventListener("click", () => {
+    showZoneForm(state.selectedZoneId);
+  });
+  inspector.querySelector('[data-action="add-child-zone"]')?.addEventListener("click", () => {
+    showZoneForm(null, state.selectedZoneId);
+  });
+  inspector.querySelector('[data-action="add-passive-in-zone"]')?.addEventListener("click", () => {
+    showPassiveObjectForm(null, { parentId: state.selectedZoneId, x: 0, y: 0 });
+  });
+  inspector.querySelector('[data-action="edit-passive-object"]')?.addEventListener("click", () => {
+    showPassiveObjectForm(state.selectedPassiveObjectId);
+  });
+  inspector.querySelector('[data-action="delete-passive-object"]')?.addEventListener("click", () => {
+    deletePassiveObject(state.selectedPassiveObjectId);
   });
   inspector.querySelector('[data-action="start-place-device"]')?.addEventListener("click", () => {
     if (!state.selectedDeviceId) return;
-    state.placingDeviceId = state.selectedDeviceId;
+    state.moveNode = false;
+    state.placingTarget = { type: "device", id: state.selectedDeviceId };
     renderApp();
   });
   inspector.querySelector('[data-action="move-node"]')?.addEventListener("click", () => {
     state.moveNode = !state.moveNode;
     if (!state.moveNode) flushLayoutSave();
+    renderInspector(inspector);
     const svg = document.querySelector("#logical-svg, #physical-svg");
     svg?.focus();
-    renderInspector(inspector);
   });
   inspector.querySelector('[data-action="edit-device"]')?.addEventListener("click", () => {
     showDeviceForm(state.selectedDeviceId);
@@ -2642,12 +3746,19 @@ function setCanvasSelection(objects) {
     unique.push(object);
   }
   const previousDeviceId = state.selectedDeviceId;
+  const previousPassiveId = state.selectedPassiveObjectId;
+  const previousZoneId = state.selectedZoneId;
   state.selectedCanvasObjects = unique;
   const single = unique.length === 1 ? unique[0] : null;
   state.selectedDeviceId = single?.type === "device" ? single.id : null;
   state.selectedConnectionId = single?.type === "connection" ? single.id : null;
-  state.selectedRegionId = single?.type === "region" ? single.id : null;
-  if (state.selectedDeviceId !== previousDeviceId) {
+  state.selectedZoneId = single?.type === "zone" ? single.id : null;
+  state.selectedPassiveObjectId = single?.type === "passive" ? single.id : null;
+  if (
+    state.selectedDeviceId !== previousDeviceId ||
+    state.selectedPassiveObjectId !== previousPassiveId ||
+    state.selectedZoneId !== previousZoneId
+  ) {
     state.inspectorPortSearch = "";
     state.inspectorPortFilter = "connected";
     state.moveNode = false;
@@ -2678,28 +3789,38 @@ function traceSignal(direction) {
       : null);
   if (!rootDeviceId) return;
 
-  const visited = new Set([rootDeviceId]);
   const edges = new Set();
-  const queue = [rootDeviceId];
-  while (queue.length) {
-    const current = queue.shift();
+  if (direction === "transport") {
     for (const connection of setup.connections) {
-      const from = endpointDeviceId(connection.from);
-      const to = endpointDeviceId(connection.to);
-      const follows = direction === "upstream" ? to === current : from === current;
-      if (!follows) continue;
-      edges.add(connection.id);
-      const next = direction === "upstream" ? from : to;
-      if (!visited.has(next)) {
-        visited.add(next);
-        queue.push(next);
+      if (connection.viaDeviceId === rootDeviceId) edges.add(connection.id);
+    }
+  } else {
+    const visited = new Set([rootDeviceId]);
+    const queue = [rootDeviceId];
+    while (queue.length) {
+      const current = queue.shift();
+      for (const connection of setup.connections) {
+        const from = endpointDeviceId(connection.from);
+        const to = endpointDeviceId(connection.to);
+        const follows = direction === "upstream" ? to === current : from === current;
+        if (!follows) continue;
+        edges.add(connection.id);
+        const next = direction === "upstream" ? from : to;
+        if (!visited.has(next)) {
+          visited.add(next);
+          queue.push(next);
+        }
+      }
+    }
+    if (!edges.size) {
+      for (const connection of setup.connections) {
+        if (connection.viaDeviceId === rootDeviceId) edges.add(connection.id);
       }
     }
   }
   state.traceDirection = direction;
   state.traceConnectionIds = edges;
   state.activeDomains = new Set(SIGNAL_DOMAINS);
-  const switchedToLogical = state.page !== "logical";
   state.page = "logical";
   state.logicalDetailsOpen = true;
   state.logicalNeedsFit = true;
@@ -2714,9 +3835,22 @@ function svgUnitsPerPixel(svg, dimensions) {
   return Math.max(dimensions.width / bounds.width, dimensions.height / bounds.height);
 }
 
-function prepareLogicalNodeDrag(svg, deviceId) {
+function prepareLogicalNodeDrag(svg, entityId) {
+  const unitId = getLogicalHostUnitId(entityId);
   const visibleConnections = getVisibleConnections();
-  const logicalLoopIds = getLogicalLoopConnectionIds(getLogicalEntities(setup), setup.connections);
+  const visibleIds = new Set();
+  for (const connection of visibleConnections) {
+    visibleIds.add(endpointDeviceId(connection.from));
+    visibleIds.add(endpointDeviceId(connection.to));
+  }
+  for (const endpoint of setup.softwareEndpoints) {
+    if (visibleIds.has(endpoint.id) && endpoint.hostDeviceId) visibleIds.add(endpoint.hostDeviceId);
+  }
+  const allEntities = getLogicalEntities(setup);
+  const hostedAppsByHost = getLogicalHostedAppsMap(visibleIds);
+  const enclosedAppIds = new Set([...hostedAppsByHost.values()].flat().map((app) => app.id));
+  const topLevelEntities = allEntities.filter((entity) => visibleIds.has(entity.id) && !enclosedAppIds.has(entity.id));
+  const logicalLoopIds = getLogicalLoopConnectionIds(allEntities, setup.connections);
   const pairGroups = new Map();
   for (const connection of visibleConnections) {
     const key = `${endpointDeviceId(connection.from)}->${endpointDeviceId(connection.to)}`;
@@ -2724,12 +3858,12 @@ function prepareLogicalNodeDrag(svg, deviceId) {
     pairGroups.get(key).push(connection.id);
   }
 
-  const nodeEl = svg.querySelector(`.device-node[data-device-id="${CSS.escape(deviceId)}"]`);
+  const nodeEl = svg.querySelector(`.device-node[data-device-id="${CSS.escape(unitId)}"]`);
   const wires = [];
   for (const connection of visibleConnections) {
     const sourceId = endpointDeviceId(connection.from);
     const destinationId = endpointDeviceId(connection.to);
-    if (sourceId !== deviceId && destinationId !== deviceId) continue;
+    if (getLogicalHostUnitId(sourceId) !== unitId && getLogicalHostUnitId(destinationId) !== unitId) continue;
     const groupEl = svg.querySelector(`.wire-group[data-connection-id="${CSS.escape(connection.id)}"]`);
     if (!groupEl) continue;
     const pairKey = `${sourceId}->${destinationId}`;
@@ -2742,19 +3876,12 @@ function prepareLogicalNodeDrag(svg, deviceId) {
       parallelCount: siblings.length,
       hitPath: groupEl.querySelector(".wire-hit"),
       wirePath: groupEl.querySelector(".wire"),
-      badgeEl: svg.querySelector(`.wire-badge[data-badge-connection-id="${CSS.escape(connection.id)}"]`)
+      badgeEl: svg.querySelector(`.wire-badge[data-badge-connection-id="${CSS.escape(connection.id)}"]`),
+      payloadEl: svg.querySelector(`.wire-payload-pill[data-payload-connection-id="${CSS.escape(connection.id)}"]`)
     });
   }
 
-  const hostingLinks = [];
-  for (const path of svg.querySelectorAll(".hosting-link[data-host-id][data-software-id]")) {
-    const hostId = path.dataset.hostId;
-    const softwareId = path.dataset.softwareId;
-    if (hostId !== deviceId && softwareId !== deviceId) continue;
-    hostingLinks.push({ hostId, softwareId, path });
-  }
-
-  return { deviceId, nodeEl, wires, hostingLinks };
+  return { deviceId: unitId, nodeEl, wires, routingContext: { hostedAppsByHost, topLevelEntities } };
 }
 
 function applyLogicalNodeDrag(dragState) {
@@ -2765,8 +3892,8 @@ function applyLogicalNodeDrag(dragState) {
   }
   const flowDirection = state.logicalFlowDirection;
   for (const wire of dragState.wires) {
-    const source = state.logicalPositions[wire.sourceId];
-    const destination = state.logicalPositions[wire.destinationId];
+    const source = state.logicalPositions[getLogicalHostUnitId(wire.sourceId)] ?? state.logicalPositions[wire.sourceId];
+    const destination = state.logicalPositions[getLogicalHostUnitId(wire.destinationId)] ?? state.logicalPositions[wire.destinationId];
     if (!source || !destination) continue;
     const routed = connectionPath(
       source,
@@ -2776,19 +3903,70 @@ function applyLogicalNodeDrag(dragState) {
       wire.isLoop,
       flowDirection,
       wire.parallelIndex,
-      wire.parallelCount
+      wire.parallelCount,
+      dragState.routingContext
     );
     if (wire.hitPath) wire.hitPath.setAttribute("d", routed.d);
     if (wire.wirePath) wire.wirePath.setAttribute("d", routed.d);
     if (wire.badgeEl) wire.badgeEl.setAttribute("transform", `translate(${routed.labelX} ${routed.labelY})`);
+    if (wire.payloadEl) wire.payloadEl.setAttribute("transform", `translate(${routed.labelX} ${routed.labelY})`);
   }
-  for (const link of dragState.hostingLinks) {
-    const host = state.logicalPositions[link.hostId];
-    const software = state.logicalPositions[link.softwareId];
-    if (!host || !software) continue;
-    const routed = connectionPath(host, software, link.hostId, link.softwareId, false, flowDirection);
-    link.path.setAttribute("d", routed.d);
+}
+
+function showLivePhysicalCoords(workspace, {
+  type = null,
+  id = null,
+  label = "",
+  parentLabel = "",
+  x = null,
+  y = null,
+  clientX = null,
+  clientY = null,
+  invalidReason = null
+} = {}) {
+  const pill = workspace?.querySelector("#physical-live-coords");
+  const units = state.physicalLayout.coordinateSystem.units;
+  if (pill) {
+    pill.hidden = false;
+    pill.classList.toggle("is-invalid", Boolean(invalidReason));
+    if (invalidReason) {
+      pill.textContent = invalidReason;
+    } else {
+      const parts = [label, parentLabel, `x ${x}, y ${y} ${units}`].filter(Boolean);
+      pill.textContent = parts.join(" · ");
+    }
+    const stage = pill.parentElement;
+    if (stage && Number.isFinite(clientX) && Number.isFinite(clientY)) {
+      const stageRect = stage.getBoundingClientRect();
+      const pillWidth = pill.offsetWidth || 210;
+      const pillHeight = pill.offsetHeight || 28;
+      const left = clamp(clientX - stageRect.left + 16, 10, Math.max(10, stageRect.width - pillWidth - 10));
+      const top = clamp(clientY - stageRect.top - pillHeight - 12, 10, Math.max(10, stageRect.height - pillHeight - 10));
+      pill.style.left = `${Math.round(left)}px`;
+      pill.style.top = `${Math.round(top)}px`;
+    }
   }
+  if (!invalidReason && type && id && Number.isFinite(x) && Number.isFinite(y)) {
+    const inspector = workspace?.querySelector("#inspector");
+    if (!inspector) return;
+    if (type === "device") {
+      const target = inspector.querySelector(`[data-live-floor-plan="${CSS.escape(id)}"]`);
+      if (target) target.textContent = `${parentLabel} (${x}, ${y} ${units})`;
+    } else {
+      const key = `${type}:${id}`;
+      const parentEl = inspector.querySelector(`[data-live-parent="${CSS.escape(key)}"]`);
+      const coordsEl = inspector.querySelector(`[data-live-coords="${CSS.escape(key)}"]`);
+      if (parentEl && parentLabel) parentEl.textContent = parentLabel;
+      if (coordsEl) coordsEl.textContent = `x ${x}, y ${y} ${units}`;
+    }
+  }
+}
+
+function hideLivePhysicalCoords(workspace) {
+  const pill = workspace?.querySelector("#physical-live-coords");
+  if (!pill) return;
+  pill.hidden = true;
+  pill.classList.remove("is-invalid");
 }
 
 function attachCanvasInteractions(svg, view, dimensions, workspace) {
@@ -2811,7 +3989,7 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
 
   const processMove = (event) => {
     if (!gesture) return;
-    if (gesture.type === "pan" || gesture.type === "region") {
+    if (gesture.type === "pan" || gesture.type === "zone") {
       if (!gesture.moved && Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) < 3) return;
       gesture.moved = true;
       camera.x = gesture.cameraX + (event.clientX - gesture.startX) * gesture.unitsPerPx;
@@ -2825,20 +4003,77 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
       gesture.bounds = updateSelectionMarquee(svg, view, dimensions, gesture, event);
       return;
     }
-    if (gesture.type !== "device") return;
+    if (gesture.type !== "device" && gesture.type !== "passive" && gesture.type !== "zone-drag") return;
     if (!gesture.moved && Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) < 3) return;
     gesture.moved = true;
     const point = clientToViewBox(event.clientX, event.clientY, gesture.inverseCtm);
     const worldX = (point.x - camera.x) / camera.scale + gesture.grabOffsetX;
     const worldY = (point.y - camera.y) / camera.scale + gesture.grabOffsetY;
+    if (gesture.type === "zone-drag") {
+      setPhysicalZonePosition(gesture.id, worldX, -worldY);
+      renderPhysicalScene(workspace);
+      const zone = state.physicalLayout.zones.find((item) => item.id === gesture.id);
+      if (zone) {
+        const parentLabel = state.physicalLayout.zones.find((item) => item.id === zone.parentId)?.label ?? zone.parentId;
+        showLivePhysicalCoords(workspace, {
+          type: "zone",
+          id: zone.id,
+          label: zone.label,
+          parentLabel,
+          x: zone.x,
+          y: zone.y,
+          clientX: event.clientX,
+          clientY: event.clientY
+        });
+      }
+      return;
+    }
+    if (gesture.type === "passive") {
+      setPassiveObjectPosition(gesture.id, worldX, -worldY);
+      renderPhysicalScene(workspace);
+      const item = (state.physicalLayout.passiveObjects ?? []).find((candidate) => candidate.id === gesture.id);
+      if (item) {
+        const parentLabel = state.physicalLayout.zones.find((zone) => zone.id === item.parentId)?.label ?? item.parentId;
+        showLivePhysicalCoords(workspace, {
+          type: "passive",
+          id: item.id,
+          label: item.label,
+          parentLabel,
+          x: item.x,
+          y: item.y,
+          clientX: event.clientX,
+          clientY: event.clientY
+        });
+      }
+      return;
+    }
     if (view === "logical") {
-      state.logicalPositions[gesture.id] = state.logicalFlowDirection === "left-to-right"
-        ? { x: state.logicalPositions[gesture.id].x, y: worldY }
-        : { x: worldX, y: state.logicalPositions[gesture.id].y };
+      const unitId = getLogicalHostUnitId(gesture.id);
+      const current = state.logicalPositions[unitId] ?? state.logicalPositions[gesture.id];
+      setLogicalUnitPosition(
+        unitId,
+        state.logicalFlowDirection === "left-to-right"
+          ? { x: current.x, y: worldY }
+          : { x: worldX, y: current.y }
+      );
       applyLogicalNodeDrag(gesture.logicalDrag);
     } else {
       setPhysicalDevicePosition(gesture.id, worldX, -worldY);
       renderPhysicalScene(workspace);
+      const placement = state.physicalLayout.placements[gesture.id];
+      if (placement) {
+        const parentLabel = state.physicalLayout.zones.find((zone) => zone.id === placement.parentId)?.label ?? placement.parentId;
+        showLivePhysicalCoords(workspace, {
+          type: "device",
+          id: gesture.id,
+          label: deviceById.get(gesture.id)?.name ?? gesture.id,
+          parentLabel,
+          x: placement.x,
+          y: placement.y,
+          clientX: event.clientX,
+          clientY: event.clientY
+        });
+      }
     }
   };
 
@@ -2858,6 +4093,90 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
     svg.addEventListener("contextmenu", (event) => {
       openPhysicalContextMenu(event, svg, workspace);
     });
+    svg.addEventListener("pointermove", (event) => {
+      if (gesture || !state.placingTarget) return;
+      const point = pointerToViewBox(event, svg, dimensions);
+      const worldX = (point.x - camera.x) / camera.scale;
+      const worldY = -(point.y - camera.y) / camera.scale;
+      const physical = resolvePhysicalLayout(state.physicalLayout);
+      const units = state.physicalLayout.coordinateSystem.units;
+      const meta = getPlacingTargetMeta(state.placingTarget);
+      let hoverZone = null;
+      let liveX = null;
+      let liveY = null;
+      let invalidReason = null;
+      if (state.placingTarget.type === "zone") {
+        const computed = computeZoneMovePlacement(physical, state.placingTarget.id, worldX, worldY);
+        if (computed.ok) {
+          hoverZone = physical.zones.find((z) => z.id === computed.parentId) ?? null;
+          liveX = computed.x;
+          liveY = computed.y;
+        } else {
+          invalidReason = computed.reason;
+        }
+      } else if (state.placingTarget.type === "passive") {
+        const computed = computePassiveObjectPlacement(physical, state.placingTarget.id, worldX, worldY);
+        if (computed.ok) {
+          hoverZone = physical.zones.find((z) => z.id === computed.parentId) ?? null;
+          liveX = computed.x;
+          liveY = computed.y;
+        } else {
+          invalidReason = computed.reason;
+        }
+      } else {
+        hoverZone = findContainingPhysicalZone(physical, worldX, worldY);
+        if (hoverZone) {
+          const countInZone = Object.entries(state.physicalLayout.placements)
+            .filter(([id, item]) => (id === state.placingTarget.id || item.parentId === hoverZone.id) && isPhysicalFloorPlanDevice(deviceById.get(id)))
+            .length + (state.physicalLayout.placements[state.placingTarget.id]?.parentId === hoverZone.id ? 0 : 1);
+          const radius = getZoneMarkerRadius(hoverZone, countInZone);
+          const padX = Math.min(radius, Math.max(0.1, hoverZone.width / 2 - 0.1));
+          const padY = Math.min(radius, Math.max(0.1, hoverZone.height / 2 - 0.1));
+          const maxX = Math.max(0, Math.floor((hoverZone.width / 2 - padX + 1e-6) * 10) / 10);
+          const maxY = Math.max(0, Math.floor((hoverZone.height / 2 - padY + 1e-6) * 10) / 10);
+          liveX = clamp(roundToTenth(worldX - hoverZone.center.x), -maxX, maxX);
+          liveY = clamp(roundToTenth(worldY - hoverZone.center.y), -maxY, maxY);
+        } else {
+          invalidReason = "Move inside a floor-plan zone";
+        }
+      }
+
+      const nextTargetZoneId = hoverZone?.id ?? null;
+      if (nextTargetZoneId !== state.dragTargetZoneId) {
+        state.dragTargetZoneId = nextTargetZoneId;
+        svg.querySelectorAll(".plan-zone[data-zone-id]").forEach((node) => {
+          node.classList.toggle("drop-target-zone", node.dataset.zoneId === nextTargetZoneId);
+        });
+      }
+      const bannerText = workspace.querySelector("[data-placing-banner-text]");
+      if (bannerText && meta) {
+        bannerText.innerHTML = hoverZone
+          ? `Click to ${meta.verb} <strong>${escapeHtml(meta.label)}</strong> in <strong>${escapeHtml(hoverZone.label)}</strong> (x ${liveX}, y ${liveY} ${escapeHtml(units)})`
+          : `Click inside any floor-plan zone to ${meta.verb} <strong>${escapeHtml(meta.label)}</strong>`;
+      }
+      showLivePhysicalCoords(workspace, {
+        type: state.placingTarget.type,
+        id: state.placingTarget.id,
+        label: meta?.label ?? "",
+        parentLabel: hoverZone?.label ?? "",
+        x: liveX,
+        y: liveY,
+        clientX: event.clientX,
+        clientY: event.clientY,
+        invalidReason
+      });
+    });
+    svg.addEventListener("pointerleave", () => {
+      if (state.placingTarget) {
+        hideLivePhysicalCoords(workspace);
+        if (state.dragTargetZoneId) {
+          state.dragTargetZoneId = null;
+          svg.querySelectorAll(".plan-zone.drop-target-zone").forEach((node) => {
+            node.classList.remove("drop-target-zone");
+          });
+        }
+      }
+    });
   }
 
   svg.addEventListener("wheel", (event) => {
@@ -2875,38 +4194,69 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
 
   svg.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
-    if (view === "physical" && state.placingDeviceId) {
+    if (view === "physical" && state.placingTarget) {
       event.preventDefault();
       const point = pointerToViewBox(event, svg, dimensions);
       const worldX = (point.x - camera.x) / camera.scale;
       const worldY = -(point.y - camera.y) / camera.scale;
       const physical = resolvePhysicalLayout(state.physicalLayout);
-      const parent = findContainingPhysicalRegion(physical, worldX, worldY);
-      const targetDeviceId = state.placingDeviceId;
-      state.placingDeviceId = null;
-      if (parent) {
-        openPlacementPicker({
-          parentId: parent.id,
-          x: roundToTenth(worldX - parent.center.x),
-          y: roundToTenth(worldY - parent.center.y),
-          zone: parent.zone
-        }, targetDeviceId);
-      } else {
-        showModal("Choose a spot inside the floor plan", `<p>Click inside a defined room or region to place this device group.</p>`);
-        renderPhysical(workspace);
+      const target = state.placingTarget;
+      state.dragTargetZoneId = null;
+      hideLivePhysicalCoords(workspace);
+
+      if (target.type === "device") {
+        const parent = findContainingPhysicalZone(physical, worldX, worldY);
+        if (!parent) {
+          showModal("Choose a spot inside the floor plan", `<p>Click inside a defined floor-plan zone to place or move this device.</p>`);
+          return;
+        }
+        state.placingTarget = null;
+        void placeDevicesInZone(parent.id, [target.id], {
+          preferredPoint: {
+            x: roundToTenth(worldX - parent.center.x),
+            y: roundToTenth(worldY - parent.center.y)
+          },
+          selectSingleDevice: true
+        });
+        return;
+      }
+
+      if (target.type === "passive") {
+        const computed = computePassiveObjectPlacement(physical, target.id, worldX, worldY);
+        if (!computed.ok) {
+          showModal("Cannot move object here", `<p>${escapeHtml(computed.reason)}</p>`);
+          return;
+        }
+        state.placingTarget = null;
+        void moveExistingPassiveObject(target.id, computed);
+        return;
+      }
+
+      if (target.type === "zone") {
+        const computed = computeZoneMovePlacement(physical, target.id, worldX, worldY);
+        if (!computed.ok) {
+          showModal("Cannot move zone here", `<p>${escapeHtml(computed.reason)}</p>`);
+          return;
+        }
+        state.placingTarget = null;
+        void moveExistingZone(target.id, computed);
+        return;
       }
       return;
     }
     const deviceNode = event.target.closest("[data-device-id]");
     const connectionNode = event.target.closest("[data-connection-id]");
-    const regionNode = view === "physical" ? event.target.closest("[data-region-id]") : null;
+    const passiveNode = view === "physical" && !deviceNode ? event.target.closest("[data-passive-id]") : null;
+    const zoneNode = view === "physical" && !deviceNode && !passiveNode ? event.target.closest("[data-zone-id]") : null;
     const targetObject = deviceNode
       ? { type: "device", id: deviceNode.dataset.deviceId }
       : connectionNode
         ? { type: "connection", id: connectionNode.dataset.connectionId }
-        : regionNode
-          ? { type: "region", id: regionNode.dataset.regionId }
-          : null;
+        : passiveNode
+          ? { type: "passive", id: passiveNode.dataset.passiveId }
+          : zoneNode
+            ? { type: "zone", id: zoneNode.dataset.zoneId }
+            : null;
     const unitsPerPx = svgUnitsPerPixel(svg, dimensions);
     const inverseCtm = svg.getScreenCTM()?.inverse() ?? null;
     if (state.spaceDown) {
@@ -2922,48 +4272,109 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
       };
     } else if (deviceNode) {
       const id = deviceNode.dataset.deviceId;
-      const startPoint = clientToViewBox(event.clientX, event.clientY, inverseCtm);
-      const pointerWorldX = (startPoint.x - camera.x) / camera.scale;
-      const pointerWorldY = (startPoint.y - camera.y) / camera.scale;
-      let grabOffsetX = 0;
-      let grabOffsetY = 0;
-      if (view === "logical") {
-        const pos = state.logicalPositions[id];
-        if (pos) {
-          grabOffsetX = pos.x - pointerWorldX;
-          grabOffsetY = pos.y - pointerWorldY;
-        }
+      if (view === "physical" && !state.physicalMoveUnlocked) {
+        gesture = {
+          type: "pan",
+          selectOnClick: { type: "device", id },
+          startX: event.clientX,
+          startY: event.clientY,
+          cameraX: camera.x,
+          cameraY: camera.y,
+          unitsPerPx,
+          moved: false
+        };
       } else {
-        const resolved = resolvePhysicalLayout(state.physicalLayout).resolvedPlacements[id];
-        if (resolved) {
-          grabOffsetX = resolved.center.x - pointerWorldX;
-          grabOffsetY = (-resolved.center.y) - pointerWorldY;
+        const startPoint = clientToViewBox(event.clientX, event.clientY, inverseCtm);
+        const pointerWorldX = (startPoint.x - camera.x) / camera.scale;
+        const pointerWorldY = (startPoint.y - camera.y) / camera.scale;
+        let grabOffsetX = 0;
+        let grabOffsetY = 0;
+        if (view === "logical") {
+          const pos = state.logicalPositions[getLogicalHostUnitId(id)] ?? state.logicalPositions[id];
+          if (pos) {
+            grabOffsetX = pos.x - pointerWorldX;
+            grabOffsetY = pos.y - pointerWorldY;
+          }
+        } else {
+          const resolved = resolvePhysicalLayout(state.physicalLayout).resolvedPlacements[id];
+          if (resolved) {
+            grabOffsetX = resolved.center.x - pointerWorldX;
+            grabOffsetY = (-resolved.center.y) - pointerWorldY;
+          }
         }
+        gesture = {
+          type: "device",
+          id,
+          startX: event.clientX,
+          startY: event.clientY,
+          grabOffsetX,
+          grabOffsetY,
+          inverseCtm,
+          logicalDrag: view === "logical" ? prepareLogicalNodeDrag(svg, id) : null,
+          moved: false
+        };
       }
-      gesture = {
-        type: "device",
-        id,
-        startX: event.clientX,
-        startY: event.clientY,
-        grabOffsetX,
-        grabOffsetY,
-        inverseCtm,
-        logicalDrag: view === "logical" ? prepareLogicalNodeDrag(svg, id) : null,
-        moved: false
-      };
+    } else if (passiveNode) {
+      const id = passiveNode.dataset.passiveId;
+      if (!state.physicalMoveUnlocked) {
+        gesture = {
+          type: "pan",
+          selectOnClick: { type: "passive", id },
+          startX: event.clientX,
+          startY: event.clientY,
+          cameraX: camera.x,
+          cameraY: camera.y,
+          unitsPerPx,
+          moved: false
+        };
+      } else {
+        const startPoint = clientToViewBox(event.clientX, event.clientY, inverseCtm);
+        const pointerWorldX = (startPoint.x - camera.x) / camera.scale;
+        const pointerWorldY = (startPoint.y - camera.y) / camera.scale;
+        const resolved = resolvePhysicalLayout(state.physicalLayout).passiveObjects.find((item) => item.id === id);
+        gesture = {
+          type: "passive",
+          id,
+          startX: event.clientX,
+          startY: event.clientY,
+          grabOffsetX: resolved ? resolved.center.x - pointerWorldX : 0,
+          grabOffsetY: resolved ? (-resolved.center.y) - pointerWorldY : 0,
+          inverseCtm,
+          moved: false
+        };
+      }
     } else if (connectionNode) {
       gesture = { type: "connection", id: connectionNode.dataset.connectionId };
-    } else if (regionNode) {
-      gesture = {
-        type: "region",
-        id: regionNode.dataset.regionId,
-        startX: event.clientX,
-        startY: event.clientY,
-        cameraX: camera.x,
-        cameraY: camera.y,
-        unitsPerPx,
-        moved: false
-      };
+    } else if (zoneNode) {
+      const zoneId = zoneNode.dataset.zoneId;
+      const zoneRecord = state.physicalLayout.zones.find((item) => item.id === zoneId);
+      if (isPhysicalZoneDraggable(zoneRecord, state.physicalLayout.zones)) {
+        const startPoint = clientToViewBox(event.clientX, event.clientY, inverseCtm);
+        const pointerWorldX = (startPoint.x - camera.x) / camera.scale;
+        const pointerWorldY = (startPoint.y - camera.y) / camera.scale;
+        const resolvedZone = resolvePhysicalLayout(state.physicalLayout).zones.find((item) => item.id === zoneId);
+        gesture = {
+          type: "zone-drag",
+          id: zoneId,
+          startX: event.clientX,
+          startY: event.clientY,
+          grabOffsetX: resolvedZone ? resolvedZone.center.x - pointerWorldX : 0,
+          grabOffsetY: resolvedZone ? (-resolvedZone.center.y) - pointerWorldY : 0,
+          inverseCtm,
+          moved: false
+        };
+      } else {
+        gesture = {
+          type: "zone",
+          id: zoneId,
+          startX: event.clientX,
+          startY: event.clientY,
+          cameraX: camera.x,
+          cameraY: camera.y,
+          unitsPerPx,
+          moved: false
+        };
+      }
     } else {
       gesture = { type: "pan", startX: event.clientX, startY: event.clientY, cameraX: camera.x, cameraY: camera.y, unitsPerPx, moved: false };
       svg.classList.add("is-panning");
@@ -2995,10 +4406,11 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
   svg.addEventListener("pointerup", (event) => {
     if (!gesture) return;
     flushPendingMove();
+    if (view === "physical") hideLivePhysicalCoords(workspace);
     svg.classList.remove("is-panning");
     if (gesture.type === "device") {
-      if (state.dragTargetRegionId) {
-        state.dragTargetRegionId = null;
+      if (state.dragTargetZoneId) {
+        state.dragTargetZoneId = null;
         if (view === "physical") renderPhysicalScene(workspace);
       }
       if (!gesture.moved) {
@@ -3021,14 +4433,42 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
         if (view === "physical") renderPhysicalList(workspace, resolvePhysicalLayout(state.physicalLayout));
         void saveCurrentLayouts({ rerender: false });
       }
+    } else if (gesture.type === "passive") {
+      if (state.dragTargetZoneId) {
+        state.dragTargetZoneId = null;
+        renderPhysicalScene(workspace);
+      }
+      setCanvasSelection([{ type: "passive", id: gesture.id }]);
+      if (!gesture.moved) {
+        renderApp();
+      } else {
+        renderInspector(workspace.querySelector("#inspector"));
+        void saveCurrentLayouts({ rerender: false });
+      }
+    } else if (gesture.type === "pan" && !gesture.moved && gesture.selectOnClick) {
+      setCanvasSelection([gesture.selectOnClick]);
+      if (gesture.selectOnClick.type === "device") state.traceConnectionIds.clear();
+      renderApp();
     } else if (gesture.type === "pan" && !gesture.moved && !state.spaceDown && state.selectedCanvasObjects.length > 0) {
       setCanvasSelection([]);
       renderApp();
     } else if (gesture.type === "connection") {
       setCanvasSelection([{ type: "connection", id: gesture.id }]);
       renderApp();
-    } else if (gesture.type === "region" && !gesture.moved) {
-      setCanvasSelection([{ type: "region", id: gesture.id }]);
+    } else if (gesture.type === "zone-drag") {
+      if (state.dragTargetZoneId) {
+        state.dragTargetZoneId = null;
+        renderPhysicalScene(workspace);
+      }
+      setCanvasSelection([{ type: "zone", id: gesture.id }]);
+      if (!gesture.moved) {
+        renderApp();
+      } else {
+        renderInspector(workspace.querySelector("#inspector"));
+        void saveCurrentLayouts({ rerender: false });
+      }
+    } else if (gesture.type === "zone" && !gesture.moved) {
+      setCanvasSelection([{ type: "zone", id: gesture.id }]);
       renderApp();
     } else if (gesture.type === "marquee") {
       removeSelectionMarquee(svg);
@@ -3049,10 +4489,11 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
       moveRafId = null;
     }
     pendingMoveEvent = null;
+    if (view === "physical") hideLivePhysicalCoords(workspace);
     svg.classList.remove("is-panning");
     removeSelectionMarquee(svg);
-    if (state.dragTargetRegionId) {
-      state.dragTargetRegionId = null;
+    if (state.dragTargetZoneId) {
+      state.dragTargetZoneId = null;
       if (view === "physical") renderPhysicalScene(workspace);
     }
     gesture = null;
@@ -3107,7 +4548,12 @@ function collectCanvasObjects(svg, view, bounds) {
     for (const node of svg.querySelectorAll(".device-node[data-device-id]")) {
       const id = node.dataset.deviceId;
       const position = state.logicalPositions[id];
-      if (position && inside(position.x, position.y)) objects.push({ type: "device", id });
+      if (position && inside(position.x, position.y)) {
+        objects.push({ type: "device", id });
+        for (const appBand of node.querySelectorAll(".hosted-app-band[data-device-id]")) {
+          objects.push({ type: "device", id: appBand.dataset.deviceId });
+        }
+      }
     }
     for (const group of svg.querySelectorAll(".wire-group[data-connection-id]")) {
       const path = group.querySelector(".wire");
@@ -3127,9 +4573,14 @@ function collectCanvasObjects(svg, view, bounds) {
     const placement = physical.resolvedPlacements[id];
     if (placement && inside(placement.center.x, -placement.center.y)) objects.push({ type: "device", id });
   }
-  for (const node of svg.querySelectorAll(".plan-region[data-region-id]")) {
-    const region = physical.regions.find((item) => item.id === node.dataset.regionId);
-    if (region && inside(region.center.x, -region.center.y)) objects.push({ type: "region", id: region.id });
+  for (const node of svg.querySelectorAll(".passive-object[data-passive-id]")) {
+    const id = node.dataset.passiveId;
+    const item = physical.passiveObjects.find((candidate) => candidate.id === id);
+    if (item && inside(item.center.x, -item.center.y)) objects.push({ type: "passive", id: item.id });
+  }
+  for (const node of svg.querySelectorAll(".plan-zone[data-zone-id]")) {
+    const zoneRecord = physical.zones.find((item) => item.id === node.dataset.zoneId);
+    if (zoneRecord && inside(zoneRecord.center.x, -zoneRecord.center.y)) objects.push({ type: "zone", id: zoneRecord.id });
   }
   return objects;
 }
@@ -3138,21 +4589,77 @@ function setPhysicalDevicePosition(deviceId, worldX, worldY, { highlightTarget =
   const physical = resolvePhysicalLayout(state.physicalLayout);
   const placement = state.physicalLayout.placements[deviceId];
   if (!placement) return;
-  const containing = findContainingPhysicalRegion(physical, worldX, worldY);
-  const parent = containing ?? physical.regions.find((region) => region.id === placement.parentId);
+  const containing = findContainingPhysicalZone(physical, worldX, worldY);
+  const parent = containing ?? physical.zones.find((zone) => zone.id === placement.parentId);
   if (!parent) return;
-  const maxX = Math.max(0, parent.width / 2 - 0.05);
-  const maxY = Math.max(0, parent.height / 2 - 0.05);
+  const countInParent = Object.entries(state.physicalLayout.placements)
+    .filter(([id, item]) => (id === deviceId || item.parentId === parent.id) && isPhysicalFloorPlanDevice(deviceById.get(id)))
+    .length;
+  const radius = getZoneMarkerRadius(parent, countInParent);
+  const padX = Math.min(radius, Math.max(0.1, parent.width / 2 - 0.1));
+  const padY = Math.min(radius, Math.max(0.1, parent.height / 2 - 0.1));
+  const maxX = Math.max(0, Math.floor((parent.width / 2 - padX + 1e-6) * 10) / 10);
+  const maxY = Math.max(0, Math.floor((parent.height / 2 - padY + 1e-6) * 10) / 10);
   placement.parentId = parent.id;
   placement.x = clamp(roundToTenth(worldX - parent.center.x), -maxX, maxX);
   placement.y = clamp(roundToTenth(worldY - parent.center.y), -maxY, maxY);
-  if (highlightTarget) state.dragTargetRegionId = parent.id;
+  if (highlightTarget) state.dragTargetZoneId = parent.id;
+}
+
+function setPassiveObjectPosition(passiveId, worldX, worldY, { highlightTarget = true } = {}) {
+  const physical = resolvePhysicalLayout(state.physicalLayout);
+  const item = (state.physicalLayout.passiveObjects ?? []).find((candidate) => candidate.id === passiveId);
+  if (!item) return;
+  const computed = computePassiveObjectPlacement(physical, passiveId, worldX, worldY);
+  if (computed.ok) {
+    item.parentId = computed.parentId;
+    item.x = computed.x;
+    item.y = computed.y;
+    if (highlightTarget) state.dragTargetZoneId = computed.parentId;
+    return;
+  }
+  const parent = physical.zones.find((zone) => zone.id === item.parentId);
+  if (!parent) return;
+  const bounds = getRotatedBounds(item.width, item.height, item.rotation ?? 0);
+  const maxX = Math.max(0, Math.floor((parent.width / 2 - bounds.width / 2 + 1e-6) * 10) / 10);
+  const maxY = Math.max(0, Math.floor((parent.height / 2 - bounds.height / 2 + 1e-6) * 10) / 10);
+  item.x = clamp(roundToTenth(worldX - parent.center.x), -maxX, maxX);
+  item.y = clamp(roundToTenth(worldY - parent.center.y), -maxY, maxY);
+  if (highlightTarget) state.dragTargetZoneId = parent.id;
+}
+
+function setPhysicalZonePosition(zoneId, worldX, worldY, { highlightTarget = true } = {}) {
+  const physical = resolvePhysicalLayout(state.physicalLayout);
+  const zone = state.physicalLayout.zones.find((candidate) => candidate.id === zoneId);
+  if (!zone || zone.parentId === "canvas") return;
+  const computed = computeZoneMovePlacement(physical, zoneId, worldX, worldY);
+  if (computed.ok) {
+    zone.parentId = computed.parentId;
+    zone.x = computed.x;
+    zone.y = computed.y;
+    if (highlightTarget) state.dragTargetZoneId = computed.parentId;
+    return;
+  }
+  const parent = physical.zones.find((candidate) => candidate.id === zone.parentId);
+  if (!parent) return;
+  const maxX = Math.max(0, Math.floor((parent.width / 2 - zone.width / 2 + 1e-6) * 10) / 10);
+  const maxY = Math.max(0, Math.floor((parent.height / 2 - zone.height / 2 + 1e-6) * 10) / 10);
+  zone.x = clamp(roundToTenth(worldX - parent.center.x), -maxX, maxX);
+  zone.y = clamp(roundToTenth(worldY - parent.center.y), -maxY, maxY);
+  if (highlightTarget) state.dragTargetZoneId = parent.id;
 }
 
 function handleCanvasKeydown(event, view, svg, workspace, dimensions) {
   if (event.target.closest("input,select,textarea,button")) return;
   if (view === "physical" && (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))) {
-    openPhysicalContextMenu(event, svg, workspace, state.selectedDeviceId);
+    const keyboardTarget = state.selectedDeviceId
+      ? { type: "device", id: state.selectedDeviceId }
+      : state.selectedPassiveObjectId
+        ? { type: "passive", id: state.selectedPassiveObjectId }
+        : state.selectedZoneId
+          ? { type: "zone", id: state.selectedZoneId }
+          : null;
+    openPhysicalContextMenu(event, svg, workspace, keyboardTarget);
     return;
   }
   const step = event.shiftKey ? 5 : 1;
@@ -3176,7 +4683,10 @@ function handleCanvasKeydown(event, view, svg, workspace, dimensions) {
     fitCanvas(view);
   } else if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
     event.preventDefault();
-    if (state.moveNode && state.selectedDeviceId) {
+    const canArrowMove = view === "logical"
+      ? state.moveNode && Boolean(state.selectedDeviceId)
+      : state.physicalMoveUnlocked && Boolean(state.selectedDeviceId || state.selectedPassiveObjectId || state.selectedZoneId);
+    if (canArrowMove) {
       moveSelectedNode(view, event.key, step);
       view === "logical" ? renderLogicalScene(workspace) : renderPhysicalScene(workspace);
       renderInspector(workspace.querySelector("#inspector"));
@@ -3190,9 +4700,16 @@ function handleCanvasKeydown(event, view, svg, workspace, dimensions) {
       updateCamera(svg, view);
     }
   } else if (event.key === "Escape") {
-    if (state.placingDeviceId) {
-      state.placingDeviceId = null;
+    if (state.placingTarget) {
+      state.placingTarget = null;
       if (view === "physical") renderPhysical(workspace);
+      return;
+    }
+    if (view === "physical" && state.physicalMoveUnlocked) {
+      flushLayoutSave();
+      state.physicalMoveUnlocked = false;
+      state.spaceDown = false;
+      renderPhysical(workspace);
       return;
     }
     if (state.moveNode) flushLayoutSave();
@@ -3206,19 +4723,43 @@ function moveSelectedNode(view, key, step) {
   const horizontal = key === "ArrowLeft" ? -step : key === "ArrowRight" ? step : 0;
   const vertical = key === "ArrowUp" ? step : key === "ArrowDown" ? -step : 0;
   if (view === "logical") {
-    const position = state.logicalPositions[state.selectedDeviceId];
+    const unitId = getLogicalHostUnitId(state.selectedDeviceId);
+    const position = state.logicalPositions[unitId];
     if (!position) return;
-    if (state.logicalFlowDirection === "left-to-right") {
-      position.y -= vertical * 20;
-    } else {
-      position.x += horizontal * 20;
-    }
+    setLogicalUnitPosition(
+      unitId,
+      state.logicalFlowDirection === "left-to-right"
+        ? { x: position.x, y: position.y - vertical * 20 }
+        : { x: position.x + horizontal * 20, y: position.y }
+    );
     return;
   }
   const physical = resolvePhysicalLayout(state.physicalLayout);
+  const delta = step === 5 ? 2 : 0.5;
+  if (state.selectedPassiveObjectId) {
+    const resolvedPassive = physical.passiveObjects.find((item) => item.id === state.selectedPassiveObjectId);
+    if (!resolvedPassive) return;
+    setPassiveObjectPosition(
+      state.selectedPassiveObjectId,
+      resolvedPassive.center.x + Math.sign(horizontal) * delta,
+      resolvedPassive.center.y + Math.sign(vertical) * delta,
+      { highlightTarget: false }
+    );
+    return;
+  }
+  if (state.selectedZoneId) {
+    const resolvedZone = physical.zones.find((item) => item.id === state.selectedZoneId);
+    if (!resolvedZone || resolvedZone.parentId === "canvas") return;
+    setPhysicalZonePosition(
+      state.selectedZoneId,
+      resolvedZone.center.x + Math.sign(horizontal) * delta,
+      resolvedZone.center.y + Math.sign(vertical) * delta,
+      { highlightTarget: false }
+    );
+    return;
+  }
   const resolved = physical.resolvedPlacements[state.selectedDeviceId];
   if (!resolved) return;
-  const delta = step === 5 ? 2 : 0.5;
   const nextWorldX = resolved.center.x + Math.sign(horizontal) * delta;
   const nextWorldY = resolved.center.y + Math.sign(vertical) * delta;
   setPhysicalDevicePosition(state.selectedDeviceId, nextWorldX, nextWorldY, { highlightTarget: false });
@@ -3271,7 +4812,7 @@ function zoomAt(view, anchorX, anchorY, factor) {
   if (svg) updateCamera(svg, view);
 }
 
-function zoomToPhysicalLocation(zone) {
+function zoomToPhysicalZone(zone) {
   const svg = document.querySelector("#physical-svg");
   state.lastZoomedZone = zone ?? "all";
   if (!zone || zone === "all") {
@@ -3280,8 +4821,8 @@ function zoomToPhysicalLocation(zone) {
   }
   if (!svg) return;
   const physical = resolvePhysicalLayout(state.physicalLayout);
-  const matchingRegions = physical.regions.filter((region) =>
-    region.parentId !== "canvas" && region.zone === zone
+  const matchingZones = physical.zones.filter((item) =>
+    item.parentId !== "canvas" && item.zone === zone
   );
   const matchingPlacements = Object.entries(physical.resolvedPlacements)
     .filter(([deviceId]) => deviceById.get(deviceId)?.zone === zone)
@@ -3292,13 +4833,13 @@ function zoomToPhysicalLocation(zone) {
   let minY = Infinity;
   let maxY = -Infinity;
 
-  for (const region of matchingRegions) {
-    const rx = region.center.x;
-    const ry = -region.center.y;
-    minX = Math.min(minX, rx - region.width / 2);
-    maxX = Math.max(maxX, rx + region.width / 2);
-    minY = Math.min(minY, ry - region.height / 2);
-    maxY = Math.max(maxY, ry + region.height / 2);
+  for (const item of matchingZones) {
+    const rx = item.center.x;
+    const ry = -item.center.y;
+    minX = Math.min(minX, rx - item.width / 2);
+    maxX = Math.max(maxX, rx + item.width / 2);
+    minY = Math.min(minY, ry - item.height / 2);
+    maxY = Math.max(maxY, ry + item.height / 2);
   }
   for (const placement of matchingPlacements) {
     const px = placement.center.x;
@@ -3328,8 +4869,8 @@ function zoomToPhysicalLocation(zone) {
   const visibleWidth = rect.width > 0 ? rect.width / pxPerUnit : dims.width;
   const visibleHeight = rect.height > 0 ? rect.height / pxPerUnit : dims.height;
 
-  // Fill up to 2/3 of the viewport with the selected location so ~1/3 shows surrounding context,
-  // while capping auto-zoom so small regions (e.g. Front Rack, AV bench) keep surrounding room context and full labels visible.
+  // Fill up to 2/3 of the viewport with the selected zone so ~1/3 shows surrounding context,
+  // while capping auto-zoom so small zones (e.g. Front Rack, AV bench) keep surrounding room context and full labels visible.
   const targetFraction = 2 / 3;
   const scale = clamp(
     Math.min(
@@ -3372,17 +4913,23 @@ function fitCanvas(view) {
     for (const endpoint of setup.softwareEndpoints) {
       if (ids.has(endpoint.id) && endpoint.hostDeviceId) ids.add(endpoint.hostDeviceId);
     }
+    const hostedAppsByHost = getLogicalHostedAppsMap(ids);
+    const enclosedAppIds = new Set([...hostedAppsByHost.values()].flat().map((app) => app.id));
     const visibleNodes = getLogicalEntities(setup)
-      .filter((entity) => ids.has(entity.id))
-      .map((entity) => ({ entity, point: state.logicalPositions[entity.id] }))
+      .filter((entity) => ids.has(entity.id) && !enclosedAppIds.has(entity.id))
+      .map((entity) => ({
+        entity,
+        point: state.logicalPositions[entity.id],
+        box: getLogicalNodeBox(entity, hostedAppsByHost.get(entity.id)?.length ?? 0)
+      }))
       .filter(({ point }) => Boolean(point));
     if (!visibleNodes.length) return resetCamera(view);
     const horizontal = state.logicalFlowDirection === "left-to-right";
     bounds = {
-      minX: Math.min(...visibleNodes.map(({ entity, point }) => point.x - (entity.category === "converter" ? 28 : 104))),
-      maxX: Math.max(...visibleNodes.map(({ entity, point }) => point.x + (entity.category === "converter" ? 28 : 104))),
-      minY: Math.min(...visibleNodes.map(({ entity, point }) => point.y - (entity.category === "converter" ? 36 : (horizontal ? 68 : 54)))),
-      maxY: Math.max(...visibleNodes.map(({ entity, point }) => point.y + (entity.category === "converter" ? 36 : (horizontal ? 62 : 54))))
+      minX: Math.min(...visibleNodes.map(({ entity, point, box }) => point.x - (entity.category === "converter" ? 28 : box.width / 2 + 10))),
+      maxX: Math.max(...visibleNodes.map(({ entity, point, box }) => point.x + (entity.category === "converter" ? 28 : box.width / 2 + 10))),
+      minY: Math.min(...visibleNodes.map(({ entity, point, box }) => point.y - (entity.category === "converter" ? 36 : (horizontal ? box.height / 2 + 26 : box.height / 2 + 14)))),
+      maxY: Math.max(...visibleNodes.map(({ entity, point, box }) => point.y + (entity.category === "converter" ? 36 : (horizontal ? box.height / 2 + 72 : box.height / 2 + 14))))
     };
   } else {
     bounds = {
@@ -3450,6 +4997,12 @@ function protocolLegend(connections, hasHostingRelations = false, hasBackwardLoo
   );
   if (hasBackwardLoop) items.push(`<span class="legend-item">${swatch("wire legend-wire dante loop-wire")}Signal loop return</span>`);
   if (hasHostingRelations) items.push(`<span class="legend-item">${swatch("hosting-link")}Runs on · not a signal</span>`);
+  const transportDevices = [...new Set(connections.map((connection) => connection.viaDeviceId).filter(Boolean))]
+    .map((id) => deviceById.get(id))
+    .filter(Boolean);
+  for (const device of transportDevices) {
+    items.push(`<span class="legend-item legend-transport"><span class="transport-badge-dot" aria-hidden="true"></span>IP transport: <button type="button" class="legend-transport-link" data-jump-physical-device="${escapeHtml(device.id)}">${escapeHtml(device.name)} ↗</button></span>`);
+  }
   return items.join("");
 }
 
@@ -3468,96 +5021,144 @@ function connectionPath(
   isLoop = false,
   flowDirection = "left-to-right",
   parallelIndex = 0,
-  parallelCount = 1
+  parallelCount = 1,
+  routingContext = null
 ) {
-  const nodeSize = (entityId) => entityById.get(entityId)?.category === "converter"
-    ? { width: 30, height: 30 }
-    : { width: 192, height: 86 };
-  const sourceSize = nodeSize(sourceId);
-  const destinationSize = nodeSize(destinationId);
+  const hostedAppsByHost = routingContext?.hostedAppsByHost ?? null;
+  const topLevelEntities = routingContext?.topLevelEntities ?? [];
+  const srcFrame = hostedAppsByHost
+    ? getLogicalEntityFrame(sourceId, hostedAppsByHost)
+    : (() => {
+        const size = getLogicalNodeBox(entityById.get(sourceId), 0);
+        return {
+          x: source.x, y: source.y, unitX: source.x, unitY: source.y,
+          width: size.width, height: size.height, unitWidth: size.width, unitHeight: size.height,
+          topEdge: source.y - size.height / 2, bottomEdge: source.y + size.height / 2,
+          unitTopEdge: source.y - size.height / 2, unitBottomEdge: source.y + size.height / 2,
+          leftEdge: source.x - size.width / 2, rightEdge: source.x + size.width / 2,
+          unitId: sourceId, isInsetApp: false
+        };
+      })();
+  const dstFrame = hostedAppsByHost
+    ? getLogicalEntityFrame(destinationId, hostedAppsByHost)
+    : (() => {
+        const size = getLogicalNodeBox(entityById.get(destinationId), 0);
+        return {
+          x: destination.x, y: destination.y, unitX: destination.x, unitY: destination.y,
+          width: size.width, height: size.height, unitWidth: size.width, unitHeight: size.height,
+          topEdge: destination.y - size.height / 2, bottomEdge: destination.y + size.height / 2,
+          unitTopEdge: destination.y - size.height / 2, unitBottomEdge: destination.y + size.height / 2,
+          leftEdge: destination.x - size.width / 2, rightEdge: destination.x + size.width / 2,
+          unitId: destinationId, isInsetApp: false
+        };
+      })();
+
   const slot = parallelIndex - (parallelCount - 1) / 2;
+  const isSameUnit = srcFrame.unitId === dstFrame.unitId;
   const isBackwardLoop = isLoop && (
-    sourceId === destinationId ||
-    (flowDirection === "top-to-bottom" ? source.y >= destination.y : source.x >= destination.x)
+    isSameUnit ||
+    (flowDirection === "top-to-bottom" ? srcFrame.unitY >= dstFrame.unitY : srcFrame.unitX >= dstFrame.unitX)
   );
 
   if (isBackwardLoop) {
-    if (sourceId === destinationId) {
-      const startX = source.x + sourceSize.width / 2;
+    if (isSameUnit) {
+      const startX = srcFrame.rightEdge;
       const loopX = startX + 74 + Math.abs(slot) * 20;
-      const d = `M${startX} ${source.y - 14} C${loopX} ${source.y - 78}, ${loopX} ${source.y + 78}, ${startX} ${source.y + 14}`;
-      return { d, labelX: loopX - 10, labelY: source.y, isBackwardLoop: true };
+      const d = `M${startX} ${srcFrame.y - 14} C${loopX} ${srcFrame.y - 78}, ${loopX} ${srcFrame.y + 78}, ${startX} ${srcFrame.y + 14}`;
+      return { d, labelX: loopX - 10, labelY: srcFrame.y, isBackwardLoop: true };
     }
     if (flowDirection === "top-to-bottom") {
-      if (Math.abs(source.y - destination.y) < sourceSize.height) {
-        const side = source.x > destination.x ? -1 : 1;
-        const startY = source.y + side * sourceSize.height / 2;
-        const endY = destination.y + side * destinationSize.height / 2;
+      if (Math.abs(srcFrame.unitY - dstFrame.unitY) < Math.max(srcFrame.unitHeight, dstFrame.unitHeight)) {
+        const minX = Math.min(srcFrame.unitX, dstFrame.unitX);
+        const maxX = Math.max(srcFrame.unitX, dstFrame.unitX);
+        const corridorBlocked = topLevelEntities.some((entity) => {
+          if (entity.id === srcFrame.unitId || entity.id === dstFrame.unitId) return false;
+          const pos = state.logicalPositions[entity.id];
+          return pos && Math.abs(pos.y - srcFrame.unitY) < 90 && pos.x > minX + 10 && pos.x < maxX - 10;
+        });
+        if (!corridorBlocked && maxX - minX > (srcFrame.unitWidth + dstFrame.unitWidth) / 2 + 24) {
+          const dir = dstFrame.unitX >= srcFrame.unitX ? 1 : -1;
+          const startX = dir > 0 ? srcFrame.rightEdge : srcFrame.leftEdge;
+          const endX = dir > 0 ? dstFrame.leftEdge : dstFrame.rightEdge;
+          const baseY = (srcFrame.unitY + dstFrame.unitY) / 2 + (dir > 0 ? -18 : 22);
+          const laneY = baseY + slot * 13;
+          const d = `M${startX} ${laneY} L${endX} ${laneY}`;
+          return { d, labelX: (startX + endX) / 2, labelY: laneY, isBackwardLoop: false };
+        }
+        const side = srcFrame.unitX > dstFrame.unitX ? -1 : 1;
+        const startY = side < 0 ? srcFrame.unitTopEdge : srcFrame.unitBottomEdge;
+        const endY = side < 0 ? dstFrame.unitTopEdge : dstFrame.unitBottomEdge;
         const laneOffset = 46 + parallelIndex * 18;
-        const laneY = side < 0
-          ? Math.min(startY, endY) - laneOffset
-          : Math.max(startY, endY) + laneOffset;
+        const laneY = side < 0 ? Math.min(startY, endY) - laneOffset : Math.max(startY, endY) + laneOffset;
         const xOffset = slot * 14;
-        const d = `M${source.x + xOffset} ${startY} C${source.x + xOffset} ${laneY}, ${destination.x + xOffset} ${laneY}, ${destination.x + xOffset} ${endY}`;
-        return { d, ...cubicMidpoint(source.x + xOffset, startY, source.x + xOffset, laneY, destination.x + xOffset, laneY, destination.x + xOffset, endY), isBackwardLoop: true };
+        const d = `M${srcFrame.unitX + xOffset} ${startY} C${srcFrame.unitX + xOffset} ${laneY}, ${dstFrame.unitX + xOffset} ${laneY}, ${dstFrame.unitX + xOffset} ${endY}`;
+        return { d, ...cubicMidpoint(srcFrame.unitX + xOffset, startY, srcFrame.unitX + xOffset, laneY, dstFrame.unitX + xOffset, laneY, dstFrame.unitX + xOffset, endY), isBackwardLoop: true };
       }
-      const routeLeft = Math.min(source.x, destination.x) <= 450;
-      const side = routeLeft ? -1 : 1;
-      const startX = source.x + side * sourceSize.width / 2;
-      const endX = destination.x + side * destinationSize.width / 2;
+      const routeLeft = Math.min(srcFrame.unitX, dstFrame.unitX) <= 450;
+      const startX = routeLeft ? srcFrame.leftEdge : srcFrame.rightEdge;
+      const endX = routeLeft ? dstFrame.leftEdge : dstFrame.rightEdge;
       const laneOffset = 68 + parallelIndex * 24;
-      const laneX = routeLeft
-        ? Math.min(startX, endX) - laneOffset
-        : Math.max(startX, endX) + laneOffset;
+      const laneX = routeLeft ? Math.min(startX, endX) - laneOffset : Math.max(startX, endX) + laneOffset;
       const yOffset = slot * 12;
-      const d = `M${startX} ${source.y + yOffset} C${laneX} ${source.y + yOffset}, ${laneX} ${destination.y + yOffset}, ${endX} ${destination.y + yOffset}`;
-      return { d, ...cubicMidpoint(startX, source.y + yOffset, laneX, source.y + yOffset, laneX, destination.y + yOffset, endX, destination.y + yOffset), isBackwardLoop: true };
+      const d = `M${startX} ${srcFrame.y + yOffset} C${laneX} ${srcFrame.y + yOffset}, ${laneX} ${dstFrame.y + yOffset}, ${endX} ${dstFrame.y + yOffset}`;
+      return { d, ...cubicMidpoint(startX, srcFrame.y + yOffset, laneX, srcFrame.y + yOffset, laneX, dstFrame.y + yOffset, endX, dstFrame.y + yOffset), isBackwardLoop: true };
     }
-    if (Math.abs(source.x - destination.x) < sourceSize.width) {
-      const side = source.y > destination.y ? -1 : 1;
-      const startX = source.x + side * sourceSize.width / 2;
-      const endX = destination.x + side * destinationSize.width / 2;
+    if (Math.abs(srcFrame.unitX - dstFrame.unitX) < Math.max(srcFrame.unitWidth, dstFrame.unitWidth)) {
+      const minY = Math.min(srcFrame.unitY, dstFrame.unitY);
+      const maxY = Math.max(srcFrame.unitY, dstFrame.unitY);
+      const corridorBlocked = topLevelEntities.some((entity) => {
+        if (entity.id === srcFrame.unitId || entity.id === dstFrame.unitId) return false;
+        const pos = state.logicalPositions[entity.id];
+        return pos && Math.abs(pos.x - srcFrame.unitX) < 120 && pos.y > minY + 10 && pos.y < maxY - 10;
+      });
+      if (!corridorBlocked && maxY - minY > (srcFrame.unitHeight + dstFrame.unitHeight) / 2 + 24) {
+        const goingDown = dstFrame.unitY >= srcFrame.unitY;
+        const startY = goingDown ? srcFrame.unitBottomEdge : srcFrame.unitTopEdge;
+        const endY = goingDown ? dstFrame.unitTopEdge : (dstFrame.isInsetApp ? dstFrame.bottomEdge : dstFrame.unitBottomEdge);
+        const baseX = (srcFrame.unitX + dstFrame.unitX) / 2 + (goingDown ? -26 : 26);
+        const laneX = baseX + slot * 14;
+        const d = `M${laneX} ${startY} L${laneX} ${endY}`;
+        return { d, labelX: laneX, labelY: (startY + endY) / 2, isBackwardLoop: false };
+      }
+      const side = srcFrame.unitY > dstFrame.unitY ? -1 : 1;
+      const startX = side < 0 ? srcFrame.leftEdge : srcFrame.rightEdge;
+      const endX = side < 0 ? dstFrame.leftEdge : dstFrame.rightEdge;
       const laneOffset = 48 + parallelIndex * 18;
-      const laneX = side < 0
-        ? Math.min(startX, endX) - laneOffset
-        : Math.max(startX, endX) + laneOffset;
+      const laneX = side < 0 ? Math.min(startX, endX) - laneOffset : Math.max(startX, endX) + laneOffset;
       const yOffset = slot * 12;
-      const d = `M${startX} ${source.y + yOffset} C${laneX} ${source.y + yOffset}, ${laneX} ${destination.y + yOffset}, ${endX} ${destination.y + yOffset}`;
-      return { d, ...cubicMidpoint(startX, source.y + yOffset, laneX, source.y + yOffset, laneX, destination.y + yOffset, endX, destination.y + yOffset), isBackwardLoop: true };
+      const d = `M${startX} ${srcFrame.y + yOffset} C${laneX} ${srcFrame.y + yOffset}, ${laneX} ${dstFrame.y + yOffset}, ${endX} ${dstFrame.y + yOffset}`;
+      return { d, ...cubicMidpoint(startX, srcFrame.y + yOffset, laneX, srcFrame.y + yOffset, laneX, dstFrame.y + yOffset, endX, dstFrame.y + yOffset), isBackwardLoop: true };
     }
-    const routeAbove = Math.min(source.y, destination.y) <= 450;
-    const side = routeAbove ? -1 : 1;
-    const startY = source.y + side * sourceSize.height / 2;
-    const endY = destination.y + side * destinationSize.height / 2;
+    const routeAbove = Math.min(srcFrame.unitY, dstFrame.unitY) <= 450;
+    const startY = routeAbove ? srcFrame.unitTopEdge : srcFrame.unitBottomEdge;
+    const endY = routeAbove ? dstFrame.unitTopEdge : dstFrame.unitBottomEdge;
     const laneOffset = 68 + parallelIndex * 24;
-    const laneY = routeAbove
-      ? Math.min(startY, endY) - laneOffset
-      : Math.max(startY, endY) + laneOffset;
+    const laneY = routeAbove ? Math.min(startY, endY) - laneOffset : Math.max(startY, endY) + laneOffset;
     const xOffset = slot * 16;
-    const d = `M${source.x + xOffset} ${startY} C${source.x + xOffset} ${laneY}, ${destination.x + xOffset} ${laneY}, ${destination.x + xOffset} ${endY}`;
-    return { d, ...cubicMidpoint(source.x + xOffset, startY, source.x + xOffset, laneY, destination.x + xOffset, laneY, destination.x + xOffset, endY), isBackwardLoop: true };
+    const d = `M${srcFrame.unitX + xOffset} ${startY} C${srcFrame.unitX + xOffset} ${laneY}, ${dstFrame.unitX + xOffset} ${laneY}, ${dstFrame.unitX + xOffset} ${endY}`;
+    return { d, ...cubicMidpoint(srcFrame.unitX + xOffset, startY, srcFrame.unitX + xOffset, laneY, dstFrame.unitX + xOffset, laneY, dstFrame.unitX + xOffset, endY), isBackwardLoop: true };
   }
 
   if (flowDirection === "top-to-bottom") {
-    if (Math.abs(destination.y - source.y) < (sourceSize.height + destinationSize.height) / 2) {
-      const direction = destination.x >= source.x ? 1 : -1;
-      const startX = source.x + direction * sourceSize.width / 2;
-      const endX = destination.x - direction * destinationSize.width / 2;
-      const ySpread = parallelCount > 1 ? slot * Math.min(11, 56 / (parallelCount - 1)) : 0;
-      const startY = source.y + (sourceSize.height > 30 ? ySpread : 0);
-      const endY = destination.y + (destinationSize.height > 30 ? ySpread : 0);
+    if (Math.abs(dstFrame.unitY - srcFrame.unitY) < (srcFrame.unitHeight + dstFrame.unitHeight) / 2) {
+      const direction = dstFrame.unitX >= srcFrame.unitX ? 1 : -1;
+      const startX = direction > 0 ? srcFrame.rightEdge : srcFrame.leftEdge;
+      const endX = direction > 0 ? dstFrame.leftEdge : dstFrame.rightEdge;
+      const ySpread = parallelCount > 1 ? slot * Math.min(11, 44 / (parallelCount - 1)) : 0;
+      const startY = srcFrame.y + (srcFrame.height > 30 ? ySpread : 0);
+      const endY = dstFrame.y + (dstFrame.height > 30 ? ySpread : 0);
       const bend = Math.max(35, Math.abs(endX - startX) * 0.35);
       const cY1 = startY + slot * 14;
       const cY2 = endY + slot * 14;
       const d = `M${startX} ${startY} C${startX + bend * direction} ${cY1}, ${endX - bend * direction} ${cY2}, ${endX} ${endY}`;
       return { d, ...cubicMidpoint(startX, startY, startX + bend * direction, cY1, endX - bend * direction, cY2, endX, endY), isBackwardLoop: false };
     }
-    const direction = destination.y >= source.y ? 1 : -1;
-    const startY = source.y + direction * sourceSize.height / 2;
-    const endY = destination.y - direction * destinationSize.height / 2;
+    const direction = dstFrame.unitY >= srcFrame.unitY ? 1 : -1;
+    const startY = direction > 0 ? (srcFrame.isInsetApp ? srcFrame.bottomEdge : srcFrame.unitBottomEdge) : srcFrame.unitTopEdge;
+    const endY = direction > 0 ? dstFrame.unitTopEdge : (dstFrame.isInsetApp ? dstFrame.bottomEdge : dstFrame.unitBottomEdge);
     const xSpread = parallelCount > 1 ? slot * Math.min(22, 130 / (parallelCount - 1)) : 0;
-    const startX = source.x + (sourceSize.width > 30 ? xSpread : 0);
-    const endX = destination.x + (destinationSize.width > 30 ? xSpread : 0);
+    const startX = srcFrame.unitX + (srcFrame.width > 30 ? xSpread : 0);
+    const endX = dstFrame.unitX + (dstFrame.width > 30 ? xSpread : 0);
     const bend = Math.max(40, Math.abs(endY - startY) * 0.42);
     const cX1 = startX + slot * 16;
     const cX2 = endX + slot * 16;
@@ -3565,25 +5166,25 @@ function connectionPath(
     return { d, ...cubicMidpoint(startX, startY, cX1, startY + bend * direction, cX2, endY - bend * direction, endX, endY), isBackwardLoop: false };
   }
 
-  if (Math.abs(destination.x - source.x) < (sourceSize.width + destinationSize.width) / 2) {
-    const direction = destination.y >= source.y ? 1 : -1;
-    const startY = source.y + direction * sourceSize.height / 2;
-    const endY = destination.y - direction * destinationSize.height / 2;
+  if (Math.abs(dstFrame.unitX - srcFrame.unitX) < (srcFrame.unitWidth + dstFrame.unitWidth) / 2) {
+    const direction = dstFrame.unitY >= srcFrame.unitY ? 1 : -1;
+    const startY = direction > 0 ? (srcFrame.isInsetApp ? srcFrame.bottomEdge : srcFrame.unitBottomEdge) : srcFrame.unitTopEdge;
+    const endY = direction > 0 ? dstFrame.unitTopEdge : (dstFrame.isInsetApp ? dstFrame.bottomEdge : dstFrame.unitBottomEdge);
     const xSpread = parallelCount > 1 ? slot * Math.min(22, 130 / (parallelCount - 1)) : 0;
-    const startX = source.x + (sourceSize.width > 30 ? xSpread : 0);
-    const endX = destination.x + (destinationSize.width > 30 ? xSpread : 0);
+    const startX = srcFrame.unitX + (srcFrame.width > 30 ? xSpread : 0);
+    const endX = dstFrame.unitX + (dstFrame.width > 30 ? xSpread : 0);
     const bend = Math.max(35, Math.abs(endY - startY) * 0.35);
     const cX1 = startX + slot * 14;
     const cX2 = endX + slot * 14;
     const d = `M${startX} ${startY} C${cX1} ${startY + bend * direction}, ${cX2} ${endY - bend * direction}, ${endX} ${endY}`;
     return { d, ...cubicMidpoint(startX, startY, cX1, startY + bend * direction, cX2, endY - bend * direction, endX, endY), isBackwardLoop: false };
   }
-  const direction = destination.x >= source.x ? 1 : -1;
-  const startX = source.x + direction * sourceSize.width / 2;
-  const endX = destination.x - direction * destinationSize.width / 2;
-  const ySpread = parallelCount > 1 ? slot * Math.min(12, 62 / (parallelCount - 1)) : 0;
-  const startY = source.y + (sourceSize.height > 30 ? ySpread : 0);
-  const endY = destination.y + (destinationSize.height > 30 ? ySpread : 0);
+  const direction = dstFrame.unitX >= srcFrame.unitX ? 1 : -1;
+  const startX = direction > 0 ? srcFrame.rightEdge : srcFrame.leftEdge;
+  const endX = direction > 0 ? dstFrame.leftEdge : dstFrame.rightEdge;
+  const ySpread = parallelCount > 1 ? slot * Math.min(11, 56 / (parallelCount - 1)) : 0;
+  const startY = srcFrame.y + (srcFrame.height > 30 ? ySpread : 0);
+  const endY = dstFrame.y + (dstFrame.height > 30 ? ySpread : 0);
   const bend = Math.max(40, Math.abs(endX - startX) * 0.42);
   const cY1 = startY + slot * 12;
   const cY2 = endY + slot * 12;
@@ -3628,6 +5229,33 @@ function formatEndpointDisplay(endpoint) {
   const port = entity?.ports.find((candidate) => candidate.id === portId);
   if (!entity) return endpoint;
   return `${entity.name} · ${port?.label ?? portId}`;
+}
+
+function shortConverterProtocol(protocol) {
+  const raw = String(protocol ?? "").trim();
+  const ipMatch = raw.match(/^IP \((.+)\)$/i);
+  const label = ipMatch ? ipMatch[1] : raw;
+  if (/^ndi\b/i.test(label)) return "NDI";
+  if (/^dante\b/i.test(label)) return "Dante";
+  if (/^analog\b/i.test(label)) return "Analog";
+  if (/^usb\b/i.test(label)) return "USB";
+  return label;
+}
+
+function converterConversionTag(device) {
+  const inputs = [...new Set((device.ports ?? [])
+    .filter((port) => port.direction === "input")
+    .map((port) => shortConverterProtocol(port.protocol))
+    .filter(Boolean))];
+  const outputs = [...new Set((device.ports ?? [])
+    .filter((port) => port.direction === "output")
+    .map((port) => shortConverterProtocol(port.protocol))
+    .filter(Boolean))];
+  const qty = device.quantity > 1 ? ` ×${device.quantity}` : "";
+  if (inputs.length && outputs.length) {
+    return `${inputs.join("/")} → ${outputs.join("/")}${qty}`;
+  }
+  return `${truncate(device.name, 16)}${qty}`;
 }
 
 function shortConnectionLabel(connection) {

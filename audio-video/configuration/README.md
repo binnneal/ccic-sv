@@ -7,7 +7,7 @@ Store current audio/video system configuration notes here, such as equipment inv
 - [CCIC-SV setup data](ccic-sv-setup.json) - physical device groups, software endpoints, ports, connections, and view presets.
 - [JSON Schema](setup.schema.json) - structure for validating the setup data.
 - [Logical layout](logical-layout.json) - logical-diagram canvas and physical/software endpoint positions.
-- [Physical layout](physical-layout.json) - provisional auditorium dimensions, regions, and device placements.
+- [Physical layout](physical-layout.json) - provisional auditorium dimensions, zones, passive objects, and device placements.
 - [Starter web app](../app/) - physical-device inventory with batch editing, logical wiring/endpoints, and physical-layout views.
 
 Do not include passwords, stream keys, or other secrets. Use approved access-controlled storage for sensitive configuration.

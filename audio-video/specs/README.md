@@ -19,14 +19,14 @@ The application runs in two distinct modes from the same codebase (`audio-video/
 | Mode | Where it runs | Capabilities | Data access |
 | --- | --- | --- | --- |
 | **Public Static Viewer** | **GitHub Pages** (<https://binnneal.github.io/ccic-sv/>) | Browse Physical, Logical, and Device views; filter, search, trace signals, drag temporarily to inspect, export layout JSON, reset defaults. | Read-only static bundle built from `main` via `.github/workflows/deploy-pages.yml` (runs tests, config validation, Vite build, and Pages deploy). No backend service required. |
-| **Local Editor** | Maintainer's local machine (`127.0.0.1` via `npm run dev`) | All viewer features plus CRUD for devices/ports, batch inventory edits, physical region & placement editing, logical DAG persistence, local diff inspection, and explicit config-only PR creation. | Reads and writes only the repository's three configuration JSON files over loopback. Never commits, pushes, or discards changes automatically. |
+| **Local Editor** | Maintainer's local machine (`127.0.0.1` via `npm run dev`) | All viewer features plus CRUD for devices/ports, batch inventory edits, physical zone, passive-object & placement editing, logical DAG persistence, local diff inspection, and explicit config-only PR creation. | Reads and writes only the repository's three configuration JSON files over loopback. Never commits, pushes, or discards changes automatically. |
 
 ## 3. Personas & Core Use Cases
 
 | Persona | Primary Mode | Core Use Cases | Related CUJs |
 | --- | --- | --- | --- |
 | **AV Volunteer / Operator** | Public Viewer (GitHub Pages) | Trace audio/video/control/stream signal paths during service setup or troubleshooting; locate equipment on the sanctuary floor plan; inspect channel patches and notes. | [CUJ-1](cujs.md#cuj-1-trace-and-inspect-signal-paths), [CUJ-2](cujs.md#cuj-2-locate-equipment-on-the-floor-plan) |
-| **AV System Maintainer** | Local Editor | Maintain physical inventory and ports (individually or in batch); update physical regions and device placements; adjust logical DAG layout; save locally and submit validated config-only PRs. | [CUJ-3](cujs.md#cuj-3-browse-filter-and-batch-edit-device-inventory), [CUJ-4](cujs.md#cuj-4-create-edit-rename-or-remove-devices-and-ports), [CUJ-5](cujs.md#cuj-5-maintain-physical-regions-and-placements), [CUJ-6](cujs.md#cuj-6-arrange-and-persist-logical-signal-flow-layout), [CUJ-7](cujs.md#cuj-7-save-locally-review-diff-and-submit-a-config-only-pr) |
+| **AV System Maintainer** | Local Editor | Maintain physical inventory and ports (individually or in batch); update physical zones, passive room/stage objects (e.g., Piano, Drum Set), and device placements; adjust logical DAG layout; save locally and submit validated config-only PRs. | [CUJ-3](cujs.md#cuj-3-browse-filter-and-batch-edit-device-inventory), [CUJ-4](cujs.md#cuj-4-create-edit-rename-or-remove-devices-and-ports), [CUJ-5](cujs.md#cuj-5-maintain-physical-zones-passive-objects-and-placements), [CUJ-6](cujs.md#cuj-6-arrange-and-persist-logical-signal-flow-layout), [CUJ-7](cujs.md#cuj-7-save-locally-review-diff-and-submit-a-config-only-pr) |
 | **PR Reviewer / CI** | GitHub Actions & PRs | Automatically validate JSON Schema, cross-references, layout containment, and DAG flow on every pull request; review clean, config-only JSON diffs before merging to `main` and deploying to GitHub Pages. | [Data Model & Validation](data-model.md#5-validation-atomicity-and-ci-contract), [CUJ-7](cujs.md#cuj-7-save-locally-review-diff-and-submit-a-config-only-pr) |
 
 ## 4. Design & Security Principles
@@ -46,7 +46,7 @@ The application runs in two distinct modes from the same codebase (`audio-video/
 | --- | --- | --- |
 | Static GitHub Pages viewer (Physical, Logical, Device views) | Phase 1 | Deployed automatically from `main` via GitHub Actions. |
 | Schema, cross-reference, containment, and DAG validation (CLI + CI + UI) | Phase 1 | Blocks rendering and saving on invalid configuration. |
-| Local editing (devices, ports, batch edits, regions, placements, DAG layout) | Phase 1 | Loopback dev server only; atomic multi-file local saves. |
+| Local editing (devices, ports, batch edits, zones, passive objects, placements, DAG layout) | Phase 1 | Loopback dev server only; atomic multi-file local saves. |
 | Persistent local-diff banner & explicit config-only GitHub PR submission | Phase 1 | User-triggered only; excludes app code and unrelated changes. |
 | Raw device/software configuration export importers | Future (Post–Phase 1) | Canonical model remains extensible to translate raw exports into validated proposals later; not part of Phase 1. |
 

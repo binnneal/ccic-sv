@@ -37,35 +37,62 @@ Both the **Physical** and **Logical** canvases share one consistent gesture, key
 
 ### 2.2 Selection, Marquee & Tooltips
 
-- **Single click:** Selects a device, software endpoint, connection, or physical region and updates the right-side inspector.
+- **Single click:** Selects a device, software endpoint, connection, physical zone, or passive object and updates the right-side inspector.
 - **Shift-click:** Adds or removes individual objects from the active selection.
 - **Shift-drag marquee:** Selects all enclosed object centers on either canvas (plus logical connections intersecting the marquee).
-- **Hover tooltips:** Show device, port, region, placement, and connection notes on hover wherever an object is rendered; tooltips supplement, never replace, the full inspector.
+- **Hover tooltips:** Show device, port, zone, passive object, placement, and connection notes on hover wherever an object is rendered; tooltips supplement, never replace, the full inspector.
 
 ---
 
 ## 3. Physical View (`Physical` tab)
 
-### 3.1 Canvas Rendering
-- Displays **physical device groups only** (never software/service endpoints) inside nested rectangular regions loaded from `physical-layout.json`.
-- **Map caption:** Retain provisional room dimensions, orientation (stage/front at top, rear wall at bottom), and provisional status in a compact map caption rather than a large room-model banner.
-- **Shared equipment filters & location auto-zoom:** Uses the same search, **Domains** checkboxes (`Audio`, `Video`, `Control`, `Stream`), and **Location** filter as the **Device** inventory tab (no separate device-type dropdown); filters narrow both floor-plan markers and the equipment list, share domain selection with **Logical**, persist across tab switches, and reset via **Clear filters**. Selecting a specific **Location** automatically zooms and centers the floor plan on that location so it fills ~2/3 of the viewport, leaving ~1/3 around it to show surrounding context; selecting **All locations** or clicking **Clear filters** resets zoom to `100%`.
-- **Converter markers:** Devices with category `converter` retain their actual physical placement but render as smaller, muted markers without prominent text labels, while preserving comfortable selection, inspection, and drag/move hit targets.
+### 3.1 Canvas Rendering & Zone Terminology
+- **Consistent "Zone" terminology:** User-facing Physical, Device, and Inspector surfaces adopt **Zone** consistently for both floor-plan areas (nested rooms, stage, racks, AV bench) and equipment zone filtering (`Zone` dropdown defaulting to **All zones**), replacing the split between "Region" and "Location".
+- Displays **physical floor-plan devices only** (never software/service endpoints, `Inline` cable converters, `Cloud` entries, or devices marked `logicalOnly: true`) inside nested rectangular zones loaded from `physical-layout.json`, alongside optional **passive physical objects** (e.g., Piano, Drum Set, Pulpit) for room and stage context.
+- **Map caption:** Retain provisional room dimensions, orientation (stage/front at top, rear wall at bottom), and physical-only scope in a compact map caption rather than a large room-model banner.
+- **Shared equipment filters & zone auto-zoom:** Uses the same search, **Domains** checkboxes (`Audio`, `Video`, `Control`, `Stream`), and **Zone** filter as the **Device** inventory tab (omitting non-physical `Inline`/`Cloud` zones in Physical view); filters narrow both floor-plan markers and the equipment list, share domain selection with **Logical**, persist across tab switches, and reset via **Clear filters**. Selecting a specific **Zone** automatically zooms and centers the floor plan on that zone so it fills ~2/3 of the viewport, leaving ~1/3 around it to show surrounding context; selecting **All zones** or clicking **Clear filters** resets zoom to `100%`. Passive objects remain visible as room context regardless of signal domain filters.
+- **Compact-zone marker sizing:** Device markers automatically scale cleanly inside compact zones (such as a 4 × 4 ft rack or 8 × 4 ft AV bench) and clamp within zone borders so markers remain readable and non-overlapping.
 
-### 3.2 Placement Context Menu & Workflow (Local Editor)
-- **Trigger:** Right-click an empty canvas location (suppressing the browser default context menu only inside the canvas) or press the context-menu key / `Shift+F10`.
-- **Menu action:** **Place device here** opens a searchable picker of existing physical device groups plus a **Create new device** action.
-- **Moving or placing an existing device:**
-  - Converts the clicked canvas point into coordinates relative to the center of the most specific containing parent region by default.
-  - If the chosen device is already placed on the map, highlight its existing marker while identifying/selecting it, then preview the proposed destination region and parent-relative coordinates (`x`, `y`, units, +x right / +y up convention) before confirmation.
-  - Confirmation moves the existing placement record (never creating a duplicate device or marker), or creates the device's first placement if previously unplaced.
-- **Creating a new device from the map:** Opens the device creation form (stable ID, name, category, zone, optional model, grouped quantity, notes, explicit ports); saves the new device record and its physical placement atomically without inventing ports or connections.
+### 3.2 Global Move Lock / Unlock, Placement & Context Menu (Local Editor)
+- **Global Physical Move Lock / Unlock toggle (no per-item Move / Finish move buttons):**
+  - Provide a single global **`🔒 Move: Locked` / `🔓 Move: Unlocked`** toggle button in the Physical toolbar, **defaulting to Locked** so browsing, clicking, and panning never accidentally drag or nudge devices, passive objects, or zones.
+  - **When Locked:** Dragging anywhere on the floor plan pans the viewport; clicking selects/inspects items; Arrow keys pan the viewport.
+  - **When Unlocked:** Display an unmistakable unlocked indicator (`🔓 Move: Unlocked` active button, subtle canvas outline, and `Lock (Esc)` banner). Users can directly drag any physical device, passive object, or movable sub-zone (or selected non-root zone) to move/reparent it across zones, and use Arrow keys (`Shift+Arrow` for larger steps) to nudge whichever device, passive object, or movable zone is selected—without needing per-item Move / Finish move toggles in the inspector. Pressing `Esc` or switching views re-locks layout safely.
+  - **Live coordinate readout during move & placement:** While dragging any device, passive object, or movable zone—or hovering in click-to-place / click-to-move mode—display the target zone and live parent-relative `x, y` coordinates (in `ft`) in a floating cursor readout pill and sync the active inspector's coordinate readout in real time until the item is dropped or placed.
+- **Placing one or multiple physical devices into a zone:**
+  - Trigger from the **Zone inspector** (**＋ Place devices**), the right-click context menu (**Place devices in \<Zone\>…**), the Physical toolbar **＋ Add ▾ → Place devices in zone…**, or the sidebar **NOT PLACED ON FLOOR PLAN → Place in zone…**.
+  - Opens a dedicated multi-select checklist modal showing **physical devices only** (never software, `Inline`, `Cloud`, or `logicalOnly` devices), grouped cleanly into **Not yet on floor plan** (with a one-click **Select all unplaced** toggle when multiple exist), **Move from another zone** (clearly showing each device's current zone so moving never creates duplicates), and **Already in \<Zone\>**.
+  - Selection changes only on explicit clicks/checkboxes (never on hover).
+  - Confirming places/moves all checked devices atomically in one save, automatically assigning non-overlapping grid/open slots inside the target zone (and tidying compact racks/benches cleanly).
+  - Zone inspector also lists **Devices in this zone** (clickable to inspect, with a quick `×` to unplace from the floor plan) and provides a one-click **Tidy layout** action when a zone holds 2+ devices.
+- **Instant 1-click placement & move:**
+  - Clicking **Place** on an unplaced device (sidebar or device inspector) or choosing **Move …** from a right-click context menu on a device, passive object, or movable zone enters crosshair placement mode with live target-zone hover highlighting.
+  - Clicking inside a valid destination zone immediately places or moves that item right there (with automatic collision avoidance for devices and bounds clamping for objects/zones)—without opening a redundant confirmation modal.
+- **Right-click context menu:**
+  - Suppresses the browser default context menu inside the Physical canvas (also accessible via context-menu key / `Shift+F10`).
+  - Offers **Place devices in \<Zone\>…**, **＋ Add passive object here**, **＋ Add zone here**, **Move object or zone here…** (explicit-click picker for existing passive objects and movable zones), and item-specific **Edit** / **Move …** / **Remove from floor plan** (or **Delete** for passive objects).
+- **Creating a new physical device from a zone:** Available directly from the **Place devices in zone** modal and toolbar **＋ Add** menu; saves the new device record and its physical placement atomically without inventing ports or connections (omitting floor-plan placement automatically if the device is `Inline`, `Cloud`, or `logicalOnly`).
 
-### 3.3 Nested Region Authoring (Local Editor)
-- Provide **Add region** and **Edit region** actions, plus **Add child region** when a region is selected.
-- Form fields: label, parent region, center-relative `x` and `y`, `width`, and `height`.
+### 3.3 Nested Zone Authoring & Moving (Local Editor)
+- Provide **Add zone** (via a single compact **＋ Add** toolbar menu grouping **Place devices in zone…**, **Zone**, **Passive object**, and **Device**, or right-click **＋ Add zone here**), **Edit zone**, and **Add child zone** actions.
+- **Moving a zone:** Toggle **🔓 Move: Unlocked** in the Physical toolbar to drag movable sub-zones (or any selected non-root zone) and nudge with Arrow keys directly on the floor plan, or use right-click **Move zone…** / **Move object or zone here…** for instant click-to-move placement. Nested child zones, passive objects, and device placements stay relative to the zone and move with it.
+- Form fields: label, parent zone, center-relative `x` and `y`, `width`, and `height`.
 - Explicitly display units (e.g., `ft`) and the parent-center coordinate convention (`+x` right, `+y` up) prior to save.
-- Validate the full nested layout before saving; reject non-positive dimensions, invalid/cyclic parents, parent overflow, or edits that leave child regions or device placements outside their parent. Keep the user's draft open with an actionable error on failure.
+- Validate the full nested layout before saving; reject non-positive dimensions, invalid/cyclic parents, parent overflow, or edits that leave child zones, passive objects, or device placements outside their parent. Keep the user's draft open with an actionable error on failure.
+
+### 3.4 Passive Physical Objects (Stage & Room Fixtures)
+- **Purpose:** Display non-AV physical fixtures (e.g., **Grand Piano**, **Drum Set**, **Pulpit / Lectern**, **Choir Risers**) on the Physical floor plan so operators and maintainers have accurate spatial context when placing microphones, stage boxes, or monitors.
+- **Scope separation:** Passive objects have no ports or signal connections, live solely in `physical-layout.json`, and **never** appear in the Logical diagram, Device inventory table, or signal-domain counts.
+- **Low-complexity authoring (no CAD bloat):**
+  - Do **not** add a standalone drawing toolbar, shape palette panel, or extra top-level tab.
+  - Entry points reuse existing flows: right-click **Add passive object here** on the canvas or **Passive object** inside the compact **＋ Add** toolbar menu.
+  - **Preset-first quick picker:** Show one-click starter presets (**Grand Piano**, **Upright / Digital Piano**, **Drum Set**, **Pulpit / Lectern**, **Choir / Risers**, **Custom**) that automatically populate sensible default labels, footprints/shapes, and real-world sanctuary dimensions (`ft`).
+  - Keep the form minimal: **Label**, **Shape** (`Rectangle`, `Ellipse / Circle`, or preset footprint), **Parent zone** + center-relative `x`/`y` (auto-filled from right-click), **Width × Height** (`ft`), optional **Rotation** (e.g., `0° / 90° / 180° / 270°` or angle), and **Notes**.
+- **Visual hierarchy & interaction:**
+  - Layer strictly between floor-plan zone/seating graphics and active AV device markers (`Zones → Seating/Aisles → Passive objects → Active AV markers`).
+  - Style in a quiet, muted architectural tone (soft warm outline/fill, subtle label, optional minimal top-down silhouette for Piano/Drum Set) so active AV device markers remain dominant even when a microphone marker sits directly on top of a Drum Set or Piano.
+  - Active AV markers always take pointer priority over overlapping passive objects.
+  - Reuse the global Physical floor-plan gestures: click to inspect (with **Edit** / **Delete** actions), Shift-click / marquee selection, and—when **🔓 Move: Unlocked** is active—drag to move/reparent within zones or nudge with Arrow keys.
 
 ---
 
@@ -76,15 +103,16 @@ Both the **Physical** and **Logical** canvases share one consistent gesture, key
 - **Domain checkboxes:** All four domains (`Audio`, `Video`, `Control`, `Stream`) are checked by default and synchronized with **Physical** and **Device**. Any connection tagged with at least one checked domain is displayed, along with its participating nodes (and physical hosts of visible applications).
 
 ### 4.2 Signal-Domain Swimlanes, DAG Flow & Transposition
-- **Signal-domain swimlanes:** Group visible nodes into subtle domain-tinted swimlanes (**Video**, **Network & Stream**, **Audio**) derived from connection domains and entity roles rather than numbered flow-column boxes (`FLOW 1`, `FLOW 2`, ...). Lanes run horizontally in **Left to right** mode and rotate to vertical bands in **Top to bottom** mode, hiding automatically when filtered empty.
+- **Signal-domain swimlanes:** Group visible nodes into subtle domain-tinted swimlanes (**Video**, **Stream**, **Audio**) derived from connection domains and entity roles rather than numbered flow-column boxes (`FLOW 1`, `FLOW 2`, ...). Lanes run horizontally in **Left to right** mode and rotate to vertical bands in **Top to bottom** mode, hiding automatically when filtered empty.
+- **Shared IP transport metadata:** Passive network infrastructure (such as an L2 switch) stays in **Physical** and **Device** views and is referenced via optional `viaDeviceId` transport metadata on logical IP connections—keeping logical IP flows direct and acyclic while surfacing `via <switch>` links in the Logical legend, wire tooltips, connection inspector, and transport blast-radius traces.
 - **Direction toggle:** Segmented toggle between **Left to right** (default) and **Top to bottom**.
 - **Layer derivation:** Compute flow ranks strictly from signal connection topology, independent of physical zones and non-signal software host links.
 - **Transposition:** Switching direction transposes existing node positions to preserve manual spacing and persists the chosen direction and matching canvas dimensions in `logical-layout.json`.
 - **Cycle exception:** Backward signal arrows are allowed only for connections belonging to a directed cycle; identify and visually route loop connections distinctly from normal forward edges.
 
 ### 4.3 Node & Protocol Visual Language
-- **Software endpoints:** Render `application` and `service` endpoints as visually distinct nodes alongside physical devices. Render application-to-host relationships as separate, non-signal links.
-- **Converters:** Render every `converter` device as a compact circular inline node (logical location: **Inline**, regardless of physical zone). Connect input- and output-side edges directly to the circular node while preserving each connection's own protocol styling so signal-type conversions remain immediately readable. Full name, ports, and physical zone remain visible in the inspector.
+- **Hosted software inside physical hardware:** Render each physical host device as a compact card whose upper band represents the hardware and whose lower band encloses its hosted `application` endpoint(s) as independently clickable, tinted inset software units—avoiding separate floating host cards and dashed `Runs on` lines. Signal wires attach directly to the hardware shell or inset application band according to their configured endpoint. Render external `service` endpoints (e.g., `YouTube Studio`) as distinct standalone dashed cards.
+- **Converters:** Render every `converter` device as a compact circular inline node labeled with its protocol conversion (e.g., `HDMI → SDI`, `SDI → HDMI ×6`) derived from its input/output ports rather than a generic `Inline` label. Connect input- and output-side edges directly to the circular node while preserving each connection's own protocol styling so signal-type conversions remain immediately readable. Full name, ports, and `Inline` location remain visible in the inspector.
 - **Protocol styling & legend:** Visually differentiate `HDMI`, `SDI`, `NDI`, `Dante`, and `Analog Audio` through distinct colors, line styles, badges, and a visible legend, with a clean fallback style for additional protocols (e.g., `RTMP`, `USB Audio`).
 
 ### 4.4 Layout Export & Reset
@@ -95,12 +123,12 @@ Both the **Physical** and **Logical** canvases share one consistent gesture, key
 ## 5. Device Inventory View (`Device` tab)
 
 - **Scope:** Lists **physical device groups only** (one row per group, displaying grouped `quantity` rather than per-unit rows).
-- **Table & filters:** Sortable multi-column table with search, **Domains** checkboxes (`Audio`, `Video`, `Control`, `Stream`), and **Location** filter. On a fresh session, search is empty, all domains are checked, and **Location** defaults to **All locations**; filters synchronize across views and reset via **Clear filters**.
+- **Table & filters:** Sortable multi-column table with search, **Domains** checkboxes (`Audio`, `Video`, `Control`, `Stream`), and **Zone** filter. On a fresh session, search is empty, all domains are checked, and **Zone** defaults to **All zones**; filters synchronize across views and reset via **Clear filters**.
 - **Multi-selection (Local Editor):**
   - Row checkboxes, a **Select visible** control, and **Shift-click** range selection following the current sorted and filtered order.
   - Selection summary badge displaying total selected count and how many selected groups are currently hidden outside the active filter.
 - **Batch editing (Local Editor):**
-  - Supports updating shared fields (**category** and **zone/location**), including specifying a **new device type** or **renaming an existing type** across all devices using it.
+  - Supports updating shared fields (**category** and **zone**), including specifying a **new device type** or **renaming an existing type** across all devices using it.
   - Blank / "leave unchanged" inputs preserve each selected group's existing value.
   - Never modifies IDs, names, ports, quantities, connections, software endpoints, or layout placements.
   - Validates and saves atomically as one local write; clears selection only after a successful save.
@@ -110,11 +138,12 @@ Both the **Physical** and **Logical** canvases share one consistent gesture, key
 ## 6. Right-Side Property Inspector
 
 - **Single-object inspection:**
-  - **Physical device:** ID, name, category, physical zone, logical location (`Inline` for converters), model, quantity, notes, explicit ports (with structured channel/bus labels and notes), physical placement summary, upstream/downstream signal-trace controls, and **Edit** / **Delete** triggers (in Local Editor).
+  - **Physical device:** ID, name, category, **Zone** (`zone`, e.g., `Inline` for inline converters), model, quantity, notes, explicit ports (with structured channel/bus labels and notes), physical placement summary, upstream/downstream signal-trace controls, and **Edit** / **Delete** triggers (in Local Editor).
   - **Software endpoint:** ID, name, kind (`application` or `service`), ports, notes; applications display `hostDeviceId` and per-port `hostPortId` bindings; services are explicitly marked external with their zone.
-  - **Connection:** Source/destination `entity.port`, domains, medium, protocol, status, and operational notes.
-  - **Physical region:** Label, parent region, center-relative `x`/`y`, `width`, `height`, units, zone, notes, and **Edit region** / **Add child region** triggers (in Local Editor).
-- **Multi-object (marquee / Shift-click) inspection:** Displays a concise property summary for every selected object (e.g., endpoints/protocol for connections, parent/coordinates/dimensions for regions, category/zone for devices).
+  - **Connection:** Source/destination `entity.port`, optional `viaDeviceId` transport link, domains, medium, protocol, status, and operational notes.
+  - **Physical zone:** Label, parent zone, center-relative `x`/`y`, `width`, `height`, units, mapped site zone, notes, interactive **Devices in this zone** list, and **＋ Place devices** / **Tidy layout** / **Edit zone** / **Add child zone** / **＋ Add passive object** triggers (in Local Editor; moving is controlled by the global Physical Lock/Unlock toggle rather than a per-zone toggle).
+  - **Passive physical object:** Label, preset/shape, parent zone, center-relative `x`/`y`, `width`, `height`, units, optional rotation, notes, and **Edit** / **Delete** triggers (in Local Editor; moving is controlled by the global Physical Lock/Unlock toggle).
+- **Multi-object (marquee / Shift-click) inspection:** Displays a concise property summary for every selected object (e.g., endpoints/protocol for connections, parent/coordinates/dimensions for zones and passive objects, category/zone for devices).
 
 ---
 

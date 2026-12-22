@@ -8,10 +8,21 @@ import {
   renameDeviceId
 } from "../src/configuration-editing.js";
 import {
+  PASSIVE_OBJECT_PRESETS,
+  PASSIVE_OBJECT_SHAPES,
   classifyLogicalLanes,
+  computeNewZoneDefaults,
+  computePassiveObjectPlacement,
+  computeTidyZonePlacements,
+  computeZoneDevicePlacements,
+  computeZoneMovePlacement,
   createLogicalPositions,
   getLogicalLoopConnectionIds,
   getLogicalCanvas,
+  getLogicalNodeBox,
+  getLogicalUnitMap,
+  getRotatedBounds,
+  getZoneMarkerRadius,
   logicalCanvas,
   resolvePhysicalLayout,
   validateLogicalLayout
@@ -20,7 +31,9 @@ import { validateSetupData } from "../src/validation-core.js";
 import {
   DEVICE_CATEGORIES,
   getDeviceCategories,
-  getLogicalEntities
+  getLogicalEntities,
+  getPhysicalFloorPlanDevices,
+  isPhysicalFloorPlanDevice
 } from "../src/configuration-model.js";
 
 const [setupText, schemaText, logicalText, physicalText] = await Promise.all([
@@ -58,12 +71,13 @@ test("sanctuary TVs use grouped SDI-to-HDMI adapters instead of NDI decoders", (
   ));
 });
 
-test("Stage Laptop routes via SDI through ProPresenter to Blackmagic, and ProPresenter feeds NDI directly to the network switch", () => {
+test("Stage Laptop carries HDMI/SDI/NDI A/V to OBS Studio while Blackmagic to TVs remains video-only by design", () => {
   const propresenterPc = setup.devices.find((device) => device.id === "propresenter_pc");
   const propresenterApp = setup.softwareEndpoints.find((endpoint) => endpoint.id === "propresenter_app");
   const switcher = setup.devices.find((device) => device.id === "blackmagic_switcher");
   const streamingPc = setup.devices.find((device) => device.id === "obs_pc");
   const obs = setup.softwareEndpoints.find((endpoint) => endpoint.id === "obs_studio");
+  const byId = new Map(setup.connections.map((connection) => [connection.id, connection]));
   const routes = new Set(setup.connections.map(({ from, to }) => `${from} -> ${to}`));
   assert.equal(setup.devices.some((device) => device.id === "propresenter_sdi_conv"), false);
   assert.equal(setup.devices.some((device) => device.id === "sdi_hdmi_magewell_conv"), false);
@@ -80,20 +94,40 @@ test("Stage Laptop routes via SDI through ProPresenter to Blackmagic, and ProPre
   assert.ok(routes.has("stage_laptop.hdmi_out -> sdi_conv_front.hdmi_in"));
   assert.ok(routes.has("sdi_conv_front.sdi_out -> propresenter_app.sdi_in"));
   assert.ok(routes.has("propresenter_app.sdi_out -> blackmagic_switcher.in_slides"));
-  assert.ok(routes.has("propresenter_app.ndi_out -> sanctuary_lan.ndi_in"));
+  assert.ok(routes.has("propresenter_app.ndi_out -> obs_studio.ndi_in"));
+  assert.deepEqual([...byId.get("c1").domains].sort(), ["audio", "video"]);
+  assert.deepEqual([...byId.get("c2").domains].sort(), ["audio", "video"]);
+  assert.deepEqual([...byId.get("c6").domains].sort(), ["audio", "video"]);
+  assert.equal(byId.get("c6").protocol, "IP (NDI A/V)");
+  assert.equal(byId.get("c6").viaDeviceId, "sanctuary_lan");
+  assert.deepEqual(byId.get("c4").domains, ["video"]);
+  assert.deepEqual(byId.get("c7").domains, ["video"]);
+  assert.deepEqual(byId.get("c8").domains, ["video"]);
+  assert.ok(routes.has("yamaha_tf1.matrix_1 -> obs_studio.dante_rx"));
+  assert.ok(routes.has("yamaha_tf1.matrix_2 -> obs_studio.dante_rx"));
+  assert.equal(
+    setup.connections.some((connection) =>
+      connection.from.startsWith("sanctuary_lan.") || connection.to.startsWith("sanctuary_lan.")
+    ),
+    false
+  );
+  assert.deepEqual(
+    [...getLogicalLoopConnectionIds(getLogicalEntities(setup), setup.connections)].sort(),
+    ["c10", "c10b", "c21a", "c21b"]
+  );
   assert.equal(
     setup.connections.some((connection) =>
       connection.from.startsWith("blackmagic_switcher.") && !connection.to.startsWith("sdi_hdmi_adapters_6tv.")
     ),
     false
   );
-  assert.ok(routes.has("sanctuary_lan.ndi_obs_out -> obs_pc.ndi_in"));
-  assert.ok(streamingPc.ports.some((port) => port.id === "ndi_in" && port.protocol === "IP (NDI Video)"));
-  assert.equal(obs.ports.find((port) => port.id === "ndi_in").hostPortId, "ndi_in");
+  assert.equal(streamingPc.ports.some((port) => port.id === "ndi_in"), false);
+  assert.equal(obs.ports.find((port) => port.id === "ndi_in").hostPortId, "ethernet");
+  assert.equal(obs.ports.find((port) => port.id === "ndi_in").protocol, "IP (NDI A/V)");
   assert.equal(setup.connections.some((connection) => connection.to === "sdi_conv_back.sdi_in"), false);
 });
 
-test("Streaming PC feeds TF1 CH 1/2 over USB while the Stage Laptop remains video-only", () => {
+test("Streaming PC feeds TF1 CH 1/2 over USB while Stage Laptop carries embedded HDMI A/V only", () => {
   const laptop = setup.devices.find((device) => device.id === "stage_laptop");
   const streamingPc = setup.devices.find((device) => device.id === "obs_pc");
   const mixer = setup.devices.find((device) => device.id === "yamaha_tf1");
@@ -116,9 +150,23 @@ test("ingested Yamaha Tio1608-D stage-box inventory and Dante routing validate",
   assert.ok(stageBox.notes.includes("Yamaha Tio1608-D"));
   assert.ok(setup.connections.some((connection) =>
     connection.from === "stage_box.dante_primary" &&
-    connection.to === "sanctuary_lan.dante_primary"
+    connection.to === "yamaha_tf1.dante_in" &&
+    connection.viaDeviceId === "sanctuary_lan"
   ));
   assert.ok(setup.ingestionMetadata.pendingConfirmations.some((item) => item.includes("exact channel patch")));
+});
+
+test("connection viaDeviceId references must resolve and update on device rename", () => {
+  const invalidSetup = structuredClone(setup);
+  invalidSetup.connections.find((connection) => connection.id === "c6").viaDeviceId = "missing_switch";
+  assert.ok(validateSetupData(invalidSetup, schema).some((error) =>
+    error.includes('unknown transport device "missing_switch"')
+  ));
+
+  const renamed = renameDeviceId(setup, logicalLayout.positions, physicalLayout, "sanctuary_lan", "core_switch");
+  assert.equal(renamed.setup.connections.find((connection) => connection.id === "c6").viaDeviceId, "core_switch");
+  assert.equal(renamed.setup.connections.find((connection) => connection.id === "c24").viaDeviceId, "core_switch");
+  assert.deepEqual(validateSetupData(renamed.setup, schema), []);
 });
 
 test("invalid connection references are reported", () => {
@@ -229,12 +277,16 @@ test("logical layout allows backward edges only when they are part of a signal l
   }, entities, "test", connections), []);
 });
 
-test("converter logical locations are inline while physical zones remain available", () => {
+test("inline converter devices use Inline as their canonical location", () => {
   const entities = getLogicalEntities(setup);
-  const converter = entities.find((entity) => entity.id === "sdi_conv_front");
-  const physicalDevice = setup.devices.find((device) => device.id === "sdi_conv_front");
-  assert.equal(converter.logicalLocation, "Inline");
-  assert.equal(converter.zone, physicalDevice.zone);
+  const converters = setup.devices.filter((device) => device.category === "converter");
+  assert.ok(converters.length > 0);
+  assert.ok(setup.site.zones.includes("Inline"));
+  for (const device of converters) {
+    const logical = entities.find((entity) => entity.id === device.id);
+    assert.equal(device.zone, "Inline");
+    assert.equal(logical.logicalLocation, "Inline");
+  }
 });
 
 test("renaming a device updates connection, layout, and highlighted-device references", () => {
@@ -300,7 +352,7 @@ test("batch editing patches only specified fields on selected physical groups", 
   assert.equal(mixer.zone, "Control Booth");
   assert.deepEqual(unselected, setup.devices.find((device) => device.id === "obs_pc"));
   assert.deepEqual(validateSetupData(result, schema), []);
-  assert.throws(() => applyDeviceBatchEdit(setup, ["stage_laptop"], {}), /Choose a device type or location/);
+  assert.throws(() => applyDeviceBatchEdit(setup, ["stage_laptop"], {}), /Choose a device type or zone/);
   assert.throws(() => applyDeviceBatchEdit(setup, ["missing"], { zone: "Stage" }), /no longer exist/);
 });
 
@@ -324,15 +376,20 @@ test("application host and host-port references must resolve", () => {
   ));
 });
 
-test("physical regions cannot extend beyond their parent", () => {
+test("physical zones cannot extend beyond their parent and legacy regions-only layouts are rejected", () => {
   const invalidLayout = structuredClone(physicalLayout);
-  invalidLayout.regions.find((region) => region.id === "stage").x = 30;
+  invalidLayout.zones.find((zone) => zone.id === "stage").x = 30;
   assert.throws(() => resolvePhysicalLayout(invalidLayout), /extends outside its parent/);
+
+  const legacyLayout = structuredClone(physicalLayout);
+  legacyLayout.regions = legacyLayout.zones;
+  delete legacyLayout.zones;
+  assert.throws(() => resolvePhysicalLayout(legacyLayout), /zones must be an array/);
 });
 
-test("nested regions resolve centers relative to their parent and require positive dimensions", () => {
+test("nested zones resolve centers relative to their parent and require positive dimensions", () => {
   const nestedLayout = structuredClone(physicalLayout);
-  nestedLayout.regions.push({
+  nestedLayout.zones.push({
     id: "camera_platform",
     label: "Camera platform",
     parentId: "seating",
@@ -342,12 +399,179 @@ test("nested regions resolve centers relative to their parent and require positi
     height: 4
   });
   const resolved = resolvePhysicalLayout(nestedLayout);
-  const parent = resolved.regions.find((region) => region.id === "seating");
-  const child = resolved.regions.find((region) => region.id === "camera_platform");
+  const parent = resolved.zones.find((zone) => zone.id === "seating");
+  const child = resolved.zones.find((zone) => zone.id === "camera_platform");
   assert.deepEqual(child.center, { x: parent.center.x + 4, y: parent.center.y + 3 });
 
-  nestedLayout.regions.at(-1).width = 0;
+  nestedLayout.zones.at(-1).width = 0;
   assert.throws(() => resolvePhysicalLayout(nestedLayout), /positive width and height/);
+});
+
+test("passive physical objects resolve centers relative to their parent zone and validate containment and schema", () => {
+  assert.ok(PASSIVE_OBJECT_PRESETS.every((preset) => PASSIVE_OBJECT_SHAPES.includes(preset.shape)));
+  const layoutWithPassive = structuredClone(physicalLayout);
+  layoutWithPassive.passiveObjects = [
+    {
+      id: "grand_piano",
+      label: "Grand Piano",
+      parentId: "stage",
+      x: -14,
+      y: 2,
+      width: 5,
+      height: 6,
+      shape: "piano",
+      rotation: 0,
+      notes: "Acoustic reference for piano mic placement."
+    },
+    {
+      id: "drum_set",
+      label: "Drum Set",
+      parentId: "stage",
+      x: 11,
+      y: 2,
+      width: 6,
+      height: 5,
+      shape: "drums",
+      rotation: 90
+    },
+    {
+      id: "pulpit",
+      label: "Pulpit",
+      parentId: "stage",
+      x: 0,
+      y: -3,
+      width: 3,
+      height: 2
+    }
+  ];
+
+  const resolved = resolvePhysicalLayout(layoutWithPassive);
+  const stage = resolved.zones.find((zone) => zone.id === "stage");
+  const piano = resolved.passiveObjects.find((item) => item.id === "grand_piano");
+  const drums = resolved.passiveObjects.find((item) => item.id === "drum_set");
+  const pulpit = resolved.passiveObjects.find((item) => item.id === "pulpit");
+  assert.deepEqual(piano.center, { x: stage.center.x - 14, y: stage.center.y + 2 });
+  assert.deepEqual(drums.center, { x: stage.center.x + 11, y: stage.center.y + 2 });
+  assert.equal(pulpit.shape, "rect");
+  assert.equal(pulpit.rotation, 0);
+  assert.deepEqual(getRotatedBounds(6, 5, 90), { width: 5, height: 6 });
+
+  const outsidePosition = structuredClone(layoutWithPassive);
+  outsidePosition.passiveObjects[0].x = stage.width / 2;
+  assert.throws(() => resolvePhysicalLayout(outsidePosition), /extends outside its parent zone/);
+
+  const outsideAfterRotation = structuredClone(layoutWithPassive);
+  outsideAfterRotation.passiveObjects = [{
+    id: "rotated_riser",
+    label: "Choir Risers",
+    parentId: "stage",
+    x: 0,
+    y: 0,
+    width: stage.height + 4,
+    height: 4,
+    shape: "rect",
+    rotation: 90
+  }];
+  assert.throws(() => resolvePhysicalLayout(outsideAfterRotation), /extends outside its parent zone/);
+
+  const duplicateId = structuredClone(layoutWithPassive);
+  duplicateId.passiveObjects.push({ ...duplicateId.passiveObjects[0] });
+  assert.throws(() => resolvePhysicalLayout(duplicateId), /duplicate passive object ID/);
+
+  const unknownParent = structuredClone(layoutWithPassive);
+  unknownParent.passiveObjects[0].parentId = "nonexistent_zone";
+  assert.throws(() => resolvePhysicalLayout(unknownParent), /references unknown zone/);
+
+  const badDimension = structuredClone(layoutWithPassive);
+  badDimension.passiveObjects[0].width = 0;
+  assert.throws(() => resolvePhysicalLayout(badDimension), /positive width and height/);
+
+  const badShape = structuredClone(layoutWithPassive);
+  badShape.passiveObjects[0].shape = "triangle";
+  assert.throws(() => resolvePhysicalLayout(badShape), /unsupported shape/);
+
+  const shrunkParent = structuredClone(layoutWithPassive);
+  shrunkParent.zones = shrunkParent.zones.filter((zone) => zone.parentId !== "stage");
+  shrunkParent.placements = {};
+  shrunkParent.zones.find((zone) => zone.id === "stage").width = 20;
+  assert.throws(() => resolvePhysicalLayout(shrunkParent), /Passive object "grand_piano" extends outside its parent zone/);
+});
+
+test("zone and passive object place/move helpers compute valid parents, clamp edges, and reject invalid moves", () => {
+  const layout = structuredClone(physicalLayout);
+  layout.passiveObjects = [
+    {
+      id: "grand_piano",
+      label: "Grand Piano",
+      parentId: "stage",
+      x: -14,
+      y: 2,
+      width: 5,
+      height: 6,
+      shape: "piano",
+      rotation: 0
+    }
+  ];
+  const resolved = resolvePhysicalLayout(layout);
+  const stage = resolved.zones.find((zone) => zone.id === "stage");
+  const seating = resolved.zones.find((zone) => zone.id === "seating");
+  const frontRack = resolved.zones.find((zone) => zone.id === "front_rack");
+
+  // Moving AV bench (8x4) to right side of Seating succeeds and stays inside Seating
+  const avMove = computeZoneMovePlacement(resolved, "av_bench", 10, seating.center.y - 10);
+  assert.equal(avMove.ok, true);
+  assert.equal(avMove.parentId, "seating");
+  assert.equal(avMove.x, 10);
+  assert.equal(avMove.y, -10);
+
+  // Moving AV bench slightly inside its own old footprint excludes av_bench itself and picks parent Seating
+  const avBench = resolved.zones.find((zone) => zone.id === "av_bench");
+  const avNudge = computeZoneMovePlacement(resolved, "av_bench", avBench.center.x + 1, avBench.center.y);
+  assert.equal(avNudge.ok, true);
+  assert.equal(avNudge.parentId, "seating");
+
+  // Moving AV bench (8x4) onto Stage reparents it into Stage cleanly and keeps all nested AV bench devices valid
+  const avToStage = computeZoneMovePlacement(resolved, "av_bench", 0, stage.center.y);
+  assert.equal(avToStage.ok, true);
+  assert.equal(avToStage.parentId, "stage");
+  const movedLayout = structuredClone(layout);
+  Object.assign(movedLayout.zones.find((z) => z.id === "av_bench"), {
+    parentId: avToStage.parentId,
+    x: avToStage.x,
+    y: avToStage.y
+  });
+  assert.doesNotThrow(() => resolvePhysicalLayout(movedLayout));
+
+  // Root zone cannot be moved inside another zone
+  const rootMove = computeZoneMovePlacement(resolved, "auditorium", 0, 0);
+  assert.equal(rootMove.ok, false);
+  assert.match(rootMove.reason, /Root zone/);
+
+  // Moving Grand Piano (5x6) onto Front Rack (7x5, too short) falls back to enclosing Auditorium/Seating that fits
+  const pianoOverRack = computePassiveObjectPlacement(resolved, "grand_piano", frontRack.center.x, frontRack.center.y);
+  assert.equal(pianoOverRack.ok, true);
+  assert.notEqual(pianoOverRack.parentId, "front_rack");
+  const movedPianoLayout = structuredClone(layout);
+  Object.assign(movedPianoLayout.passiveObjects[0], {
+    parentId: pianoOverRack.parentId,
+    x: pianoOverRack.x,
+    y: pianoOverRack.y
+  });
+  assert.doesNotThrow(() => resolvePhysicalLayout(movedPianoLayout));
+
+  // Moving Grand Piano right near the edge of Stage clamps cleanly inside Stage bounds
+  const pianoEdge = computePassiveObjectPlacement(resolved, "grand_piano", stage.width / 2 - 0.2, stage.center.y + stage.height / 2 - 0.2);
+  assert.equal(pianoEdge.ok, true);
+  assert.equal(pianoEdge.parentId, "stage");
+  assert.equal(pianoEdge.clamped, true);
+  assert.ok(Math.abs(pianoEdge.x) + 2.5 <= stage.width / 2 + 0.001);
+  assert.ok(Math.abs(pianoEdge.y) + 3 <= stage.height / 2 + 0.001);
+
+  // Creating a new zone near the edge of Stage yields valid clamped defaults
+  const newZoneDefaults = computeNewZoneDefaults(resolved, "stage", 22, 8.5);
+  const withNewZone = structuredClone(layout);
+  withNewZone.zones.push({ id: "corner_booth", label: "Corner Booth", ...newZoneDefaults });
+  assert.doesNotThrow(() => resolvePhysicalLayout(withNewZone));
 });
 
 test("UI device category list includes default starter types and supports adding and renaming types", () => {
@@ -421,12 +645,17 @@ test("logical swimlane classifier separates video, network/stream, and audio pat
 test("committed and generated logical layouts have zero overlapping cards in both flow directions", () => {
   const entities = getLogicalEntities(setup);
   const entityById = new Map(entities.map((entity) => [entity.id, entity]));
-  const nodeSize = (id) => entityById.get(id)?.category === "converter"
-    ? { width: 30, height: 30 }
-    : { width: 192, height: 86 };
+  const unitById = getLogicalUnitMap(entities);
+  const hostedCounts = new Map();
+  for (const entity of entities) {
+    if (entity.hostDeviceId) {
+      hostedCounts.set(entity.hostDeviceId, (hostedCounts.get(entity.hostDeviceId) ?? 0) + 1);
+    }
+  }
+  const nodeSize = (id) => getLogicalNodeBox(entityById.get(id), hostedCounts.get(id) ?? 0);
 
   function assertNoOverlaps(positions, label) {
-    const ids = Object.keys(positions);
+    const ids = Object.keys(positions).filter((id) => unitById.get(id) === id);
     for (let i = 0; i < ids.length; i += 1) {
       for (let j = i + 1; j < ids.length; j += 1) {
         const a = positions[ids[i]];
@@ -444,6 +673,11 @@ test("committed and generated logical layouts have zero overlapping cards in bot
     }
   }
 
+  for (const entity of entities) {
+    if (entity.hostDeviceId) {
+      assert.deepEqual(logicalLayout.positions[entity.id], logicalLayout.positions[entity.hostDeviceId]);
+    }
+  }
   assertNoOverlaps(logicalLayout.positions, "committed left-to-right");
   const transposed = Object.fromEntries(
     Object.entries(logicalLayout.positions).map(([id, position]) => [id, { x: position.y, y: position.x }])
@@ -453,15 +687,39 @@ test("committed and generated logical layouts have zero overlapping cards in bot
   assertNoOverlaps(createLogicalPositions(entities, setup.connections, "top-to-bottom"), "generated top-to-bottom");
 });
 
-test("physical markers do not overlap each other with updated marker radii", () => {
+test("physical floor plan skips logical, software, Inline, and Cloud devices and keeps all markers non-overlapping", () => {
+  const physicalDevices = getPhysicalFloorPlanDevices(setup);
+  assert.equal(physicalDevices.some((device) => device.zone === "Inline" || device.zone === "Cloud"), false);
+  assert.equal(isPhysicalFloorPlanDevice({ id: "inline_x", zone: "Inline", category: "converter" }), false);
+  assert.equal(isPhysicalFloorPlanDevice({ id: "cloud_x", zone: "Cloud", category: "network" }), false);
+  assert.equal(isPhysicalFloorPlanDevice({ id: "virt_x", zone: "Stage", category: "source", logicalOnly: true }), false);
+  assert.equal(isPhysicalFloorPlanDevice({ id: "app_x", entityType: "application", zone: "Control Booth" }), false);
+  assert.equal(isPhysicalFloorPlanDevice(setup.devices.find((d) => d.id === "stage_box")), true);
+
   const resolved = resolvePhysicalLayout(physicalLayout);
   const deviceById = new Map(setup.devices.map((device) => [device.id, device]));
-  const points = Object.entries(resolved.resolvedPlacements).map(([id, placement]) => ({
-    id,
-    r: deviceById.get(id)?.category === "converter" ? 0.5 : 0.76,
-    x: placement.center.x,
-    y: placement.center.y
-  }));
+  const zoneById = new Map(resolved.zones.map((zone) => [zone.id, zone]));
+  const countsByZone = new Map();
+  for (const [id, placement] of Object.entries(resolved.resolvedPlacements)) {
+    const device = deviceById.get(id);
+    assert.ok(device, `placed device ${id} exists`);
+    assert.equal(
+      isPhysicalFloorPlanDevice(device),
+      true,
+      `logical/inline device ${id} must not be placed in physical-layout.json`
+    );
+    countsByZone.set(placement.parentId, (countsByZone.get(placement.parentId) ?? 0) + 1);
+  }
+
+  const points = Object.entries(resolved.resolvedPlacements).map(([id, placement]) => {
+    const zone = zoneById.get(placement.parentId);
+    return {
+      id,
+      r: getZoneMarkerRadius(zone, countsByZone.get(placement.parentId) ?? 1),
+      x: placement.center.x,
+      y: placement.center.y
+    };
+  });
   for (let i = 0; i < points.length; i += 1) {
     for (let j = i + 1; j < points.length; j += 1) {
       const dist = Math.hypot(points[i].x - points[j].x, points[i].y - points[j].y);
@@ -469,6 +727,64 @@ test("physical markers do not overlap each other with updated marker radii", () 
         dist >= points[i].r + points[j].r,
         `physical markers ${points[i].id} and ${points[j].id} overlap (dist=${dist.toFixed(2)})`
       );
+    }
+  }
+});
+
+test("multi-device zone placement arranges compact racks cleanly and avoids overlaps in large zones", () => {
+  const layout = structuredClone(physicalLayout);
+  const resolved = resolvePhysicalLayout(layout);
+  const frontRack = resolved.zones.find((zone) => zone.id === "front_rack");
+
+  // Place 2 more devices into compact 4x4 Front Rack (4 devices total) -> tidy 2x2 inside border with zero overlap
+  const rackUpdates = computeZoneDevicePlacements(resolved, "front_rack", ["stage_box", "stage_laptop"]);
+  assert.equal(Object.keys(rackUpdates).length, 4);
+  const rackRadius = getZoneMarkerRadius(frontRack, 4);
+  const rackCoords = Object.values(rackUpdates);
+  for (const pt of rackCoords) {
+    assert.equal(pt.parentId, "front_rack");
+    assert.ok(Math.abs(pt.x) + rackRadius <= frontRack.width / 2 + 0.05);
+    assert.ok(Math.abs(pt.y) + rackRadius <= frontRack.height / 2 + 0.05);
+  }
+  for (let i = 0; i < rackCoords.length; i += 1) {
+    for (let j = i + 1; j < rackCoords.length; j += 1) {
+      assert.ok(Math.hypot(rackCoords[i].x - rackCoords[j].x, rackCoords[i].y - rackCoords[j].y) >= rackRadius * 2);
+    }
+  }
+
+  // Place 2 devices into large Stage zone -> preserves existing Stage devices and assigns open non-overlapping slots
+  const stageUpdates = computeZoneDevicePlacements(resolved, "stage", ["stage_box", "sanctuary_lan"]);
+  assert.deepEqual(Object.keys(stageUpdates).sort(), ["sanctuary_lan", "stage_box"]);
+  const nextStageLayout = structuredClone(layout);
+  Object.assign(nextStageLayout.placements, stageUpdates);
+  const nextStageResolved = resolvePhysicalLayout(nextStageLayout);
+  assert.deepEqual(nextStageLayout.placements.stage_laptop, layout.placements.stage_laptop);
+  const stageDevices = Object.entries(nextStageResolved.resolvedPlacements)
+    .filter(([, p]) => p.parentId === "stage");
+  for (let i = 0; i < stageDevices.length; i += 1) {
+    for (let j = i + 1; j < stageDevices.length; j += 1) {
+      const a = stageDevices[i][1].center;
+      const b = stageDevices[j][1].center;
+      assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= 1.5);
+    }
+  }
+
+  // Direct single-click on top of an existing Stage marker automatically shifts to a nearby clear spot
+  const laptopPos = layout.placements.stage_laptop;
+  const clickOverlap = computeZoneDevicePlacements(resolved, "stage", ["stage_box"], {
+    preferredPoint: { x: laptopPos.x, y: laptopPos.y }
+  });
+  assert.ok(
+    Math.hypot(clickOverlap.stage_box.x - laptopPos.x, clickOverlap.stage_box.y - laptopPos.y) >= 1.5
+  );
+
+  // Tidy helper lays out 6 devices inside 4x4 Front Rack with scaled radius and zero overlap
+  const tidySix = computeTidyZonePlacements(frontRack, ["d1", "d2", "d3", "d4", "d5", "d6"]);
+  const rSix = getZoneMarkerRadius(frontRack, 6);
+  const sixPts = Object.values(tidySix);
+  for (let i = 0; i < sixPts.length; i += 1) {
+    for (let j = i + 1; j < sixPts.length; j += 1) {
+      assert.ok(Math.hypot(sixPts[i].x - sixPts[j].x, sixPts[i].y - sixPts[j].y) >= rSix * 2);
     }
   }
 });
