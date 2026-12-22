@@ -25,12 +25,12 @@ try {
     }
   }
   const devicesById = new Map(setup.devices.map((device) => [device.id, device]));
-  for (const deviceId of Object.keys(resolved.resolvedPlacements)) {
-    const device = devicesById.get(deviceId);
+  for (const placement of resolved.resolvedPlacements) {
+    const device = devicesById.get(placement.deviceId);
     if (!device) {
-      errors.push(`/placements/${deviceId}: unknown device ID`);
+      errors.push(`/placements/${placement.id}: unknown device ID "${placement.deviceId}"`);
     } else if (!isPhysicalFloorPlanDevice(device)) {
-      errors.push(`/placements/${deviceId}: logical or inline device cannot be placed on the physical floor plan`);
+      errors.push(`/placements/${placement.id}: logical or inline device "${placement.deviceId}" cannot be placed on the physical floor plan`);
     }
   }
 } catch (error) {

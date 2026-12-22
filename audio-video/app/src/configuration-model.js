@@ -1,14 +1,148 @@
 export const DEVICE_CATEGORIES = [
-  "source",
-  "converter",
+  "computer",
+  "microphone",
+  "camera",
+  "stage_box",
   "mixer",
-  "stagebox",
-  "switcher",
   "amplifier",
   "speaker",
-  "network",
-  "streaming",
-  "display"
+  "video_switcher",
+  "display",
+  "converter",
+  "network"
+];
+
+export const DEVICE_CATEGORY_LABELS = {
+  computer: "Computer / PC",
+  microphone: "Microphone / Stage Input",
+  camera: "Camera",
+  stage_box: "Stage Box (I/O)",
+  mixer: "Audio Mixer",
+  amplifier: "Amplifier",
+  speaker: "Speaker",
+  video_switcher: "Video Switcher",
+  display: "Display / TV",
+  converter: "Signal Converter",
+  network: "Network Switch"
+};
+
+const CATEGORY_ACRONYMS = {
+  av: "A/V",
+  di: "DI",
+  hdmi: "HDMI",
+  iem: "IEM",
+  io: "I/O",
+  ip: "IP",
+  lan: "LAN",
+  ndi: "NDI",
+  pa: "PA",
+  pc: "PC",
+  poe: "PoE",
+  ptz: "PTZ",
+  rf: "RF",
+  sdi: "SDI",
+  tv: "TV",
+  usb: "USB"
+};
+
+export function getDeviceCategoryLabel(category) {
+  const key = String(category ?? "").trim();
+  if (!key) return "";
+  if (Object.hasOwn(DEVICE_CATEGORY_LABELS, key)) {
+    return DEVICE_CATEGORY_LABELS[key];
+  }
+  return key
+    .split(/[_-]+/)
+    .filter(Boolean)
+    .map((word) => {
+      const lower = word.toLowerCase();
+      if (Object.hasOwn(CATEGORY_ACRONYMS, lower)) return CATEGORY_ACRONYMS[lower];
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    })
+    .join(" ");
+}
+
+export const DEVICE_CATEGORY_SHORT_LABELS = {
+  computer: "Computer",
+  microphone: "Mic / Input",
+  camera: "Camera",
+  stage_box: "Stage Box",
+  mixer: "Mixer",
+  amplifier: "Amplifier",
+  speaker: "Speaker",
+  video_switcher: "Switcher",
+  display: "Display",
+  converter: "Converter",
+  network: "Network"
+};
+
+export function getDeviceCategoryShortLabel(category) {
+  const key = String(category ?? "").trim();
+  if (!key) return "";
+  if (Object.hasOwn(DEVICE_CATEGORY_SHORT_LABELS, key)) {
+    return DEVICE_CATEGORY_SHORT_LABELS[key];
+  }
+  return getDeviceCategoryLabel(key);
+}
+
+export const DEVICE_STARTER_TEMPLATES = [
+  {
+    id: "microphone",
+    label: "Microphone",
+    category: "microphone",
+    zone: "Stage",
+    ports: [
+      { id: "xlr_out", label: "XLR Out", direction: "output", medium: "analog", protocol: "Analog Audio" }
+    ]
+  },
+  {
+    id: "camera",
+    label: "Camera",
+    category: "camera",
+    zone: "Sanctuary",
+    ports: [
+      { id: "sdi_out", label: "SDI Out", direction: "output", medium: "digital", protocol: "SDI" },
+      { id: "ethernet", label: "Control / PoE", direction: "bidirectional", medium: "ip", protocol: "Ethernet" }
+    ]
+  },
+  {
+    id: "speaker",
+    label: "Speaker",
+    category: "speaker",
+    zone: "Sanctuary",
+    ports: [
+      { id: "in", label: "Speaker In", direction: "input", medium: "analog", protocol: "Speaker/Amp" }
+    ]
+  },
+  {
+    id: "computer",
+    label: "Computer / PC",
+    category: "computer",
+    zone: "Control Booth",
+    ports: [
+      { id: "hdmi_out", label: "HDMI Out", direction: "output", medium: "digital", protocol: "HDMI" },
+      { id: "ethernet", label: "Ethernet", direction: "bidirectional", medium: "ip", protocol: "Ethernet" }
+    ]
+  },
+  {
+    id: "converter",
+    label: "Signal Converter",
+    category: "converter",
+    zone: "Inline",
+    ports: [
+      { id: "hdmi_in", label: "HDMI In", direction: "input", medium: "digital", protocol: "HDMI" },
+      { id: "sdi_out", label: "SDI Out", direction: "output", medium: "digital", protocol: "SDI" }
+    ]
+  },
+  {
+    id: "display",
+    label: "Display / TV",
+    category: "display",
+    zone: "Sanctuary",
+    ports: [
+      { id: "hdmi_in", label: "HDMI In", direction: "input", medium: "digital", protocol: "HDMI" }
+    ]
+  }
 ];
 
 const DEVICE_CATEGORY_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;

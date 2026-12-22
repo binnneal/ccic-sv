@@ -85,9 +85,17 @@ export function renameDeviceId(setup, logicalPositions, physicalLayout, currentI
   }
 
   const nextPhysicalLayout = structuredClone(physicalLayout);
-  if (Object.hasOwn(nextPhysicalLayout.placements, currentId)) {
-    nextPhysicalLayout.placements[nextId] = nextPhysicalLayout.placements[currentId];
-    delete nextPhysicalLayout.placements[currentId];
+  if (Array.isArray(nextPhysicalLayout.placements)) {
+    const existingIds = new Set(nextPhysicalLayout.placements.map((item) => item.id));
+    for (const placement of nextPhysicalLayout.placements) {
+      if (placement.deviceId !== currentId) continue;
+      placement.deviceId = nextId;
+      if (placement.id === currentId && !existingIds.has(nextId)) {
+        existingIds.delete(currentId);
+        placement.id = nextId;
+        existingIds.add(nextId);
+      }
+    }
   }
 
   return {
@@ -133,4 +141,71 @@ export function applyDeviceBatchEdit(setup, deviceIds, changes) {
     );
   }
   return nextSetup;
+}
+
+function nextDuplicateName(sourceName, existingNamesLower) {
+  const trimmed = String(sourceName ?? "").trim() || "Device";
+  const copySuffixMatch = trimmed.match(/^(.*)\s+\(Copy(?:\s+(\d+))?\)$/i);
+  if (copySuffixMatch) {
+    const base = copySuffixMatch[1].trim();
+    let num = copySuffixMatch[2] ? Number(copySuffixMatch[2]) + 1 : 2;
+    while (existingNamesLower.has(`${base} (copy ${num})`.toLowerCase())) num += 1;
+    return `${base} (Copy ${num})`;
+  }
+
+  const trailingNumberMatch = trimmed.match(/^(.*?[\s#-])(\d+)$/);
+  if (trailingNumberMatch) {
+    const prefix = trailingNumberMatch[1];
+    let num = Number(trailingNumberMatch[2]) + 1;
+    while (existingNamesLower.has(`${prefix}${num}`.toLowerCase())) num += 1;
+    return `${prefix}${num}`;
+  }
+
+  const firstCopy = `${trimmed} (Copy)`;
+  if (!existingNamesLower.has(firstCopy.toLowerCase())) return firstCopy;
+  let num = 2;
+  while (existingNamesLower.has(`${trimmed} (copy ${num})`.toLowerCase())) num += 1;
+  return `${trimmed} (Copy ${num})`;
+}
+
+function nextDuplicateId(sourceId, existingEntityIds) {
+  const trimmed = String(sourceId ?? "").trim() || "device";
+  const trailingNumberMatch = trimmed.match(/^(.*?)(\d+)$/);
+  if (trailingNumberMatch && trailingNumberMatch[1]) {
+    const prefix = trailingNumberMatch[1];
+    let num = Number(trailingNumberMatch[2]) + 1;
+    while (existingEntityIds.has(`${prefix}${num}`)) num += 1;
+    return `${prefix}${num}`;
+  }
+
+  let num = 2;
+  while (existingEntityIds.has(`${trimmed}_${num}`)) num += 1;
+  return `${trimmed}_${num}`;
+}
+
+export function createDuplicateDeviceDraft(setup, sourceDeviceId) {
+  const source = (setup?.devices ?? []).find((device) => device.id === sourceDeviceId);
+  if (!source) {
+    throw new Error(`Device "${sourceDeviceId}" does not exist.`);
+  }
+  const existingEntityIds = new Set([
+    ...(setup?.devices ?? []).map((device) => device.id),
+    ...(setup?.softwareEndpoints ?? []).map((endpoint) => endpoint.id)
+  ]);
+  const existingNamesLower = new Set(
+    (setup?.devices ?? []).map((device) => String(device.name ?? "").trim().toLowerCase())
+  );
+
+  const draft = {
+    id: nextDuplicateId(source.id, existingEntityIds),
+    name: nextDuplicateName(source.name, existingNamesLower),
+    zone: source.zone,
+    category: source.category,
+    ports: structuredClone(source.ports ?? [])
+  };
+  if (source.model) draft.model = source.model;
+  if (source.quantity !== undefined) draft.quantity = source.quantity;
+  if (source.logicalOnly === true) draft.logicalOnly = true;
+  if (source.notes) draft.notes = source.notes;
+  return draft;
 }

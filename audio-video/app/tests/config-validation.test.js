@@ -4,12 +4,14 @@ import test from "node:test";
 import {
   addDeviceCategory,
   applyDeviceBatchEdit,
+  createDuplicateDeviceDraft,
   renameDeviceCategory,
   renameDeviceId
 } from "../src/configuration-editing.js";
 import {
   PASSIVE_OBJECT_PRESETS,
   PASSIVE_OBJECT_SHAPES,
+  applyZonePlacementUpdates,
   classifyLogicalLanes,
   computeNewZoneDefaults,
   computePassiveObjectPlacement,
@@ -17,6 +19,7 @@ import {
   computeZoneDevicePlacements,
   computeZoneMovePlacement,
   createLogicalPositions,
+  createPlacementId,
   getLogicalLoopConnectionIds,
   getLogicalCanvas,
   getLogicalNodeBox,
@@ -30,7 +33,9 @@ import {
 import { validateSetupData } from "../src/validation-core.js";
 import {
   DEVICE_CATEGORIES,
+  DEVICE_STARTER_TEMPLATES,
   getDeviceCategories,
+  getDeviceCategoryLabel,
   getLogicalEntities,
   getPhysicalFloorPlanDevices,
   isPhysicalFloorPlanDevice
@@ -146,7 +151,7 @@ test("Streaming PC feeds TF1 CH 1/2 over USB while Stage Laptop carries embedded
 
 test("ingested Yamaha Tio1608-D stage-box inventory and Dante routing validate", () => {
   const stageBox = setup.devices.find((device) => device.id === "stage_box");
-  assert.equal(stageBox.category, "stagebox");
+  assert.equal(stageBox.category, "stage_box");
   assert.ok(stageBox.notes.includes("Yamaha Tio1608-D"));
   assert.ok(setup.connections.some((connection) =>
     connection.from === "stage_box.dante_primary" &&
@@ -312,8 +317,14 @@ test("renaming a device updates connection, layout, and highlighted-device refer
   ), false);
   assert.deepEqual(result.logicalPositions.stage_laptop_renamed, logicalLayout.positions.stage_laptop);
   assert.equal(Object.hasOwn(result.logicalPositions, "stage_laptop"), false);
-  assert.deepEqual(result.physicalLayout.placements.stage_laptop_renamed, physicalLayout.placements.stage_laptop);
-  assert.equal(Object.hasOwn(result.physicalLayout.placements, "stage_laptop"), false);
+  const renamedPlacement = result.physicalLayout.placements.find((p) => p.deviceId === "stage_laptop_renamed");
+  const originalPlacement = physicalLayout.placements.find((p) => p.deviceId === "stage_laptop");
+  assert.ok(renamedPlacement);
+  assert.equal(renamedPlacement.id, "stage_laptop_renamed");
+  assert.equal(renamedPlacement.parentId, originalPlacement.parentId);
+  assert.equal(renamedPlacement.x, originalPlacement.x);
+  assert.equal(renamedPlacement.y, originalPlacement.y);
+  assert.equal(result.physicalLayout.placements.some((p) => p.deviceId === "stage_laptop"), false);
   assert.deepEqual(result.setup.views[0].highlightDeviceIds, ["stage_laptop_renamed", "yamaha_tf1"]);
   assert.throws(() => renameDeviceId(
     setup,
@@ -492,7 +503,7 @@ test("passive physical objects resolve centers relative to their parent zone and
 
   const shrunkParent = structuredClone(layoutWithPassive);
   shrunkParent.zones = shrunkParent.zones.filter((zone) => zone.parentId !== "stage");
-  shrunkParent.placements = {};
+  shrunkParent.placements = [];
   shrunkParent.zones.find((zone) => zone.id === "stage").width = 20;
   assert.throws(() => resolvePhysicalLayout(shrunkParent), /Passive object "grand_piano" extends outside its parent zone/);
 });
@@ -574,9 +585,21 @@ test("zone and passive object place/move helpers compute valid parents, clamp ed
   assert.doesNotThrow(() => resolvePhysicalLayout(withNewZone));
 });
 
-test("UI device category list includes default starter types and supports adding and renaming types", () => {
-  assert.ok(DEVICE_CATEGORIES.includes("stagebox"));
+test("UI device category list includes revised starter types, friendly labels, and supports adding and renaming types", () => {
+  assert.ok(DEVICE_CATEGORIES.includes("computer"));
+  assert.ok(DEVICE_CATEGORIES.includes("microphone"));
+  assert.ok(DEVICE_CATEGORIES.includes("camera"));
+  assert.ok(DEVICE_CATEGORIES.includes("stage_box"));
+  assert.ok(DEVICE_CATEGORIES.includes("video_switcher"));
+  assert.equal(DEVICE_CATEGORIES.includes("source"), false);
+  assert.equal(DEVICE_CATEGORIES.includes("streaming"), false);
   assert.deepEqual(getDeviceCategories(setup), DEVICE_CATEGORIES);
+  assert.equal(getDeviceCategoryLabel("computer"), "Computer / PC");
+  assert.equal(getDeviceCategoryLabel("microphone"), "Microphone / Stage Input");
+  assert.equal(getDeviceCategoryLabel("stage_box"), "Stage Box (I/O)");
+  assert.equal(getDeviceCategoryLabel("video_switcher"), "Video Switcher");
+  assert.equal(getDeviceCategoryLabel("ptz_camera"), "PTZ Camera");
+  assert.equal(getDeviceCategoryLabel("io_box"), "I/O Box");
 
   const added = addDeviceCategory(setup, "Wireless Mic");
   assert.equal(added.category, "wireless_mic");
@@ -586,11 +609,11 @@ test("UI device category list includes default starter types and supports adding
   assert.throws(() => addDeviceCategory(added.setup, "wireless_mic"), /already exists/);
   assert.throws(() => addDeviceCategory(setup, "   "), /valid device type/);
 
-  const renamed = renameDeviceCategory(added.setup, "stagebox", "IO Box");
+  const renamed = renameDeviceCategory(added.setup, "stage_box", "IO Box");
   assert.equal(renamed.category, "io_box");
   assert.equal(renamed.updatedCount, 1);
   assert.equal(renamed.setup.devices.find((device) => device.id === "stage_box").category, "io_box");
-  assert.equal(getDeviceCategories(renamed.setup).includes("stagebox"), false);
+  assert.equal(getDeviceCategories(renamed.setup).includes("stage_box"), false);
   assert.ok(getDeviceCategories(renamed.setup).includes("io_box"));
   assert.deepEqual(validateSetupData(renamed.setup, schema), []);
   assert.throws(() => renameDeviceCategory(renamed.setup, "io_box", "mixer"), /already exists/);
@@ -613,12 +636,12 @@ test("batch edit supports creating a new device type or renaming an existing typ
   assert.deepEqual(validateSetupData(withNew, schema), []);
 
   const withRename = applyDeviceBatchEdit(withNew, ["stage_laptop"], {
-    renameCategory: { from: "ptz_camera", to: "Camera" },
+    renameCategory: { from: "ptz_camera", to: "Overhead Cam" },
     zone: "Sanctuary"
   });
-  assert.equal(withRename.devices.find((device) => device.id === "stage_laptop").category, "camera");
+  assert.equal(withRename.devices.find((device) => device.id === "stage_laptop").category, "overhead_cam");
   assert.equal(withRename.devices.find((device) => device.id === "stage_laptop").zone, "Sanctuary");
-  assert.equal(withRename.devices.find((device) => device.id === "yamaha_tf1").category, "camera");
+  assert.equal(withRename.devices.find((device) => device.id === "yamaha_tf1").category, "overhead_cam");
   assert.equal(withRename.devices.find((device) => device.id === "yamaha_tf1").zone, "Control Booth");
   assert.equal(getDeviceCategories(withRename).includes("ptz_camera"), false);
   assert.deepEqual(validateSetupData(withRename, schema), []);
@@ -692,7 +715,7 @@ test("physical floor plan skips logical, software, Inline, and Cloud devices and
   assert.equal(physicalDevices.some((device) => device.zone === "Inline" || device.zone === "Cloud"), false);
   assert.equal(isPhysicalFloorPlanDevice({ id: "inline_x", zone: "Inline", category: "converter" }), false);
   assert.equal(isPhysicalFloorPlanDevice({ id: "cloud_x", zone: "Cloud", category: "network" }), false);
-  assert.equal(isPhysicalFloorPlanDevice({ id: "virt_x", zone: "Stage", category: "source", logicalOnly: true }), false);
+  assert.equal(isPhysicalFloorPlanDevice({ id: "virt_x", zone: "Stage", category: "computer", logicalOnly: true }), false);
   assert.equal(isPhysicalFloorPlanDevice({ id: "app_x", entityType: "application", zone: "Control Booth" }), false);
   assert.equal(isPhysicalFloorPlanDevice(setup.devices.find((d) => d.id === "stage_box")), true);
 
@@ -700,21 +723,21 @@ test("physical floor plan skips logical, software, Inline, and Cloud devices and
   const deviceById = new Map(setup.devices.map((device) => [device.id, device]));
   const zoneById = new Map(resolved.zones.map((zone) => [zone.id, zone]));
   const countsByZone = new Map();
-  for (const [id, placement] of Object.entries(resolved.resolvedPlacements)) {
-    const device = deviceById.get(id);
-    assert.ok(device, `placed device ${id} exists`);
+  for (const placement of resolved.resolvedPlacements) {
+    const device = deviceById.get(placement.deviceId);
+    assert.ok(device, `placed device ${placement.deviceId} exists`);
     assert.equal(
       isPhysicalFloorPlanDevice(device),
       true,
-      `logical/inline device ${id} must not be placed in physical-layout.json`
+      `logical/inline device ${placement.deviceId} must not be placed in physical-layout.json`
     );
     countsByZone.set(placement.parentId, (countsByZone.get(placement.parentId) ?? 0) + 1);
   }
 
-  const points = Object.entries(resolved.resolvedPlacements).map(([id, placement]) => {
+  const points = resolved.resolvedPlacements.map((placement) => {
     const zone = zoneById.get(placement.parentId);
     return {
-      id,
+      id: placement.id,
       r: getZoneMarkerRadius(zone, countsByZone.get(placement.parentId) ?? 1),
       x: placement.center.x,
       y: placement.center.y
@@ -756,21 +779,24 @@ test("multi-device zone placement arranges compact racks cleanly and avoids over
   const stageUpdates = computeZoneDevicePlacements(resolved, "stage", ["stage_box", "sanctuary_lan"]);
   assert.deepEqual(Object.keys(stageUpdates).sort(), ["sanctuary_lan", "stage_box"]);
   const nextStageLayout = structuredClone(layout);
-  Object.assign(nextStageLayout.placements, stageUpdates);
+  applyZonePlacementUpdates(nextStageLayout, stageUpdates);
   const nextStageResolved = resolvePhysicalLayout(nextStageLayout);
-  assert.deepEqual(nextStageLayout.placements.stage_laptop, layout.placements.stage_laptop);
-  const stageDevices = Object.entries(nextStageResolved.resolvedPlacements)
-    .filter(([, p]) => p.parentId === "stage");
+  assert.deepEqual(
+    nextStageLayout.placements.find((p) => p.id === "stage_laptop"),
+    layout.placements.find((p) => p.id === "stage_laptop")
+  );
+  const stageDevices = nextStageResolved.resolvedPlacements
+    .filter((p) => p.parentId === "stage");
   for (let i = 0; i < stageDevices.length; i += 1) {
     for (let j = i + 1; j < stageDevices.length; j += 1) {
-      const a = stageDevices[i][1].center;
-      const b = stageDevices[j][1].center;
+      const a = stageDevices[i].center;
+      const b = stageDevices[j].center;
       assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= 1.5);
     }
   }
 
   // Direct single-click on top of an existing Stage marker automatically shifts to a nearby clear spot
-  const laptopPos = layout.placements.stage_laptop;
+  const laptopPos = layout.placements.find((p) => p.id === "stage_laptop");
   const clickOverlap = computeZoneDevicePlacements(resolved, "stage", ["stage_box"], {
     preferredPoint: { x: laptopPos.x, y: laptopPos.y }
   });
@@ -786,5 +812,126 @@ test("multi-device zone placement arranges compact racks cleanly and avoids over
     for (let j = i + 1; j < sixPts.length; j += 1) {
       assert.ok(Math.hypot(sixPts[i].x - sixPts[j].x, sixPts[i].y - sixPts[j].y) >= rSix * 2);
     }
+  }
+});
+
+test("grouped devices support multiple individual physical placements across zones with labels and clean rename", () => {
+  const layout = structuredClone(physicalLayout);
+
+  // Legacy object-map placements are rejected cleanly
+  const legacyMapLayout = structuredClone(layout);
+  legacyMapLayout.placements = { stage_laptop: { parentId: "stage", x: 0, y: 0 } };
+  assert.throws(() => resolvePhysicalLayout(legacyMapLayout), /placements must be an array/);
+
+  // Committed layout backfills all 6 Sanctuary TVs individually while keeping 1 grouped device in setup
+  const initialResolved = resolvePhysicalLayout(layout);
+  const committedTvs = initialResolved.placementsByDeviceId.get("sanctuary_tvs") ?? [];
+  assert.equal(committedTvs.length, 6);
+  assert.ok(committedTvs.every((p) => typeof p.label === "string" && p.label.trim().length > 0));
+  assert.equal(createPlacementId(layout.placements, "sanctuary_tvs"), "sanctuary_tvs_7");
+
+  // Uncounted group (stage_speakers) can span Stage and Rear Foyer simultaneously
+  const foyerSpeakerId = createPlacementId(layout.placements, "stage_speakers");
+  assert.equal(foyerSpeakerId, "stage_speakers_2");
+  applyZonePlacementUpdates(
+    layout,
+    computeZoneDevicePlacements(initialResolved, "rear_foyer", [foyerSpeakerId], {
+      preferredPoint: { x: -10, y: 0 }
+    }),
+    { [foyerSpeakerId]: { deviceId: "stage_speakers", label: "Foyer" } }
+  );
+
+  // Adding another speaker unit in Seating works cleanly with custom label
+  const spk2Id = createPlacementId(layout.placements, "main_speakers");
+  assert.equal(spk2Id, "main_speakers_2");
+  applyZonePlacementUpdates(
+    layout,
+    computeZoneDevicePlacements(resolvePhysicalLayout(layout), "seating", [spk2Id], {
+      preferredPoint: { x: -18, y: 0 }
+    }),
+    { [spk2Id]: { deviceId: "main_speakers", label: "Main Left" } }
+  );
+
+  const resolved = resolvePhysicalLayout(layout);
+  assert.equal(resolved.placementsByDeviceId.get("main_speakers").length, 2);
+  assert.equal(resolved.placementsById.get("main_speakers_2").label, "Main Left");
+  assert.equal(resolved.placementsByDeviceId.get("stage_speakers").length, 2);
+  assert.deepEqual(
+    resolved.placementsByDeviceId.get("stage_speakers").map((p) => p.parentId).sort(),
+    ["rear_foyer", "stage"]
+  );
+
+  // Duplicate placement IDs are rejected
+  const dupIdLayout = structuredClone(layout);
+  dupIdLayout.placements.push({ ...dupIdLayout.placements[0] });
+  assert.throws(() => resolvePhysicalLayout(dupIdLayout), /duplicate placement ID/);
+
+  // Renaming a multi-placed grouped device updates ALL 6 of its placement records atomically
+  const renamed = renameDeviceId(setup, logicalLayout.positions, layout, "sanctuary_tvs", "auditorium_tvs");
+  assert.equal(renamed.physicalLayout.placements.filter((p) => p.deviceId === "auditorium_tvs").length, 6);
+  assert.equal(renamed.physicalLayout.placements.some((p) => p.deviceId === "sanctuary_tvs"), false);
+  assert.equal(renamed.physicalLayout.placements.find((p) => p.id === "sanctuary_tvs_1").label, "Front Left");
+  assert.doesNotThrow(() => resolvePhysicalLayout(renamed.physicalLayout));
+});
+
+test("device duplication copies metadata and ports with smart numbering without copying connections", () => {
+  // Copy existing unnumbered device -> "(Copy)" suffix and unique ID
+  const dupAmp = createDuplicateDeviceDraft(setup, "main_amp");
+  assert.equal(dupAmp.id, "main_amp_2");
+  assert.equal(dupAmp.name, "Main Amplifier (Front Rack) (Copy)");
+  assert.equal(dupAmp.category, "amplifier");
+  assert.equal(dupAmp.zone, "Front Rack");
+  assert.deepEqual(dupAmp.ports, setup.devices.find((d) => d.id === "main_amp").ports);
+
+  // Deep copy guarantee: mutating draft ports does not mutate source device
+  dupAmp.ports[0].label = "Modified Input";
+  assert.notEqual(setup.devices.find((d) => d.id === "main_amp").ports[0].label, "Modified Input");
+
+  // Resulting device validates cleanly and does not clone connections or softwareEndpoints
+  const withDup = structuredClone(setup);
+  withDup.devices.push(dupAmp);
+  assert.deepEqual(validateSetupData(withDup, schema), []);
+  assert.equal(withDup.connections.length, setup.connections.length);
+  assert.equal(withDup.softwareEndpoints.length, setup.softwareEndpoints.length);
+
+  // Duplicating a "(Copy)" increments to "(Copy 2)" and unique ID
+  const dupAmpAgain = createDuplicateDeviceDraft(withDup, "main_amp_2");
+  assert.equal(dupAmpAgain.id, "main_amp_3");
+  assert.equal(dupAmpAgain.name, "Main Amplifier (Front Rack) (Copy 2)");
+
+  // Smart trailing number increment (e.g., Wireless Mic 1 -> Wireless Mic 2 -> skips taken 2 -> Wireless Mic 3)
+  const micSetup = structuredClone(setup);
+  micSetup.devices.push({
+    id: "wireless_mic_1",
+    name: "Wireless Mic 1",
+    zone: "Stage",
+    category: "microphone",
+    model: "Shure ULXD",
+    notes: "Handheld",
+    ports: [{ id: "xlr_out", label: "XLR Out", direction: "output", medium: "analog", protocol: "Analog Audio" }]
+  });
+  const mic2 = createDuplicateDeviceDraft(micSetup, "wireless_mic_1");
+  assert.equal(mic2.id, "wireless_mic_2");
+  assert.equal(mic2.name, "Wireless Mic 2");
+  assert.equal(mic2.model, "Shure ULXD");
+  assert.equal(mic2.notes, "Handheld");
+  micSetup.devices.push(mic2);
+
+  const mic3 = createDuplicateDeviceDraft(micSetup, "wireless_mic_1");
+  assert.equal(mic3.id, "wireless_mic_3");
+  assert.equal(mic3.name, "Wireless Mic 3");
+
+  // Starter templates all produce valid devices under setup.schema.json
+  for (const template of DEVICE_STARTER_TEMPLATES) {
+    assert.ok(DEVICE_CATEGORIES.includes(template.category), `template ${template.id} uses valid starter category`);
+    const candidateSetup = structuredClone(setup);
+    candidateSetup.devices.push({
+      id: `test_${template.id}`,
+      name: `Test ${template.label}`,
+      zone: template.zone,
+      category: template.category,
+      ports: structuredClone(template.ports)
+    });
+    assert.deepEqual(validateSetupData(candidateSetup, schema), []);
   }
 });

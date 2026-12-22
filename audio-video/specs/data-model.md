@@ -31,7 +31,8 @@ Defined structurally by [setup.schema.json](../configuration/setup.schema.json) 
 ### 2.2 Physical Device Groups (`devices[]`)
 - Required fields: `id` (globally unique), `name`, `zone` (must exist in `site.zones`), `category` (valid non-empty slug `^[a-z0-9][a-z0-9_-]*$`, and present in `site.deviceTypes` when configured), `ports[]`.
 - Optional fields: `model`, `quantity` (positive integer ≥ 1 for interchangeable grouped units; omitted when unrecorded; never expand into per-unit IDs), `notes`.
-- Starter default `category` values: `source`, `converter`, `mixer`, `stagebox`, `switcher`, `amplifier`, `speaker`, `network`, `streaming`, `display`. Maintainers can define new types or rename existing types in single-device or batch edit; renaming an existing type updates `site.deviceTypes` and every device using that type atomically.
+- Starter default `category` values (paired with volunteer-friendly UI labels): `computer` (**Computer / PC**), `microphone` (**Microphone / Stage Input**), `camera` (**Camera**), `stage_box` (**Stage Box (I/O)**), `mixer` (**Audio Mixer**), `amplifier` (**Amplifier**), `speaker` (**Speaker**), `video_switcher` (**Video Switcher**), `display` (**Display / TV**), `converter` (**Signal Converter**), `network` (**Network Switch**). Maintainers can define new types or rename existing types in single-device or batch edit; renaming an existing type updates `site.deviceTypes` and every device using that type atomically.
+- **Device duplication rule:** Replicating an existing device copies its metadata (`category`, `zone`, `model`, `quantity`, `logicalOnly`, `notes`) and deep-copies its `ports[]` into an editable new-device draft with a unique `id` and incremented `name`; it must never copy `connections[]` or hosted `softwareEndpoints[]`.
 - **Converter rule:** Inline `converter` devices use `"Inline"` directly as their canonical `zone` in the data model (with `"Inline"` included in `site.zones`), while retaining optional floor-plan placement coordinates in `physical-layout.json`.
 
 ### 2.3 Software & Service Endpoints (`softwareEndpoints[]`)
@@ -75,7 +76,7 @@ Explicitly defined on each physical device and software endpoint:
 
 ## 4. Physical Layout Model (`physical-layout.json`)
 
-- Fields: `layoutVersion`, `siteId`, `status` (`"provisional"` or surveyed status), `coordinateSystem`, `canvas` (`{ width, height }`), `assumptions[]`, `zones[]` (nested physical zones), optional visual metadata (`aisles`, `seatingRows`), optional `passiveObjects[]`, and `placements` (map of `<physicalDeviceId>` → `{ parentId, x, y, note? }`).
+- Fields: `layoutVersion`, `siteId`, `status` (`"provisional"` or surveyed status), `coordinateSystem`, `canvas` (`{ width, height }`), `assumptions[]`, `zones[]` (nested physical zones), optional visual metadata (`aisles`, `seatingRows`), optional `passiveObjects[]`, and `placements[]` (array of physical marker records `{ id, deviceId, parentId, x, y, label?, note? }`).
 - **Coordinate system:**
   - Units: feet (`ft`), kept explicit in metadata and UI forms.
   - Anchor & origin: Every zone, passive object, and placement uses its **center** as the anchor, expressed relative to its **parent zone's center** (`origin: "parent-center"`).
@@ -90,9 +91,11 @@ Explicitly defined on each physical device and software endpoint:
   - Required fields: `id` (unique within `passiveObjects[]`), `label`, `parentId` (valid physical zone `id`), `x`, `y` (parent-center-relative coordinates in `ft`), `width`, `height` (strictly positive numbers), and `shape` (`"rect"` | `"ellipse"` | `"piano"` | `"drums"`).
   - Optional fields: `preset` (starter template identifier such as `"grand_piano"`, `"upright_piano"`, `"drum_set"`, `"pulpit"`, `"choir"`, `"custom"`), `rotation` (degrees, finite number, defaults to `0`), and `notes`.
   - Each passive object's bounding box (accounting for `rotation` when set) must stay completely contained within its `parentId` zone.
-- **Device placements (`placements`):**
-  - May reference **physical floor-plan `devices` only** (never `softwareEndpoints`, `passiveObjects`, `Inline`/`Cloud`-zone entries, or devices with `logicalOnly: true`).
-  - Each placement's `parentId` must reference a valid physical zone, and its coordinates must lie inside that parent zone.
+- **Device placements (`placements[]`):**
+  - Stored as a flat array so a grouped physical device in `ccic-sv-setup.json` (such as `Sanctuary TVs ×6`, `Main Speakers`, or `Stage Mics & Instruments`) stays one grouped record in topology/Logical view while supporting either a single representative marker or multiple individual floor-plan markers across one or more zones.
+  - Required fields per entry: `id` (unique across `placements[]`), `deviceId` (references a physical floor-plan device in `ccic-sv-setup.json` — never `softwareEndpoints`, `passiveObjects`, `Inline`/`Cloud`-zone entries, or devices with `logicalOnly: true`), `parentId` (valid physical zone `id`), and `x`, `y` (finite parent-center-relative coordinates contained inside `parentId`).
+  - Optional fields: `label` (short per-marker label such as `"Front Left"`, `"Piano"`, `"Foyer"`), `note` (optional mounting/floor-plan note).
+  - `device.quantity` acts as a soft progress guide in the UI (e.g., `2 of 6 placed`) rather than a hard placement-count constraint, so teams can place partial or individual units gradually—including on uncounted groups.
   - Physical placement never mutates wiring topology.
 
 ---
@@ -146,7 +149,7 @@ Validation runs via CLI (`npm run validate` in `audio-video/app/`), in CI, on UI
 
 ### 6.2 Atomic Operations
 - **Multi-file saves** (e.g., creating and placing a device, renaming an ID, or saving `operations.json`) validate the complete target state before writing and apply atomically from the user's perspective: either all affected files are written cleanly, or none are modified.
-- **Device ID rename:** Atomically updates the device's `id`, all matching `connections[].from` / `connections[].to` / `connections[].viaDeviceId`, `softwareEndpoints[].hostDeviceId`, `views[].highlightDeviceIds`, `logical-layout.json` `positions`, `physical-layout.json` `placements`, and *(Phase 2)* all matching `entityId` / `primaryEntityIds` / `entityIds` references in `operations.json`.
+- **Device ID rename:** Atomically updates the device's `id`, all matching `connections[].from` / `connections[].to` / `connections[].viaDeviceId`, `softwareEndpoints[].hostDeviceId`, `views[].highlightDeviceIds`, `logical-layout.json` `positions`, all matching `deviceId` entries in `physical-layout.json` `placements[]`, and *(Phase 2)* all matching `entityId` / `primaryEntityIds` / `entityIds` references in `operations.json`.
 - **Safe delete *(Phase 2 extension)*:** Deleting a device, port, or connection must also check and display dependent Scenes, Transitions, and SOPs in `operations.json` before confirmation.
 
 ### 6.3 CI & GitHub Pages Deployment

@@ -1,5 +1,5 @@
 {
-  "layoutVersion": "1.0.0",
+  "layoutVersion": "2.0.0",
   "siteId": "ccic-sv",
   "status": "provisional",
   "coordinateSystem": {
@@ -19,7 +19,7 @@
     "The 82 ft length is modeled as 18 ft stage/chancel, 55 ft seating, and 9 ft rear foyer/AV area.",
     "The auditorium width is provisionally modeled as 45 ft.",
     "The AV bench is shown in the last seating row, left of the center aisle, as described by the team.",
-    "Grouped displays and speakers are shown as one marker; individual unit locations are not represented."
+    "Grouped devices (displays, speakers, stage mics) may be placed either as a single marker or as individual per-unit markers; current positions remain provisional until surveyed."
   ],
   "zones": [
     {
@@ -34,7 +34,7 @@
     },
     {
       "id": "stage",
-      "label": "Stage / chancel",
+      "label": "Stage",
       "parentId": "auditorium",
       "x": 0,
       "y": 32,
@@ -73,7 +73,7 @@
     },
     {
       "id": "av_bench",
-      "label": "AV bench · last row, left of center aisle",
+      "label": "AV bench",
       "parentId": "seating",
       "x": -11.1,
       "y": -23.6,
@@ -95,91 +95,165 @@
       "id": "grand_piano",
       "label": "Grand Piano",
       "parentId": "seating",
-      "x": -16,
-      "y": 24.5,
+      "x": -16.3,
+      "y": 22.9,
       "width": 5,
       "height": 6,
       "shape": "piano",
-      "preset": "grand_piano"
+      "preset": "grand_piano",
+      "rotation": 90
     },
     {
       "id": "drum_set",
       "label": "Drum Set",
       "parentId": "stage",
       "x": -17.6,
-      "y": 5,
+      "y": 3.9,
       "width": 6,
       "height": 5,
       "shape": "drums",
       "preset": "drum_set"
     }
   ],
-  "placements": {
-    "propresenter_pc": {
+  "placements": [
+    {
+      "id": "propresenter_pc",
+      "deviceId": "propresenter_pc",
       "parentId": "av_bench",
       "x": -5.9,
       "y": 0.1
     },
-    "blackmagic_switcher": {
+    {
+      "id": "blackmagic_switcher",
+      "deviceId": "blackmagic_switcher",
       "parentId": "av_bench",
       "x": -3.8,
       "y": 0.1
     },
-    "yamaha_tf1": {
+    {
+      "id": "yamaha_tf1",
+      "deviceId": "yamaha_tf1",
       "parentId": "av_bench",
       "x": 5.9,
       "y": 0.1
     },
-    "obs_pc": {
+    {
+      "id": "obs_pc",
+      "deviceId": "obs_pc",
       "parentId": "av_bench",
       "x": 2.2,
       "y": 0.1
     },
-    "sanctuary_lan": {
+    {
+      "id": "sanctuary_lan",
+      "deviceId": "sanctuary_lan",
       "parentId": "rear_foyer",
       "x": 16,
       "y": 0
     },
-    "sanctuary_tvs": {
-      "parentId": "seating",
-      "x": -0.2,
-      "y": 2
+    {
+      "id": "sanctuary_tvs_1",
+      "deviceId": "sanctuary_tvs",
+      "label": "Front Left",
+      "parentId": "stage",
+      "x": -12,
+      "y": 7.5,
+      "note": "Provisional TV placement — verify exact mounting location on site."
     },
-    "stage_mics": {
+    {
+      "id": "sanctuary_tvs_2",
+      "deviceId": "sanctuary_tvs",
+      "label": "Front Right",
+      "parentId": "stage",
+      "x": 12,
+      "y": 7.5,
+      "note": "Provisional TV placement — verify exact mounting location on site."
+    },
+    {
+      "id": "sanctuary_tvs_3",
+      "deviceId": "sanctuary_tvs",
+      "label": "Center Front",
+      "parentId": "seating",
+      "x": 0,
+      "y": 26,
+      "note": "Provisional TV placement — verify exact mounting location on site."
+    },
+    {
+      "id": "sanctuary_tvs_4",
+      "deviceId": "sanctuary_tvs",
+      "label": "Center Top",
+      "parentId": "seating",
+      "x": 0,
+      "y": 19,
+      "note": "Provisional TV placement — verify exact mounting location on site."
+    },
+    {
+      "id": "sanctuary_tvs_5",
+      "deviceId": "sanctuary_tvs",
+      "label": "Rear Left",
+      "parentId": "seating",
+      "x": -18,
+      "y": 5,
+      "note": "Provisional TV placement — verify exact mounting location on site."
+    },
+    {
+      "id": "sanctuary_tvs_6",
+      "deviceId": "sanctuary_tvs",
+      "label": "Rear Right",
+      "parentId": "seating",
+      "x": 18,
+      "y": 5,
+      "note": "Provisional TV placement — verify exact mounting location on site."
+    },
+    {
+      "id": "stage_mics",
+      "deviceId": "stage_mics",
       "parentId": "stage",
       "x": -0.1,
       "y": 2.1
     },
-    "main_amp": {
+    {
+      "id": "main_amp",
+      "deviceId": "main_amp",
       "parentId": "front_rack",
       "x": -1,
       "y": 1
     },
-    "monitor_amp": {
+    {
+      "id": "monitor_amp",
+      "deviceId": "monitor_amp",
       "parentId": "front_rack",
       "x": 1,
       "y": 1
     },
-    "main_speakers": {
+    {
+      "id": "main_speakers",
+      "deviceId": "main_speakers",
       "parentId": "seating",
       "x": 18,
       "y": 0,
-      "note": "Grouped front/back speakers; individual locations are not represented."
+      "note": "Grouped front/back speakers; individual locations can be placed separately."
     },
-    "stage_speakers": {
+    {
+      "id": "stage_speakers",
+      "deviceId": "stage_speakers",
       "parentId": "stage",
       "x": 15,
       "y": -4
     },
-    "stage_laptop": {
+    {
+      "id": "stage_laptop",
+      "deviceId": "stage_laptop",
       "parentId": "stage",
       "x": -0.2,
       "y": 0.1
     },
-    "stage_box": {
+    {
+      "id": "stage_box",
+      "deviceId": "stage_box",
       "parentId": "front_rack",
       "x": 0,
       "y": -1
     }
-  }
+  ]
 }

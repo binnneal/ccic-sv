@@ -19,7 +19,7 @@
       "id": "stage_laptop",
       "name": "Stage Laptop",
       "zone": "Stage",
-      "category": "source",
+      "category": "computer",
       "notes": "Stage Laptop outputs HDMI video and embedded audio; no separate analog audio or Dante/network interface is configured.",
       "ports": [
         {
@@ -81,7 +81,7 @@
       "id": "propresenter_pc",
       "name": "ProPresenter PC",
       "zone": "Control Booth",
-      "category": "source",
+      "category": "computer",
       "notes": "Physical computer with an SDI input/output card and Ethernet network link hosting the ProPresenter application.",
       "ports": [
         {
@@ -111,7 +111,7 @@
       "id": "blackmagic_switcher",
       "name": "Blackmagic Switcher",
       "zone": "Control Booth",
-      "category": "switcher",
+      "category": "video_switcher",
       "notes": "Identified as the Blackmagic Smart Videohub 12×12. It has SDI inputs/outputs and Ethernet control only; it does not encode NDI. An SDI output feeds the sanctuary TV SDI-to-HDMI adapters; exact output assignments are not recorded.",
       "ports": [
         {
@@ -211,7 +211,7 @@
       "id": "stage_box",
       "name": "Dante StageBox",
       "zone": "Front Rack",
-      "category": "stagebox",
+      "category": "stage_box",
       "notes": "Model: Yamaha Tio1608-D. Collects stage mics and instruments via analog XLR/TRS and sends them to Yamaha TF1 over Dante; exact channel patch remains to be verified.",
       "ports": [
         {
@@ -820,7 +820,7 @@
       "id": "stage_mics",
       "name": "Stage Mics & Instruments",
       "zone": "Stage",
-      "category": "source",
+      "category": "microphone",
       "ports": [
         {
           "id": "out_ch5",
@@ -942,7 +942,7 @@
       "id": "obs_pc",
       "name": "Live Streaming PC",
       "zone": "Control Booth",
-      "category": "source",
+      "category": "computer",
       "notes": "Physical Streaming PC hosts OBS Studio (receiving NDI A/V and Dante audio over Ethernet) and sends PC/monitored Stage Laptop audio over USB to TF1 CH 1/2 (bidirectional audio path with TF1; candidate for future refactor so TF1 receives laptop/ProPresenter audio directly).",
       "ports": [
         {

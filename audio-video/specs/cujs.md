@@ -69,23 +69,25 @@ This document defines the core end-to-end journeys supported by the CCIC-SV Wiri
 
 ---
 
-## CUJ-4: Create, Edit, Rename, or Remove Devices and Ports
+## CUJ-4: Create, Duplicate, Edit, Rename, or Remove Devices and Ports
 
 - **Persona & Mode:** AV System Maintainer · Local Editor
-- **Goal:** Keep physical device records, grouped quantities, notes, and explicit port definitions accurate without breaking topology or layouts.
+- **Goal:** Keep physical device records, grouped quantities, notes, and explicit port definitions accurate—and rapidly add similar devices (such as multiple wireless microphones, cameras, or monitors)—without breaking topology or layouts.
 - **Flow:**
-  1. Launch editing from an inventory row, the right-side device inspector, a physical marker, or the physical canvas context menu (**Create new device**).
-  2. Edit device metadata (name, category—picking an existing type, defining a new type, or renaming an existing type across devices—zone, optional model, grouped quantity, notes) and add, update, or remove ports.
-  3. Optionally rename an existing device ID.
-  4. When removing a device or port, review the listed dependent connections and placements before explicitly confirming/resolving removal.
-  5. Save changes locally (or cancel/discard cleanly).
+  1. Launch editing from an inventory row, the right-side device inspector (**Edit device** or **Duplicate**), a physical marker (including right-click **Duplicate \<device\>…**), or the physical canvas/toolbar (**Create new device**).
+  2. When creating a new device, optionally use the **Start from** quick-fill strip to copy an existing device or pick a starter hardware template (e.g., **Microphone**, **Camera**, **Speaker**, **Computer / PC**, **Signal Converter**, **Display / TV**), or click **Duplicate** on an existing device to open an editable new-device draft with smart-incremented name/ID and deep-copied ports (with port IDs unlocked for editing, and connections/software endpoints excluded).
+  3. Edit device metadata (name, category—displayed with volunteer-friendly labels while supporting new or renamed types across devices—zone, optional model, grouped quantity, notes) and add, update, or remove ports. When duplicating from a Physical floor-plan device, optionally keep **Place on floor plan in \<Zone\>** checked to auto-place in a non-overlapping slot.
+  4. Optionally rename an existing device ID.
+  5. When removing a device or port, review the listed dependent connections and placements before explicitly confirming/resolving removal.
+  6. Save changes locally (**Save to local config**, or **Save & duplicate another** in create/duplicate mode to add several similar devices in consecutive saves), or cancel/discard cleanly.
 - **Guardrails:**
-  - Ordinary metadata edits must not alter connection topology or physical placements; creating a device must not silently invent ports or connections.
+  - Ordinary metadata edits must not alter connection topology or physical placements; creating a blank device must not silently invent ports or connections (template or copy-existing pre-fill occurs only when explicitly triggered by the maintainer).
+  - Duplicating a device must generate a unique ID, keep copied port IDs editable before save, and never clone `connections[]` or hosted `softwareEndpoints[]`.
   - Renaming a device ID must validate uniqueness and atomically update all connection endpoints, logical positions, physical placements, and view highlight references—rejecting collisions without touching any file.
   - Deleting a device or port must never silently cascade-delete dependent connections or placements.
   - Validation errors retain the user's draft with actionable messages and leave last-valid files intact.
 - **Acceptance Criteria:**
-  - **AC-4.1:** Maintainers can create and edit device groups and ports in local editing mode with clear create/save/cancel actions.
+  - **AC-4.1:** Maintainers can create, duplicate, and edit device groups and ports in local editing mode—including **Start from** quick-fill templates/copying and **Save & duplicate another**—with clear create/save/cancel actions.
   - **AC-4.2:** Valid device ID renames update all topology, layout, and view references atomically; invalid/conflicting IDs fail cleanly with no partial writes.
   - **AC-4.3:** Removing a device or port identifies all dependent references and requires explicit confirmation/resolution before saving.
 
@@ -97,17 +99,17 @@ This document defines the core end-to-end journeys supported by the CCIC-SV Wiri
 - **Goal:** Keep nested floor-plan zones (rooms, stage, racks, AV bench), passive physical objects (e.g., Piano, Drum Set, Pulpit for mic-placement context), and physical device markers aligned with the actual sanctuary layout without adding drawing-tool complexity.
 - **Flow:**
   1. **Lock/unlock global layout movement:** Physical layout starts **Locked** (`🔒 Move: Locked`) so clicking and dragging pans safely without accidental moves. Toggle **`🔓 Move: Unlocked`** in the Physical toolbar whenever rearranging the room to drag or arrow-nudge any physical device, passive object, or movable zone seamlessly without per-item Move/Finish buttons; lock again via the button or `Esc`.
-  2. **Place one or multiple physical devices into a zone:** Select a zone (or right-click inside it) → choose **＋ Place devices** / **Place devices in \<Zone\>…** → check one or more physical devices (software endpoints and `Inline`/`Cloud`/`logicalOnly` items are automatically skipped; unplaced devices appear first with **Select all unplaced**) → confirm to place/move all checked devices in one atomic save with automatic non-overlapping zone spacing. Alternatively, click **Place** on an unplaced device (or right-click **Move …** on any device, passive object, or movable zone) and click directly inside the target zone (highlighted live on hover) for instant 1-click placement. Use **Tidy layout** in the Zone inspector anytime to arrange 2+ devices neatly inside a rack or bench.
+  2. **Place one or multiple physical devices (or individual units of a grouped device) into a zone:** Select a zone (or right-click inside it) → choose **＋ Place devices** / **Place devices in \<Zone\>…** → check one or more physical devices (software endpoints and `Inline`/`Cloud`/`logicalOnly` items are automatically skipped; unplaced devices appear first with **Select all unplaced**, and grouped multi-unit devices like `Sanctuary TVs ×6` appear under **Add another unit** with soft progress counts like `2 of 6 placed`) → confirm to place/move in one atomic save with automatic non-overlapping zone spacing. Alternatively, click **Place** / **＋ Place another unit** in the sidebar, Device Inspector, or marker right-click menu (or **Move …** on a specific marker, passive object, or movable zone) and click directly inside the target zone (highlighted live on hover) for instant 1-click placement. Optionally add a short per-marker **Label** (e.g., `Front Left`, `Piano`, `Foyer`) from the Inspector or right-click menu. Use **Tidy layout** in the Zone inspector anytime to arrange 2+ markers neatly inside a rack or bench.
   3. **Add, arrange, or edit passive objects:** Right-click a canvas spot → choose **＋ Add passive object here** (or use the Physical toolbar's compact **＋ Add** menu) → pick a one-click starter preset (e.g., **Grand Piano**, **Upright/Digital Piano**, **Drum Set**, **Pulpit / Lectern**, **Choir / Risers**, or **Custom**) which pre-fills label, shape, and typical dimensions (`ft`) at the clicked point, optionally adjust size/rotation/notes, and save. Unlock layout movement to drag or arrow-nudge passive objects across zones, or click to inspect/edit/delete in the right-side inspector.
   4. **Add, edit, or move zones:** Use **＋ Add → Add zone**, right-click **＋ Add zone here**, **Edit zone**, or (with a zone selected) **Add child zone** to define nested zones with center-relative coordinates and explicit units; toggle **🔓 Move: Unlocked** to drag or arrow-nudge movable zones directly (carrying all nested devices, passive objects, and child zones with them).
   5. Export updated layout JSON or reset to committed defaults as needed.
 - **Guardrails:**
-  - Choosing an existing device in the placement menu moves its single placement record; it must never create a duplicate device or marker.
+  - Choosing an already-placed single-unit device in the zone placement menu moves its single marker (never creating an accidental duplicate mixer/PC); placing additional units of a grouped device adds individual markers in `physical-layout.json` `placements[]` while keeping one grouped device record in `ccic-sv-setup.json`.
   - Adding, moving, editing, or deleting a passive object modifies only `physical-layout.json` and must never alter `ccic-sv-setup.json`, device inventory counts, or wiring topology.
   - Moving a placement changes only `physical-layout.json` and must not alter wiring topology.
   - Zone and passive-object saves validate the full nested hierarchy: positive dimensions, valid non-cyclic parent zone, full containment within the parent zone, and no child zones, passive objects, or device placements pushed outside their parent. Invalid drafts stay open with an actionable error.
 - **Acceptance Criteria:**
-  - **AC-5.1:** Physical view defaults to **Move: Locked** to prevent accidental drags/nudges and provides a single global **Move: Locked / Unlocked** toolbar toggle (no per-item Move/Finish toggles in Physical inspectors); it skips logical-only, software, `Inline`, and `Cloud` entries; maintainers can place or move multiple physical devices into a zone in one multi-select action with automatic non-overlapping layout, or place/move a single device, passive object, or movable zone cleanly without creating duplicate records.
+  - **AC-5.1:** Physical view defaults to **Move: Locked** to prevent accidental drags/nudges and provides a single global **Move: Locked / Unlocked** toolbar toggle (no per-item Move/Finish toggles in Physical inspectors); it skips logical-only, software, `Inline`, and `Cloud` entries; maintainers can place or move multiple physical devices into a zone in one multi-select action with automatic non-overlapping layout, place/label/move/remove individual per-unit markers for grouped devices across zones while keeping topology grouped, and place/move passive objects or movable zones cleanly.
   - **AC-5.2:** Creating and placing a new device commits `ccic-sv-setup.json` and `physical-layout.json` atomically.
   - **AC-5.3:** Nested zones can be added and edited with center-relative coordinates and dimensions; invalid containment, cycles, or non-positive dimensions are rejected without modifying files.
   - **AC-5.4:** Passive physical objects (Piano, Drum Set, Pulpit, Custom) can be created in a few clicks via starter presets or custom dimensions, dragged/reparented/edited/deleted on the Physical canvas, validated for parent-zone containment, and rendered cleanly below active AV markers without appearing in Logical or Device views.

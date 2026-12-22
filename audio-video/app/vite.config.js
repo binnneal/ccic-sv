@@ -219,11 +219,11 @@ function validateConfiguration({ setup, logicalLayout, physicalLayout }) {
         errors.push(`/zones/${zone.id}/zone: unknown site zone "${zone.zone}"`);
       }
     }
-    for (const deviceId of Object.keys(resolved.resolvedPlacements)) {
-      const device = devicesById.get(deviceId);
-      if (!device) errors.push(`/placements/${deviceId}: unknown device ID`);
+    for (const placement of resolved.resolvedPlacements) {
+      const device = devicesById.get(placement.deviceId);
+      if (!device) errors.push(`/placements/${placement.id}: unknown device ID "${placement.deviceId}"`);
       else if (!isPhysicalFloorPlanDevice(device)) {
-        errors.push(`/placements/${deviceId}: logical or inline device cannot be placed on the physical floor plan`);
+        errors.push(`/placements/${placement.id}: logical or inline device "${placement.deviceId}" cannot be placed on the physical floor plan`);
       }
     }
   } catch (error) {

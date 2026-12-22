@@ -398,8 +398,8 @@ export function resolvePhysicalLayout(layout) {
   if (layout.passiveObjects !== undefined && !Array.isArray(layout.passiveObjects)) {
     throw new Error("Physical layout passiveObjects must be an array.");
   }
-  if (!layout.placements || typeof layout.placements !== "object" || Array.isArray(layout.placements)) {
-    throw new Error("Physical layout placements must be an object.");
+  if (!Array.isArray(layout.placements)) {
+    throw new Error("Physical layout placements must be an array.");
   }
 
   const zones = new Map();
@@ -514,34 +514,109 @@ export function resolvePhysicalLayout(layout) {
     });
   }
 
-  const placements = {};
-  for (const [deviceId, placement] of Object.entries(layout.placements)) {
-    if (!placement || typeof placement.parentId !== "string" ||
+  const resolvedPlacements = [];
+  const placementsById = new Map();
+  const placementsByDeviceId = new Map();
+  for (const [index, placement] of layout.placements.entries()) {
+    if (!placement || typeof placement !== "object" || Array.isArray(placement)) {
+      throw new Error(`Physical placement at index ${index} must be an object.`);
+    }
+    if (typeof placement.id !== "string" || !placement.id.trim()) {
+      throw new Error(`Physical placement at index ${index} must have a non-empty ID.`);
+    }
+    if (placementsById.has(placement.id)) {
+      throw new Error(`Physical layout contains duplicate placement ID "${placement.id}".`);
+    }
+    if (typeof placement.deviceId !== "string" || !placement.deviceId.trim()) {
+      throw new Error(`Physical placement "${placement.id}" must reference a non-empty deviceId.`);
+    }
+    if (typeof placement.parentId !== "string" || !placement.parentId ||
         !Number.isFinite(placement.x) || !Number.isFinite(placement.y)) {
-      throw new Error(`Physical placement "${deviceId}" must have a parent zone and finite coordinates.`);
+      throw new Error(`Physical placement "${placement.id}" must have a parent zone and finite coordinates.`);
+    }
+    if (placement.label !== undefined && typeof placement.label !== "string") {
+      throw new Error(`Physical placement "${placement.id}" label must be a string.`);
+    }
+    if (placement.note !== undefined && typeof placement.note !== "string") {
+      throw new Error(`Physical placement "${placement.id}" note must be a string.`);
     }
     const parent = zones.get(placement.parentId);
     if (!parent) {
-      throw new Error(`Physical placement "${deviceId}" references unknown zone "${placement.parentId}".`);
+      throw new Error(`Physical placement "${placement.id}" references unknown zone "${placement.parentId}".`);
     }
     if (Math.abs(placement.x) > parent.width / 2 || Math.abs(placement.y) > parent.height / 2) {
-      throw new Error(`Physical placement "${deviceId}" is outside its parent zone.`);
+      throw new Error(`Physical placement "${placement.id}" is outside its parent zone.`);
     }
-    placements[deviceId] = {
+    const resolved = {
       ...placement,
       center: {
         x: parent.center.x + placement.x,
         y: parent.center.y + placement.y
       }
     };
+    resolvedPlacements.push(resolved);
+    placementsById.set(placement.id, resolved);
+    if (!placementsByDeviceId.has(placement.deviceId)) placementsByDeviceId.set(placement.deviceId, []);
+    placementsByDeviceId.get(placement.deviceId).push(resolved);
   }
 
   return {
     ...layout,
     zones: [...zones.values()],
     passiveObjects,
-    resolvedPlacements: placements
+    resolvedPlacements,
+    placementsById,
+    placementsByDeviceId
   };
+}
+
+export function createPlacementId(placements, deviceId) {
+  const list = placements ?? [];
+  const existing = new Set(list.map((item) => item.id));
+  const base = String(deviceId ?? "marker").trim() || "marker";
+  const prefix = `${base}_`;
+  let maxNumericSuffix = 0;
+  let hasForDevice = false;
+  for (const item of list) {
+    if (item.deviceId === deviceId) hasForDevice = true;
+    if (typeof item.id === "string" && item.id.startsWith(prefix)) {
+      const tail = item.id.slice(prefix.length);
+      if (/^\d+$/.test(tail)) {
+        maxNumericSuffix = Math.max(maxNumericSuffix, Number(tail));
+      }
+    }
+  }
+  if (!hasForDevice && !existing.has(base) && maxNumericSuffix === 0) return base;
+  let suffix = Math.max(2, maxNumericSuffix + 1);
+  while (existing.has(`${base}_${suffix}`)) suffix += 1;
+  return `${base}_${suffix}`;
+}
+
+export function applyZonePlacementUpdates(physicalLayout, updates, newPlacementMetaById = {}) {
+  const byId = new Map((physicalLayout.placements ?? []).map((item) => [item.id, item]));
+  for (const [placementId, coords] of Object.entries(updates ?? {})) {
+    const existing = byId.get(placementId);
+    if (existing) {
+      existing.parentId = coords.parentId;
+      existing.x = coords.x;
+      existing.y = coords.y;
+    } else {
+      const meta = newPlacementMetaById[placementId];
+      if (!meta?.deviceId) continue;
+      const created = {
+        id: placementId,
+        deviceId: meta.deviceId,
+        parentId: coords.parentId,
+        x: coords.x,
+        y: coords.y,
+        ...(meta.label ? { label: meta.label } : {}),
+        ...(meta.note ? { note: meta.note } : {})
+      };
+      physicalLayout.placements.push(created);
+      byId.set(placementId, created);
+    }
+  }
+  return physicalLayout;
 }
 
 function roundTenth(value) {
@@ -714,16 +789,16 @@ export function computeTidyZonePlacements(zone, deviceIds) {
 export function computeZoneDevicePlacements(
   physical,
   zoneId,
-  deviceIdsToPlace,
+  placementIdsToPlace,
   { preferredPoint = null } = {}
 ) {
   const zone = physical.zones.find((item) => item.id === zoneId);
-  if (!zone || !deviceIdsToPlace.length) return {};
-  const placingSet = new Set(deviceIdsToPlace);
-  const existingEntries = Object.entries(physical.placements ?? {})
-    .filter(([deviceId, placement]) => placement.parentId === zoneId && !placingSet.has(deviceId));
-  const existingIds = existingEntries.map(([deviceId]) => deviceId);
-  const allIds = [...existingIds, ...deviceIdsToPlace];
+  if (!zone || !placementIdsToPlace.length) return {};
+  const placingSet = new Set(placementIdsToPlace);
+  const existingEntries = (physical.placements ?? [])
+    .filter((placement) => placement.parentId === zoneId && !placingSet.has(placement.id));
+  const existingIds = existingEntries.map((placement) => placement.id);
+  const allIds = [...existingIds, ...placementIdsToPlace];
   const radius = getZoneMarkerRadius(zone, allIds.length);
   const minDist = radius * 2.15;
   const padX = Math.min(radius, Math.max(0.1, zone.width / 2 - 0.1));
@@ -735,20 +810,20 @@ export function computeZoneDevicePlacements(
     y: Math.min(safeMaxY, Math.max(-safeMaxY, roundTenth(y)))
   });
 
-  const occupied = existingEntries.map(([, placement]) => ({ x: placement.x, y: placement.y }));
+  const occupied = existingEntries.map((placement) => ({ x: placement.x, y: placement.y }));
   const isClear = (pt, points) => points.every((other) => Math.hypot(pt.x - other.x, pt.y - other.y) >= minDist);
 
   // Compact racks/benches stay cleanest when multi-device additions auto-arrange into a tidy grid
   const compact = zone.width <= 12 && zone.height <= 8;
-  if (compact && (!preferredPoint || deviceIdsToPlace.length > 1)) {
+  if (compact && (!preferredPoint || placementIdsToPlace.length > 1)) {
     return computeTidyZonePlacements(zone, allIds);
   }
 
   const anchor = preferredPoint ? clampPoint(preferredPoint.x, preferredPoint.y) : { x: 0, y: 0 };
 
   // Single click placement at a clear spot preserves exact user-clicked coordinates
-  if (preferredPoint && deviceIdsToPlace.length === 1 && isClear(anchor, occupied)) {
-    return { [deviceIdsToPlace[0]]: { parentId: zoneId, x: anchor.x, y: anchor.y } };
+  if (preferredPoint && placementIdsToPlace.length === 1 && isClear(anchor, occupied)) {
+    return { [placementIdsToPlace[0]]: { parentId: zoneId, x: anchor.x, y: anchor.y } };
   }
 
   // Generate candidate non-overlapping points inside the zone sorted by proximity to anchor
@@ -773,13 +848,13 @@ export function computeZoneDevicePlacements(
   const assigned = {};
   const used = [...occupied];
   let allFound = true;
-  for (const deviceId of deviceIdsToPlace) {
+  for (const placementId of placementIdsToPlace) {
     const open = candidates.find((pt) => isClear(pt, used));
     if (!open) {
       allFound = false;
       break;
     }
-    assigned[deviceId] = { parentId: zoneId, x: open.x, y: open.y };
+    assigned[placementId] = { parentId: zoneId, x: open.x, y: open.y };
     used.push(open);
   }
   if (allFound) return assigned;
