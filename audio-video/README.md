@@ -1,3 +1,5 @@
+https://github.com/user-attachments/assets/61a7fc4a-a81d-48f9-96b4-56c8ef9ddacd
+
 # Audio & Video Team
 
 This directory is the home for the church service audio and video team's setup and operations documentation.
