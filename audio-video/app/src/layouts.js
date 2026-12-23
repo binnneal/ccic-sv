@@ -1,4 +1,4 @@
-export const logicalCanvas = { width: 1680, height: 904 };
+export const logicalCanvas = { width: 1920, height: 1440 };
 export const logicalFlowDirections = ["left-to-right", "top-to-bottom"];
 export const LOGICAL_LANES = [
   { id: "video", label: "Video" },
@@ -135,6 +135,10 @@ function getLogicalRanks(devices, connections) {
   }
 
   const ranks = new Map(components.map((_, index) => [index, 0]));
+  const hasIncoming = new Set();
+  for (const [, destinations] of componentEdges) {
+    for (const dest of destinations) hasIncoming.add(dest);
+  }
   const queue = [...indegree].filter(([, degree]) => degree === 0).map(([id]) => id);
   while (queue.length) {
     const source = queue.shift();
@@ -142,6 +146,15 @@ function getLogicalRanks(devices, connections) {
       ranks.set(destination, Math.max(ranks.get(destination), ranks.get(source) + 1));
       indegree.set(destination, indegree.get(destination) - 1);
       if (indegree.get(destination) === 0) queue.push(destination);
+    }
+  }
+
+  // Pull direct leaf sources right next to their downstream consumer when they skip intermediate layers
+  for (const [compIndex, destinations] of componentEdges) {
+    if (hasIncoming.has(compIndex) || destinations.size === 0) continue;
+    const minDestRank = Math.min(...[...destinations].map((dest) => ranks.get(dest)));
+    if (minDestRank >= 2) {
+      ranks.set(compIndex, minDestRank - 1);
     }
   }
 
@@ -175,11 +188,12 @@ export function classifyLogicalLanes(devices, connections = []) {
     const domains = domainsByUnit.get(unitId) ?? new Set();
     const hasVideo = domains.has("video");
     const hasAudio = domains.has("audio");
-    const hasStream = domains.has("stream");
+    const protocols = (entity?.ports ?? []).map((port) => String(port.protocol ?? "").toLowerCase());
+    const hasRtmp = protocols.some((p) => p.includes("rtmp"));
     if (
       entity?.category === "network" ||
       entity?.entityType === "service" ||
-      hasStream ||
+      hasRtmp ||
       (hasVideo && audioOnlyUnits.has(unitId))
     ) {
       laneByUnit.set(unitId, "stream");
@@ -188,7 +202,6 @@ export function classifyLogicalLanes(devices, connections = []) {
     } else if (hasAudio) {
       laneByUnit.set(unitId, "audio");
     } else {
-      const protocols = (entity?.ports ?? []).map((port) => String(port.protocol ?? "").toLowerCase());
       if (protocols.some((p) => p.includes("sdi") || p.includes("hdmi") || p.includes("video"))) {
         laneByUnit.set(unitId, "video");
       } else if (protocols.some((p) => p.includes("audio") || p.includes("speaker") || p.includes("dante"))) {
@@ -198,6 +211,30 @@ export function classifyLogicalLanes(devices, connections = []) {
       }
     }
   }
+  // Video units whose outgoing signal paths exclusively feed the stream lane (e.g. livestream cameras/switchers)
+  // join the stream swimlane so livestream video sources align cleanly with OBS Studio.
+  const outgoingUnits = new Map([...domainsByUnit.keys()].map((unitId) => [unitId, new Set()]));
+  for (const connection of Array.isArray(connections) ? connections : []) {
+    if (!connection || typeof connection.from !== "string" || typeof connection.to !== "string") continue;
+    const fromUnit = unitById.get(endpointDeviceId(connection.from));
+    const toUnit = unitById.get(endpointDeviceId(connection.to));
+    if (fromUnit && toUnit && fromUnit !== toUnit) {
+      outgoingUnits.get(fromUnit)?.add(toUnit);
+    }
+  }
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const [unitId, lane] of laneByUnit) {
+      if (lane !== "video") continue;
+      const targets = outgoingUnits.get(unitId);
+      if (targets?.size && [...targets].every((targetId) => laneByUnit.get(targetId) === "stream")) {
+        laneByUnit.set(unitId, "stream");
+        changed = true;
+      }
+    }
+  }
+
   return new Map(entityList.map((entity) => [entity.id, laneByUnit.get(unitById.get(entity.id))]));
 }
 
@@ -226,10 +263,38 @@ export function createLogicalPositions(devices, connections = [], flowDirection 
   const outerPad = 14;
   const laneGap = 12;
   const byRank = new Map();
+  const disconnectedUnits = [];
   for (const device of topLevelUnits) {
+    if (!connectedUnitIds.has(device.id)) {
+      disconnectedUnits.push(device);
+      continue;
+    }
     const rank = ranks.get(device.id);
     if (!byRank.has(rank)) byRank.set(rank, []);
     byRank.get(rank).push(device);
+  }
+  // Place disconnected devices (e.g. inline converters, off-diagram transport switches) in ranks
+  // with the fewest units in the same swimlane so off-diagram entries never push active cards off-rail.
+  for (const device of disconnectedUnits) {
+    const deviceLane = laneById.get(device.id);
+    let bestRank = 0;
+    let bestSameLaneCount = Infinity;
+    let bestTotalCount = Infinity;
+    for (let r = 0; r < layerCount; r += 1) {
+      const rankList = byRank.get(r) ?? [];
+      const sameLaneCount = rankList.filter((item) => laneById.get(item.id) === deviceLane).length;
+      const totalCount = rankList.length;
+      if (
+        sameLaneCount < bestSameLaneCount ||
+        (sameLaneCount === bestSameLaneCount && totalCount < bestTotalCount)
+      ) {
+        bestSameLaneCount = sameLaneCount;
+        bestTotalCount = totalCount;
+        bestRank = r;
+      }
+    }
+    if (!byRank.has(bestRank)) byRank.set(bestRank, []);
+    byRank.get(bestRank).push(device);
   }
 
   const laneWeights = new Map(activeLanes.map((laneId) => {
@@ -704,7 +769,22 @@ export function computeZoneMovePlacement(physical, zoneId, worldX, worldY) {
   const zone = physical.zones.find((candidate) => candidate.id === zoneId);
   if (!zone) return { ok: false, reason: `Zone "${zoneId}" does not exist.` };
   if (zone.parentId === "canvas") {
-    return { ok: false, reason: `Root zone "${zone.label}" cannot be moved inside another zone.` };
+    const hasChildren = physical.zones.some((candidate) => candidate.parentId === zoneId);
+    const canvas = physical.canvas;
+    const isMovableExterior = !hasChildren && (zone.width < canvas.width - 0.5 || zone.height < canvas.height - 0.5);
+    if (!isMovableExterior) {
+      return { ok: false, reason: `Root zone "${zone.label}" cannot be moved inside another zone.` };
+    }
+    const canvasBox = { center: { x: 0, y: 0 }, width: canvas.width, height: canvas.height };
+    const { x, y, clamped } = clampInsideZone(canvasBox, worldX, worldY, zone.width, zone.height);
+    return {
+      ok: true,
+      parentId: "canvas",
+      parentLabel: "Canvas",
+      x,
+      y,
+      clamped
+    };
   }
   const excluded = getDescendantZoneIds(physical.zones, zoneId);
   excluded.add(zoneId);
@@ -731,7 +811,9 @@ export function computeZoneMovePlacement(physical, zoneId, worldX, worldY) {
 }
 
 export function computeNewZoneDefaults(physical, parentId, rawX = 0, rawY = 0) {
-  const parent = physical.zones.find((zone) => zone.id === parentId) ?? physical.zones[0];
+  const parent = parentId === "canvas"
+    ? { id: "canvas", center: { x: 0, y: 0 }, width: physical.canvas.width, height: physical.canvas.height }
+    : physical.zones.find((zone) => zone.id === parentId) ?? physical.zones[0];
   if (!parent) return { parentId: "auditorium", x: 0, y: 0, width: 6, height: 4 };
   const targetWidth = Math.max(1, roundTenth(Math.min(Math.max(4, parent.width / 4), Math.min(10, parent.width))));
   const targetHeight = Math.max(1, roundTenth(Math.min(Math.max(3, parent.height / 4), Math.min(8, parent.height))));
@@ -861,4 +943,260 @@ export function computeZoneDevicePlacements(
 
   // Fallback when existing markers leave no open pocket: neatly tidy all markers in this zone
   return computeTidyZonePlacements(zone, allIds);
+}
+
+function compactWireProtocol(protocol) {
+  const raw = String(protocol ?? "").trim();
+  const ipMatch = raw.match(/^IP \((.+)\)$/i);
+  const label = ipMatch ? ipMatch[1] : raw;
+  if (/^ndi\b/i.test(label)) return "NDI";
+  if (/^dante\b/i.test(label)) return "Dante";
+  if (/^analog\b/i.test(label)) return "Analog";
+  if (/^usb\b/i.test(label)) return "USB";
+  if (/^rf\b/i.test(label)) return "RF";
+  if (/speaker|amp/i.test(label)) return "Speaker";
+  return label || "Signal";
+}
+
+function physicalWireProtocolKey(protocols) {
+  const joined = protocols.map((item) => String(item ?? "").toLowerCase()).join(" ");
+  if (joined.includes("sdi")) return "sdi";
+  if (joined.includes("hdmi")) return "hdmi";
+  if (joined.includes("ndi")) return "ndi";
+  if (joined.includes("dante")) return "dante";
+  if (joined.includes("usb")) return "usb";
+  if (joined.includes("rf")) return "rf";
+  if (joined.includes("speaker") || joined.includes("amp")) return "speaker";
+  if (joined.includes("analog")) return "analog";
+  if (joined.includes("rtmp")) return "rtmp";
+  return "default";
+}
+
+export function resolvePhysicalImmediateWiring(
+  setup,
+  physical,
+  { deviceId = null, placementId = null, activeDomains = null, visibleDeviceIds = null } = {}
+) {
+  const empty = {
+    selectedDeviceId: null,
+    selectedPlacementIds: new Set(),
+    upstreamDeviceIds: new Set(),
+    downstreamDeviceIds: new Set(),
+    viaDeviceIds: new Set(),
+    links: []
+  };
+  if (!setup || !physical?.placementsByDeviceId) return empty;
+
+  const anchorPlacement = placementId ? physical.placementsById?.get(placementId) ?? null : null;
+  const targetDeviceId = anchorPlacement?.deviceId ?? deviceId;
+  if (!targetDeviceId) return empty;
+  if (visibleDeviceIds && !visibleDeviceIds.has(targetDeviceId)) return empty;
+
+  const selectedPlacements = anchorPlacement
+    ? [anchorPlacement]
+    : (physical.placementsByDeviceId.get(targetDeviceId) ?? []);
+  if (!selectedPlacements.length) return empty;
+
+  const deviceById = new Map((setup.devices ?? []).map((device) => [device.id, device]));
+  const hostByEntityId = new Map((setup.devices ?? []).map((device) => [device.id, device.id]));
+  for (const endpoint of setup.softwareEndpoints ?? []) {
+    hostByEntityId.set(endpoint.id, endpoint.hostDeviceId ?? null);
+  }
+
+  const isPlacedVisible = (id) =>
+    Boolean(id && physical.placementsByDeviceId.get(id)?.length && (!visibleDeviceIds || visibleDeviceIds.has(id)));
+  const isInlinePassthrough = (id) => {
+    const dev = deviceById.get(id);
+    if (!dev) return false;
+    return String(dev.zone ?? "").toLowerCase() === "inline" ||
+      (dev.category === "converter" && !physical.placementsByDeviceId.has(id));
+  };
+
+  const domainFilter = activeDomains ? new Set(activeDomains) : null;
+  const filteredConnections = (setup.connections ?? []).filter((connection) => {
+    if (!connection || typeof connection.from !== "string" || typeof connection.to !== "string") return false;
+    if (!domainFilter) return true;
+    const domains = Array.isArray(connection.domains) ? connection.domains : [];
+    return domains.some((domain) => domainFilter.has(domain));
+  });
+
+  const outgoingByNode = new Map();
+  const incomingByNode = new Map();
+  for (const connection of filteredConnections) {
+    const fromHostId = hostByEntityId.get(endpointDeviceId(connection.from)) ?? null;
+    const toHostId = hostByEntityId.get(endpointDeviceId(connection.to)) ?? null;
+    if (!fromHostId || !toHostId || fromHostId === toHostId) continue;
+    const edge = { connection, fromHostId, toHostId };
+    if (!outgoingByNode.has(fromHostId)) outgoingByNode.set(fromHostId, []);
+    outgoingByNode.get(fromHostId).push(edge);
+    if (!incomingByNode.has(toHostId)) incomingByNode.set(toHostId, []);
+    incomingByNode.get(toHostId).push(edge);
+  }
+
+  const groupMap = new Map();
+  function addLinkGroup({ direction, fromDeviceId, toDeviceId, connections, viaDeviceId = null, isViaHop = false }) {
+    if (!isPlacedVisible(fromDeviceId) || !isPlacedVisible(toDeviceId) || fromDeviceId === toDeviceId) return;
+    const shortProtocols = [];
+    for (const conn of connections) {
+      const label = compactWireProtocol(conn.protocol);
+      if (shortProtocols.at(-1) !== label) shortProtocols.push(label);
+    }
+    const baseProtocolLabel = shortProtocols.join(" → ");
+    const key = `${direction}|${fromDeviceId}|${toDeviceId}|${baseProtocolLabel}|${isViaHop ? "via" : "direct"}`;
+    const existing = groupMap.get(key);
+    if (existing) {
+      existing.count += 1;
+      for (const conn of connections) {
+        if (!existing.connectionIds.includes(conn.id)) existing.connectionIds.push(conn.id);
+      }
+      if (viaDeviceId && !existing.viaDeviceIds.includes(viaDeviceId)) existing.viaDeviceIds.push(viaDeviceId);
+      return;
+    }
+    groupMap.set(key, {
+      direction,
+      fromDeviceId,
+      toDeviceId,
+      baseProtocolLabel,
+      protocolKey: physicalWireProtocolKey(connections.map((conn) => conn.protocol)),
+      count: 1,
+      connectionIds: connections.map((conn) => conn.id),
+      viaDeviceIds: viaDeviceId ? [viaDeviceId] : [],
+      isViaHop
+    });
+  }
+
+  // Immediate upstream (stepping through any Inline passthrough converters)
+  function walkUpstream(nodeId, trail, visited) {
+    for (const edge of incomingByNode.get(nodeId) ?? []) {
+      const nextId = edge.fromHostId;
+      if (visited.has(nextId)) continue;
+      const nextTrail = [edge.connection, ...trail];
+      if (isInlinePassthrough(nextId)) {
+        const nextVisited = new Set(visited);
+        nextVisited.add(nextId);
+        walkUpstream(nextId, nextTrail, nextVisited);
+      } else if (nextId !== targetDeviceId && isPlacedVisible(nextId)) {
+        const viaId = nextTrail.find((conn) => conn.viaDeviceId)?.viaDeviceId ?? null;
+        addLinkGroup({
+          direction: "upstream",
+          fromDeviceId: nextId,
+          toDeviceId: targetDeviceId,
+          connections: nextTrail,
+          viaDeviceId: viaId
+        });
+      }
+    }
+  }
+
+  // Immediate downstream (stepping through any Inline passthrough converters)
+  function walkDownstream(nodeId, trail, visited) {
+    for (const edge of outgoingByNode.get(nodeId) ?? []) {
+      const nextId = edge.toHostId;
+      if (visited.has(nextId)) continue;
+      const nextTrail = [...trail, edge.connection];
+      if (isInlinePassthrough(nextId)) {
+        const nextVisited = new Set(visited);
+        nextVisited.add(nextId);
+        walkDownstream(nextId, nextTrail, nextVisited);
+      } else if (nextId !== targetDeviceId && isPlacedVisible(nextId)) {
+        const viaId = nextTrail.find((conn) => conn.viaDeviceId)?.viaDeviceId ?? null;
+        addLinkGroup({
+          direction: "downstream",
+          fromDeviceId: targetDeviceId,
+          toDeviceId: nextId,
+          connections: nextTrail,
+          viaDeviceId: viaId
+        });
+      }
+    }
+  }
+
+  walkUpstream(targetDeviceId, [], new Set([targetDeviceId]));
+  walkDownstream(targetDeviceId, [], new Set([targetDeviceId]));
+
+  // When the selected device itself serves as a viaDeviceId hop (e.g. Dante StageBox return outputs or Network Switch),
+  // reveal its physical pass-through peers without duplicating direct links.
+  const directPairs = new Set([...groupMap.values()].map((item) => `${item.fromDeviceId}->${item.toDeviceId}`));
+  for (const connection of filteredConnections) {
+    if (connection.viaDeviceId !== targetDeviceId) continue;
+    const fromHostId = hostByEntityId.get(endpointDeviceId(connection.from)) ?? null;
+    const toHostId = hostByEntityId.get(endpointDeviceId(connection.to)) ?? null;
+    if (fromHostId && fromHostId !== targetDeviceId && !directPairs.has(`${fromHostId}->${targetDeviceId}`)) {
+      addLinkGroup({
+        direction: "upstream",
+        fromDeviceId: fromHostId,
+        toDeviceId: targetDeviceId,
+        connections: [connection],
+        isViaHop: true
+      });
+    }
+    if (toHostId && toHostId !== targetDeviceId && !directPairs.has(`${targetDeviceId}->${toHostId}`)) {
+      addLinkGroup({
+        direction: "downstream",
+        fromDeviceId: targetDeviceId,
+        toDeviceId: toHostId,
+        connections: [connection],
+        isViaHop: true
+      });
+    }
+  }
+
+  const upstreamDeviceIds = new Set();
+  const downstreamDeviceIds = new Set();
+  const viaDeviceIds = new Set();
+  const links = [];
+
+  for (const group of groupMap.values()) {
+    if (group.direction === "upstream") upstreamDeviceIds.add(group.fromDeviceId);
+    else downstreamDeviceIds.add(group.toDeviceId);
+    for (const viaId of group.viaDeviceIds) {
+      if (viaId && viaId !== targetDeviceId && isPlacedVisible(viaId)) viaDeviceIds.add(viaId);
+    }
+
+    const fromPlacements = group.fromDeviceId === targetDeviceId
+      ? selectedPlacements
+      : (physical.placementsByDeviceId.get(group.fromDeviceId) ?? []);
+    const toPlacements = group.toDeviceId === targetDeviceId
+      ? selectedPlacements
+      : (physical.placementsByDeviceId.get(group.toDeviceId) ?? []);
+    const label = group.count > 1 ? `${group.baseProtocolLabel} ×${group.count}` : group.baseProtocolLabel;
+
+    for (const src of fromPlacements) {
+      for (const dst of toPlacements) {
+        if (src.id === dst.id) continue;
+        links.push({
+          id: `${group.direction}:${src.id}->${dst.id}:${group.baseProtocolLabel}`,
+          direction: group.direction,
+          fromDeviceId: group.fromDeviceId,
+          toDeviceId: group.toDeviceId,
+          fromPlacementId: src.id,
+          toPlacementId: dst.id,
+          from: src.center,
+          to: dst.center,
+          label,
+          protocolKey: group.protocolKey,
+          connectionIds: group.connectionIds,
+          viaDeviceIds: group.viaDeviceIds,
+          isViaHop: group.isViaHop,
+          hasReverse: false
+        });
+      }
+    }
+  }
+
+  const placementPairSet = new Set(links.map((link) => `${link.fromPlacementId}->${link.toPlacementId}`));
+  for (const link of links) {
+    if (placementPairSet.has(`${link.toPlacementId}->${link.fromPlacementId}`)) {
+      link.hasReverse = true;
+    }
+  }
+
+  return {
+    selectedDeviceId: targetDeviceId,
+    selectedPlacementIds: new Set(selectedPlacements.map((p) => p.id)),
+    upstreamDeviceIds,
+    downstreamDeviceIds,
+    viaDeviceIds,
+    links
+  };
 }

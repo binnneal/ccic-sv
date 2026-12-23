@@ -24,13 +24,13 @@ Both the **Physical** and **Logical** canvases share one consistent gesture, key
 
 | Action | Mouse / Trackpad | Keyboard (when canvas focused) | On-screen alternative |
 | --- | --- | --- | --- |
-| **Zoom in / out** | `Ctrl`/`Cmd` + wheel (around pointer); trackpad pinch | `+` / `=` (zoom in), `-` (zoom out) | Zoom in / Zoom out buttons |
+| **Zoom in / out** | Mouse scroll wheel (around pointer); trackpad pinch | `+` / `=` (zoom in), `-` (zoom out) | Zoom in / Zoom out buttons |
 | **Reset zoom (100%)** | — | `0` | Reset / 100% button |
 | **Fit to view** | — | `F` | Fit to View button |
-| **Pan canvas** | Ordinary wheel / trackpad scroll; `Space` + drag | Arrow keys (default mode) | — |
-| **Move selected node** | Drag node (axis-constrained in Logical; free in Physical) | Arrow keys while **Move node** is active for a selected device | — |
+| **Pan canvas** | Click + drag on canvas background (or anywhere in Physical Locked mode); `Space` + drag | Arrow keys (default mode) | — |
+| **Move selected node** | Drag node (axis-constrained in Logical; free in Physical when Move is unlocked) | Arrow keys while **Move** is active for a selected item | — |
 
-- **Discoverable tips:** Display concise interaction tips directly adjacent to the canvas (no full-width banner), adapting the zoom modifier label (`Cmd` vs. `Ctrl`) to the user's platform while letting toolbar buttons surface Reset and Fit.
+- **Discoverable tips:** Display concise interaction tips directly adjacent to the canvas (no full-width banner), while floating canvas controls surface Zoom, Reset, and Fit.
 - **Move-node axis rules:**
   - **Logical view:** Dragging and arrow-key movement are restricted to the cross-flow axis (vertical in left-to-right flow; horizontal in top-to-bottom flow) and must never reverse non-loop signal direction.
   - **Physical view:** Dragging and arrow-key movement operate freely on both axes within layout validation rules.
@@ -50,8 +50,9 @@ Both the **Physical** and **Logical** canvases share one consistent gesture, key
 - **Consistent "Zone" terminology:** User-facing Physical, Device, and Inspector surfaces adopt **Zone** consistently for both floor-plan areas (nested rooms, stage, racks, AV bench) and equipment zone filtering (`Zone` dropdown defaulting to **All zones**), replacing the split between "Region" and "Location".
 - Displays **physical floor-plan devices only** (never software/service endpoints, `Inline` cable converters, `Cloud` entries, or devices marked `logicalOnly: true`) inside nested rectangular zones loaded from `physical-layout.json`, alongside optional **passive physical objects** (e.g., Piano, Drum Set, Pulpit) for room and stage context.
 - **Map caption:** Retain provisional room dimensions, orientation (stage/front at top, rear wall at bottom), and physical-only scope in a compact map caption rather than a large room-model banner.
-- **Shared equipment filters & zone auto-zoom:** Uses the same search, **Domains** checkboxes (`Audio`, `Video`, `Control`, `Stream`), and **Zone** filter as the **Device** inventory tab (omitting non-physical `Inline`/`Cloud` zones in Physical view); filters narrow both floor-plan markers and the equipment list, share domain selection with **Logical**, persist across tab switches, and reset via **Clear filters**. Selecting a specific **Zone** automatically zooms and centers the floor plan on that zone so it fills ~2/3 of the viewport, leaving ~1/3 around it to show surrounding context; selecting **All zones** or clicking **Clear filters** resets zoom to `100%`. Passive objects remain visible as room context regardless of signal domain filters.
-- **Compact-zone marker sizing:** Device markers automatically scale cleanly inside compact zones (such as a 4 × 4 ft rack or 8 × 4 ft AV bench) and clamp within zone borders so markers remain readable and non-overlapping.
+- **Shared equipment filters & zone auto-zoom:** Uses the same search, **Domains** checkboxes (`Audio`, `Video`), and **Zone** filter as the **Device** inventory tab (omitting non-physical `Inline`/`Cloud` zones in Physical view); filters narrow both floor-plan markers and the equipment list, share domain selection with **Logical**, persist across tab switches, and reset via **Clear filters**. Selecting a specific **Zone** automatically zooms and centers the floor plan on that zone so it fills ~2/3 of the viewport, leaving ~1/3 around it to show surrounding context; selecting **All zones** or clicking **Clear filters** resets zoom to `100%`. Passive objects remain visible as room context regardless of signal domain filters.
+- **Compact-zone marker sizing & intuitive shapes:** Device markers automatically scale cleanly inside compact zones (such as a 4 × 4 ft rack or 16 × 4 ft AV bench) and clamp within zone borders. Four intuitive silhouettes (**Display / TV** flat-screen with stand, **Speaker** trapezoid wedge, **Mic / Input** circle with stand tick, and **Gear / Rack** box with top accent bar) combine with Logical-view domain colors (Video blue, Audio purple, Stream/LAN teal) so devices are immediately distinguishable without icon clutter.
+- **On-demand immediate wiring overlay:** Clicking a single physical marker while layout movement is locked automatically reveals curved directional arrows linking that device to its immediate upstream and downstream physical neighbors (transparently stepping through unplaced `Inline` converters, resolving hosted apps to their physical PCs, fanning hubs out to multi-unit targets while keeping single-marker clicks scoped to that unit, separating bidirectional loops, and marking `viaDeviceId` hops with dashed halos). Unrelated markers dim softly until deselected, and the overlay auto-hides whenever **🔓 Move: Unlocked** or placement mode is active.
 
 ### 3.2 Global Move Lock / Unlock, Placement & Context Menu (Local Editor)
 - **Global Physical Move Lock / Unlock toggle (no per-item Move / Finish move buttons):**
@@ -100,8 +101,8 @@ Both the **Physical** and **Logical** canvases share one consistent gesture, key
 ## 4. Logical View (`Logical` tab)
 
 ### 4.1 Signal Domain Filter & Simplified Toolbar
-- **Single-row minimal toolbar:** Provides only the **Flow direction** segmented toggle (`Left to right` / `Top to bottom`), **Domains** checkboxes (`Audio`, `Video`, `Control`, `Stream`), and layout actions (`Reset layout`, `Export layout`, `Hide/Show details`). No redundant signal-preset, medium, protocol, or unconnected-device filter controls.
-- **Domain checkboxes:** All four domains (`Audio`, `Video`, `Control`, `Stream`) are checked by default and synchronized with **Physical** and **Device**. Any connection tagged with at least one checked domain is displayed, along with its participating nodes (and physical hosts of visible applications).
+- **Single-row minimal toolbar:** Provides only the **Flow direction** segmented toggle (`Left to right` / `Top to bottom`), **Domains** checkboxes (`Audio`, `Video`), and layout actions (`Reset layout`, `Export layout`, `Hide/Show details`). No redundant signal-preset, medium, protocol, or unconnected-device filter controls.
+- **Domain checkboxes:** Both signal domains (`Audio`, `Video`) are checked by default and synchronized with **Physical** and **Device**. Any connection tagged with at least one checked domain is displayed, along with its participating nodes (and physical hosts of visible applications).
 
 ### 4.2 Signal-Domain Swimlanes, DAG Flow & Transposition
 - **Signal-domain swimlanes:** Group visible nodes into subtle domain-tinted swimlanes (**Video**, **Stream**, **Audio**) derived from connection domains and entity roles rather than numbered flow-column boxes (`FLOW 1`, `FLOW 2`, ...). Lanes run horizontally in **Left to right** mode and rotate to vertical bands in **Top to bottom** mode, hiding automatically when filtered empty.
@@ -113,7 +114,7 @@ Both the **Physical** and **Logical** canvases share one consistent gesture, key
 
 ### 4.3 Node & Protocol Visual Language
 - **Hosted software inside physical hardware:** Render each physical host device as a compact card whose upper band represents the hardware and whose lower band encloses its hosted `application` endpoint(s) as independently clickable, tinted inset software units—avoiding separate floating host cards and dashed `Runs on` lines. Signal wires attach directly to the hardware shell or inset application band according to their configured endpoint. Render external `service` endpoints (e.g., `YouTube Studio`) as distinct standalone dashed cards.
-- **Converters:** Render every `converter` device as a compact circular inline node labeled with its protocol conversion (e.g., `HDMI → SDI`, `SDI → HDMI ×6`) derived from its input/output ports rather than a generic `Inline` label. Connect input- and output-side edges directly to the circular node while preserving each connection's own protocol styling so signal-type conversions remain immediately readable. Full name, ports, and `Inline` location remain visible in the inspector.
+- **Converters:** Inline `converter` devices referenced via `viaDeviceId` on logical connections render as compact clickable circular medallions (`↔`) directly on each independent wire labeled with their protocol conversion (e.g., `HDMI → SDI`, `SDI → HDMI`, without appending device quantities to the name or badge)—keeping grouped converters as a single inventory row while preserving separate parallel logical paths. Full name, quantity, ports, and `Inline` location remain visible in the inspector.
 - **Protocol styling & legend:** Visually differentiate `HDMI`, `SDI`, `NDI`, `Dante`, and `Analog Audio` through distinct colors, line styles, badges, and a visible legend, with a clean fallback style for additional protocols (e.g., `RTMP`, `USB Audio`).
 
 ### 4.4 Layout Export & Reset
@@ -124,22 +125,20 @@ Both the **Physical** and **Logical** canvases share one consistent gesture, key
 ## 5. Device Inventory View (`Device` tab)
 
 - **Scope:** Lists **physical device groups only** (one row per group, displaying grouped `quantity` rather than per-unit rows).
-- **Table & filters:** Sortable multi-column table with search, **Domains** checkboxes (`Audio`, `Video`, `Control`, `Stream`), and **Zone** filter. On a fresh session, search is empty, all domains are checked, and **Zone** defaults to **All zones**; filters synchronize across views and reset via **Clear filters**.
-- **Multi-selection (Local Editor):**
-  - Row checkboxes, a **Select visible** control, and **Shift-click** range selection following the current sorted and filtered order.
-  - Selection summary badge displaying total selected count and how many selected groups are currently hidden outside the active filter.
-- **Batch editing (Local Editor):**
+- **Table, internal scrolling & filters:** Viewport-fitted, internally scrollable 5-column table (**Device**, **Type**, **Zone**, **Qty**, **Links**) with sticky column headers paired beside an independently scrollable right-side inspector so the filter bar, table header, and selected device details stay visible while browsing. Supports search, **Domains** checkboxes (`Audio`, `Video`), and **Zone** filter. On a fresh session, search is empty, all domains are checked, and **Zone** defaults to **All zones**; filters synchronize across views and reset via **Clear filters**.
+- **Opt-in multi-selection & batch editing (Local Editor):**
+  - Selection checkboxes and the batch-selection bar stay hidden during normal browsing; clicking **Batch edit** reveals row checkboxes, a **Select all visible** control, **Shift-click** range selection following the current sorted and filtered order, and a selection summary badge displaying total selected count and how many selected groups are currently hidden outside the active filter.
   - Supports updating shared fields (**category** and **zone**), including specifying a **new device type** or **renaming an existing type** across all devices using it.
   - Blank / "leave unchanged" inputs preserve each selected group's existing value.
   - Never modifies IDs, names, ports, quantities, connections, software endpoints, or layout placements.
-  - Validates and saves atomically as one local write; clears selection only after a successful save.
+  - Validates and saves atomically as one local write; clears selection and exits batch-edit mode automatically after a successful save.
 
 ---
 
 ## 6. Right-Side Property Inspector
 
 - **Single-object inspection:**
-  - **Physical device:** ID, name, volunteer-friendly type label (`category`, e.g., **Computer / PC**, **Microphone / Stage Input**, **Stage Box (I/O)**, **Audio Mixer**, **Video Switcher**, **Display / TV**, **Signal Converter**, **Network Switch**), **Zone** (`zone`, e.g., `Inline` for inline converters), model, quantity, notes, explicit ports (with structured channel/bus labels and notes), physical placement summary, upstream/downstream signal-trace controls, and **Edit** / **Duplicate** / **Delete** triggers (in Local Editor).
+  - **Physical device:** ID, name, volunteer-friendly type label (`category`, e.g., **Computer / PC**, **Mic / Audio Input**, **Stage Box (I/O)**, **Audio Mixer**, **Video Switcher**, **Display / TV**, **Signal Converter**, **Network Switch**), **Zone** (`zone`, e.g., `Inline` for inline converters), model, quantity, notes, explicit ports (with structured channel/bus labels and notes), physical placement summary, upstream/downstream signal-trace controls, and **Edit** / **Duplicate** / **Delete** triggers (in Local Editor).
   - **Software endpoint:** ID, name, kind (`application` or `service`), ports, notes; applications display `hostDeviceId` and per-port `hostPortId` bindings; services are explicitly marked external with their zone.
   - **Connection:** Source/destination `entity.port`, optional `viaDeviceId` transport link, domains, medium, protocol, status, and operational notes.
   - **Physical zone:** Label, parent zone, center-relative `x`/`y`, `width`, `height`, units, mapped site zone, notes, interactive **Devices in this zone** list, and **＋ Place devices** / **Tidy layout** / **Edit zone** / **Add child zone** / **＋ Add passive object** triggers (in Local Editor; moving is controlled by the global Physical Lock/Unlock toggle rather than a per-zone toggle).

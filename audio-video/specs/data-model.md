@@ -31,7 +31,7 @@ Defined structurally by [setup.schema.json](../configuration/setup.schema.json) 
 ### 2.2 Physical Device Groups (`devices[]`)
 - Required fields: `id` (globally unique), `name`, `zone` (must exist in `site.zones`), `category` (valid non-empty slug `^[a-z0-9][a-z0-9_-]*$`, and present in `site.deviceTypes` when configured), `ports[]`.
 - Optional fields: `model`, `quantity` (positive integer ≥ 1 for interchangeable grouped units; omitted when unrecorded; never expand into per-unit IDs), `notes`.
-- Starter default `category` values (paired with volunteer-friendly UI labels): `computer` (**Computer / PC**), `microphone` (**Microphone / Stage Input**), `camera` (**Camera**), `stage_box` (**Stage Box (I/O)**), `mixer` (**Audio Mixer**), `amplifier` (**Amplifier**), `speaker` (**Speaker**), `video_switcher` (**Video Switcher**), `display` (**Display / TV**), `converter` (**Signal Converter**), `network` (**Network Switch**). Maintainers can define new types or rename existing types in single-device or batch edit; renaming an existing type updates `site.deviceTypes` and every device using that type atomically.
+- Starter default `category` values (paired with volunteer-friendly UI labels): `computer` (**Computer / PC**), `microphone` (**Mic / Audio Input**), `camera` (**Camera**), `stage_box` (**Stage Box (I/O)**), `mixer` (**Audio Mixer**), `amplifier` (**Amplifier**), `speaker` (**Speaker**), `video_switcher` (**Video Switcher**), `display` (**Display / TV**), `converter` (**Signal Converter**), `network` (**Network Switch**). Maintainers can define new types or rename existing types in single-device or batch edit; renaming an existing type updates `site.deviceTypes` and every device using that type atomically.
 - **Device duplication rule:** Replicating an existing device copies its metadata (`category`, `zone`, `model`, `quantity`, `logicalOnly`, `notes`) and deep-copies its `ports[]` into an editable new-device draft with a unique `id` and incremented `name`; it must never copy `connections[]` or hosted `softwareEndpoints[]`.
 - **Converter rule:** Inline `converter` devices use `"Inline"` directly as their canonical `zone` in the data model (with `"Inline"` included in `site.zones`), while retaining optional floor-plan placement coordinates in `physical-layout.json`.
 
@@ -55,9 +55,9 @@ Explicitly defined on each physical device and software endpoint:
 
 ### 2.5 Connections (`connections[]`) & View Presets (`views[]`)
 - **Connection:** Directed link from an output-capable port (`output` or `bidirectional`) to an input-capable port (`input` or `bidirectional`).
-  - Required: `id` (unique), `from` (`<entityId>.<portId>`), `to` (`<entityId>.<portId>`), `domains[]` (non-empty unique subset of `audio`, `video`, `control`, `stream`), `medium` (`analog` | `digital` | `ip`), `protocol`.
+  - Required: `id` (unique), `from` (`<entityId>.<portId>`), `to` (`<entityId>.<portId>`), `domains[]` (non-empty unique subset of `audio`, `video`), `medium` (`analog` | `digital` | `ip`), `protocol`.
   - Optional: `viaDeviceId` (existing physical transport device such as an L2 network switch carrying the logical signal without appearing as an inline logical hop), `status` (`active` default, `muted`, `spare`, `planned`), `notes`.
-  - Connections may terminate at either physical devices or software endpoints and may carry multiple domains (e.g., RTMP tagged `audio`, `video`, `stream`).
+  - Connections may terminate at either physical devices or software endpoints and may carry multiple domains (e.g., HDMI, NDI A/V, or RTMP tagged `audio`, `video`).
 - **View presets (`views[]`):** Named filter presets (`id`, `label`, `domains[]`, `media[]`, optional `highlightDeviceIds[]`) stored with the configuration separately from layout metadata. Default starter presets include **All signals**, **Audio + Video**, **Audio only**, and **Video only**.
 
 ### 2.6 Provenance Metadata (`ingestionMetadata`)

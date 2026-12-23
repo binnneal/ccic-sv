@@ -21,6 +21,7 @@ import {
   getZoneMarkerRadius,
   LOGICAL_LANES,
   PASSIVE_OBJECT_PRESETS,
+  resolvePhysicalImmediateWiring,
   resolvePhysicalLayout,
   validateLogicalLayout
 } from "./layouts.js";
@@ -38,19 +39,28 @@ import {
   getDeviceCategoryShortLabel,
   getLogicalEntities,
   getPhysicalFloorPlanDevices,
+  getPhysicalMarkerKind,
   isPhysicalFloorPlanDevice,
   normalizeDeviceCategory
 } from "./configuration-model.js";
 
 const PHYSICAL_VIEWBOX_MARGIN = 4;
-const SIGNAL_DOMAINS = ["audio", "video", "control", "stream"];
+const LOGICAL_LANE_HEADER_MARGIN = 54;
+const PHYSICAL_WIRE_COLORS = {
+  hdmi: "#3f6ea6",
+  sdi: "#b57c2c",
+  ndi: "#2c8374",
+  dante: "#7c58a6",
+  usb: "#4f7e38",
+  analog: "#b45e4c",
+  rf: "#a14d8c",
+  speaker: "#844e8c",
+  rtmp: "#b65369",
+  default: "#5b776b"
+};
+const SIGNAL_DOMAINS = ["audio", "video"];
 let layoutSaveTimer = null;
 let queuedLayoutSave = false;
-
-function zoomModifierLabel() {
-  const platform = navigator.userAgentData?.platform ?? navigator.platform ?? navigator.userAgent ?? "";
-  return /mac|iphone|ipad|ipod/i.test(platform) ? "⌘" : "Ctrl";
-}
 
 const app = document.querySelector("#app");
 let setup = structuredClone(bundledSetup);
@@ -86,6 +96,7 @@ const state = {
   deviceZone: "all",
   lastZoomedZone: "all",
   inventorySort: { field: "name", direction: 1 },
+  batchSelectMode: false,
   selectedDeviceIds: new Set(),
   selectionAnchorId: null,
   inventoryPageSize: 25,
@@ -140,13 +151,10 @@ function inferPortDomains(ports = []) {
     if (protocol.includes("rtmp")) {
       inferred.add("audio");
       inferred.add("video");
-      inferred.add("stream");
     } else if (protocol.includes("hdmi") || protocol.includes("sdi") || protocol.includes("ndi")) {
       inferred.add("video");
     } else if (protocol.includes("audio") || protocol.includes("dante") || protocol.includes("speaker")) {
       inferred.add("audio");
-    } else if (protocol.includes("control") || protocol.includes("midi") || protocol.includes("dmx")) {
-      inferred.add("control");
     }
   }
   return inferred;
@@ -1012,6 +1020,7 @@ function showBatchDeviceForm() {
       form._afterSave = null;
       state.selectedDeviceIds.clear();
       state.selectionAnchorId = null;
+      state.batchSelectMode = false;
       setCanvasSelection([]);
       if (afterSave) afterSave();
       else renderApp();
@@ -1448,6 +1457,10 @@ window.addEventListener("beforeunload", (event) => {
 });
 
 function renderInventory(workspace) {
+  const showBatchSelect = editorState.available && state.batchSelectMode;
+  if (state.inventorySort.field === "ports") {
+    state.inventorySort = { field: "name", direction: 1 };
+  }
   workspace.innerHTML = `
     <section class="filter-card">${deviceFilterControlsMarkup()}
       <button type="button" class="secondary-button" data-action="toggle-side-panel" aria-controls="inspector" aria-expanded="${state.showSidePanel}">${state.showSidePanel ? "Hide" : "Show"} details</button>
@@ -1457,25 +1470,29 @@ function renderInventory(workspace) {
       <section class="surface table-surface">
         <div class="surface-heading">
           <div><p class="eyebrow">EQUIPMENT REGISTER</p><h2>All device groups</h2><span class="result-count" id="inventory-result-count"></span></div>
-          ${editorState.available ? `<button type="button" class="primary-button" id="add-device">＋ Add device</button>` : ""}
+          ${editorState.available ? `
+            <div class="surface-heading-actions">
+              <button type="button" class="secondary-button ${showBatchSelect ? "active-toggle" : ""}" id="toggle-batch-select" aria-pressed="${showBatchSelect}">${showBatchSelect ? "Done batch edit" : "Batch edit"}</button>
+              <button type="button" class="primary-button" id="add-device">＋ Add device</button>
+            </div>
+          ` : ""}
         </div>
-        ${editorState.available ? `
+        ${showBatchSelect ? `
           <div class="inventory-selection-bar" id="inventory-selection-bar">
             <span id="inventory-selection-summary">No device groups selected · use Shift-click to select a range.</span>
-            <div><button type="button" class="secondary-button" id="batch-edit-devices" disabled>Batch edit</button><button type="button" class="text-button" id="clear-device-selection" hidden>Clear selection</button></div>
+            <div><button type="button" class="primary-button" id="batch-edit-devices" disabled>Edit selected…</button><button type="button" class="text-button" id="clear-device-selection" hidden>Clear</button></div>
           </div>
         ` : ""}
         <div class="table-scroll">
           <table class="inventory-table">
             <thead>
               <tr>
-                ${editorState.available ? `<th scope="col" class="selection-column"><input type="checkbox" id="select-visible-devices" aria-label="Select all visible device groups"></th>` : ""}
+                ${showBatchSelect ? `<th scope="col" class="selection-column"><input type="checkbox" id="select-visible-devices" aria-label="Select all visible device groups"></th>` : ""}
                 ${[
                   ["name", "Device"],
                   ["category", "Type"],
                   ["zone", "Zone"],
                   ["quantity", "Qty"],
-                  ["ports", "Ports"],
                   ["connections", "Links"]
                 ].map(([field, label]) => `
                   <th scope="col"><button type="button" class="sort-button" data-sort="${field}" aria-label="Sort by ${label}">${label}<span aria-hidden="true">${sortGlyph(field)}</span></button></th>
@@ -1493,6 +1510,14 @@ function renderInventory(workspace) {
 
   bindDeviceFilters(workspace, () => renderInventoryTable(workspace));
   workspace.querySelector("#add-device")?.addEventListener("click", () => showDeviceForm());
+  workspace.querySelector("#toggle-batch-select")?.addEventListener("click", () => {
+    state.batchSelectMode = !state.batchSelectMode;
+    if (!state.batchSelectMode) {
+      state.selectedDeviceIds.clear();
+      state.selectionAnchorId = null;
+    }
+    renderInventory(workspace);
+  });
   workspace.querySelector("#batch-edit-devices")?.addEventListener("click", () => showBatchDeviceForm());
   workspace.querySelector("#clear-device-selection")?.addEventListener("click", () => {
     state.selectedDeviceIds.clear();
@@ -1594,22 +1619,21 @@ function renderInventoryTable(workspace) {
   const count = workspace.querySelector("#inventory-result-count");
   if (!body || !count) return;
   count.textContent = `${visible.length} of ${setup.devices.length} groups`;
-  const selectionColumn = editorState.available;
+  const selectionColumn = editorState.available && state.batchSelectMode;
   body.innerHTML = visible.length
     ? visible.map((device) => `
-      <tr class="${state.selectedDeviceId === device.id ? "selected" : ""} ${state.selectedDeviceIds.has(device.id) ? "batch-selected" : ""}" data-device-row="${escapeHtml(device.id)}" tabindex="0" aria-label="Inspect ${escapeHtml(device.name)}"${device.notes ? ` title="${escapeHtml(device.notes)}"` : ""}>
+      <tr class="${state.selectedDeviceId === device.id ? "selected" : ""} ${selectionColumn && state.selectedDeviceIds.has(device.id) ? "batch-selected" : ""}" data-device-row="${escapeHtml(device.id)}" tabindex="0" aria-label="Inspect ${escapeHtml(device.name)}"${device.notes ? ` title="${escapeHtml(device.notes)}"` : ""}>
         ${selectionColumn ? `<td class="selection-column"><input type="checkbox" data-select-device="${escapeHtml(device.id)}" aria-label="Select ${escapeHtml(device.name)}" ${state.selectedDeviceIds.has(device.id) ? "checked" : ""}></td>` : ""}
-        <td><span class="device-name-cell">${escapeHtml(device.name)}${device.quantity > 1 ? `<span class="quantity-chip">×${device.quantity}</span>` : ""}</span><small>${escapeHtml(device.model ?? "Equipment group")}</small></td>
+        <td><span class="device-name-cell">${escapeHtml(device.name)}</span><small>${escapeHtml(device.model ?? "Equipment group")}</small></td>
         <td><span class="category-pill category-${safeClass(device.category)}">${escapeHtml(getDeviceCategoryLabel(device.category))}</span></td>
         <td>${device.zone === "Inline"
           ? `<span class="inline-location">Inline</span>`
           : escapeHtml(device.zone)}</td>
         <td>${device.quantity ?? "—"}</td>
-        <td>${device.ports.length}</td>
         <td>${connectionCounts.get(device.id) ?? 0}</td>
       </tr>
     `).join("")
-    : `<tr><td class="empty-cell" colspan="${selectionColumn ? 7 : 6}"><strong>No matching equipment</strong><span>Try another name or clear the filters.</span></td></tr>`;
+    : `<tr><td class="empty-cell" colspan="${selectionColumn ? 6 : 5}"><strong>No matching equipment</strong><span>Try another name or clear the filters.</span></td></tr>`;
 
   body.querySelectorAll("[data-device-row]").forEach((row) => {
     const select = () => selectDevice(row.dataset.deviceRow);
@@ -1727,7 +1751,6 @@ function sortValue(device, field) {
 }
 
 function renderLogical(workspace) {
-  const zoomKey = zoomModifierLabel();
   const detailsOpen = state.logicalDetailsOpen;
   workspace.innerHTML = `
     <section class="canvas-toolbar logical-toolbar">
@@ -1776,7 +1799,7 @@ function renderLogical(workspace) {
           </div>
         </div>
         <div class="legend" id="logical-legend"></div>
-        <p class="gesture-hint">Drag nodes ${state.logicalFlowDirection === "left-to-right" ? "vertically" : "horizontally"} · Shift-drag select · Scroll pan · ${escapeHtml(zoomKey)} + scroll zoom · Space + drag pan · F fit</p>
+        <p class="gesture-hint">Scroll or pinch to zoom · Drag background to pan · Drag nodes ${state.logicalFlowDirection === "left-to-right" ? "vertically" : "horizontally"} · Shift-drag select · Space + drag pan · F fit</p>
       </section>
       <aside class="surface inspector" id="inspector" aria-label="Selected object properties"></aside>
     </div>
@@ -1835,7 +1858,7 @@ function renderLogical(workspace) {
   });
   renderInspector(workspace.querySelector("#inspector"));
   renderLogicalScene(workspace);
-  attachCanvasInteractions(workspace.querySelector("#logical-svg"), "logical", getLogicalCanvas(state.logicalFlowDirection), workspace);
+  attachCanvasInteractions(workspace.querySelector("#logical-svg"), "logical", getLogicalDimensions(), workspace);
   if (state.logicalNeedsFit) {
     state.logicalNeedsFit = false;
     fitCanvas("logical");
@@ -1845,10 +1868,28 @@ function renderLogical(workspace) {
   }
 }
 
+function getLogicalDimensions(flowDirection = state.logicalFlowDirection) {
+  const canvas = getLogicalCanvas(flowDirection);
+  if (flowDirection === "top-to-bottom") {
+    return {
+      minX: 0,
+      minY: -LOGICAL_LANE_HEADER_MARGIN,
+      width: canvas.width,
+      height: canvas.height + LOGICAL_LANE_HEADER_MARGIN
+    };
+  }
+  return {
+    minX: -LOGICAL_LANE_HEADER_MARGIN,
+    minY: 0,
+    width: canvas.width + LOGICAL_LANE_HEADER_MARGIN,
+    height: canvas.height
+  };
+}
+
 function logicalCanvasMarkup() {
   const camera = state.logicalCamera;
-  const canvas = getLogicalCanvas(state.logicalFlowDirection);
-  return `<svg id="logical-svg" class="diagram-svg logical-svg" viewBox="0 0 ${canvas.width} ${canvas.height}" role="application" aria-label="Interactive ${state.logicalFlowDirection} wiring diagram" tabindex="0">
+  const dims = getLogicalDimensions(state.logicalFlowDirection);
+  return `<svg id="logical-svg" class="diagram-svg logical-svg" viewBox="${dims.minX} ${dims.minY} ${dims.width} ${dims.height}" role="application" aria-label="Interactive ${state.logicalFlowDirection} wiring diagram" tabindex="0">
     <g id="logical-viewport" transform="translate(${camera.x} ${camera.y}) scale(${camera.scale})"></g>
   </svg>`;
 }
@@ -1989,25 +2030,42 @@ function renderLogicalScene(workspace) {
   }
   const zones = laneBands.map((band) => {
     const labelText = band.label.toUpperCase();
-    const pillWidth = Math.max(70, labelText.length * 7.2 + 28);
+    const labelSpan = labelText.length * 8.2;
+    const dotOffset = -(labelSpan / 2 + 8);
     if (horizontal) {
-      const bandHeight = Math.max(80, band.end - band.start);
+      const bandHeight = Math.max(96, band.end - band.start);
+      const hx = -46;
+      const hw = 44;
+      const hr = 16;
+      const y0 = band.start;
+      const y1 = band.start + bandHeight;
+      const headerPath = `M${hx + hw} ${y0} H${hx + hr} Q${hx} ${y0} ${hx} ${y0 + hr} V${y1 - hr} Q${hx} ${y1} ${hx + hr} ${y1} H${hx + hw} Z`;
       return `<g class="swimlane lane-${band.id}">
-        <rect class="swimlane-bg" x="12" y="${band.start}" width="${canvas.width - 24}" height="${bandHeight}" rx="16"></rect>
-        <g class="swimlane-badge" transform="translate(26 ${band.start + 12})">
-          <rect x="0" y="0" width="${pillWidth}" height="24" rx="12"></rect>
-          <circle cx="12" cy="12" r="4"></circle>
-          <text x="22" y="15.5">${escapeHtml(labelText)}</text>
+        <rect class="swimlane-bg" x="${hx}" y="${y0}" width="${canvas.width - hx - 10}" height="${bandHeight}" rx="16"></rect>
+        <path class="swimlane-header-bg" d="${headerPath}"></path>
+        <line class="swimlane-header-divider" x1="${hx + hw}" y1="${y0}" x2="${hx + hw}" y2="${y1}"></line>
+        <rect class="swimlane-outline" x="${hx}" y="${y0}" width="${canvas.width - hx - 10}" height="${bandHeight}" rx="16"></rect>
+        <g class="swimlane-header-label" transform="translate(${hx + hw / 2} ${(y0 + y1) / 2}) rotate(-90)">
+          <circle cx="${dotOffset.toFixed(1)}" cy="0" r="4"></circle>
+          <text x="5" y="4">${escapeHtml(labelText)}</text>
         </g>
       </g>`;
     }
     const bandWidth = Math.max(110, band.end - band.start);
+    const hy = -46;
+    const hh = 44;
+    const hr = 16;
+    const x0 = band.start;
+    const x1 = band.start + bandWidth;
+    const headerPath = `M${x0} ${hy + hh} V${hy + hr} Q${x0} ${hy} ${x0 + hr} ${hy} H${x1 - hr} Q${x1} ${hy} ${x1} ${hy + hr} V${hy + hh} Z`;
     return `<g class="swimlane lane-${band.id}">
-      <rect class="swimlane-bg" x="${band.start}" y="12" width="${bandWidth}" height="${canvas.height - 24}" rx="16"></rect>
-      <g class="swimlane-badge" transform="translate(${band.start + 12} 22)">
-        <rect x="0" y="0" width="${pillWidth}" height="24" rx="12"></rect>
-        <circle cx="12" cy="12" r="4"></circle>
-        <text x="22" y="15.5">${escapeHtml(labelText)}</text>
+      <rect class="swimlane-bg" x="${x0}" y="${hy}" width="${bandWidth}" height="${canvas.height - hy - 10}" rx="16"></rect>
+      <path class="swimlane-header-bg" d="${headerPath}"></path>
+      <line class="swimlane-header-divider" x1="${x0}" y1="${hy + hh}" x2="${x1}" y2="${hy + hh}"></line>
+      <rect class="swimlane-outline" x="${x0}" y="${hy}" width="${bandWidth}" height="${canvas.height - hy - 10}" rx="16"></rect>
+      <g class="swimlane-header-label" transform="translate(${(x0 + x1) / 2} ${hy + hh / 2})">
+        <circle cx="${dotOffset.toFixed(1)}" cy="0" r="4"></circle>
+        <text x="5" y="4">${escapeHtml(labelText)}</text>
       </g>
     </g>`;
   }).join("");
@@ -2031,6 +2089,12 @@ function renderLogicalScene(workspace) {
     }
   }
   const showPayloadHints = state.activeDomains.has("audio") && state.activeDomains.has("video");
+  const renderedParallelPayloads = new Set();
+  const shortViaLabel = (device) => {
+    if (!device) return "";
+    if (device.id === "yamaha_tio") return "StageBox";
+    return truncate(device.name.replace(/^Dante\s+/i, ""), 14);
+  };
   const edges = visibleConnections.map((connection) => {
     const sourceId = endpointDeviceId(connection.from);
     const destinationId = endpointDeviceId(connection.to);
@@ -2054,42 +2118,89 @@ function renderLogicalScene(workspace) {
     );
     if (routed.isBackwardLoop) hasBackwardLoop = true;
     const selected = isCanvasObjectSelected("connection", connection.id) || state.selectedConnectionId === connection.id;
+    const viaDevice = connection.viaDeviceId ? deviceById.get(connection.viaDeviceId) : null;
+    const viaConverter = Boolean(viaDevice && viaDevice.category === "converter");
+    const viaInDiagram = Boolean(viaDevice && !viaConverter && visibleIds.has(viaDevice.id));
     const related = state.traceConnectionIds.has(connection.id) ||
       selected ||
       state.selectedDeviceId === sourceId || state.selectedDeviceId === destinationId ||
+      (viaDevice && state.selectedDeviceId === viaDevice.id) ||
       getLogicalHostUnitId(sourceId) === state.selectedDeviceId ||
       getLogicalHostUnitId(destinationId) === state.selectedDeviceId;
     const faded = (state.traceConnectionIds.size && !state.traceConnectionIds.has(connection.id)) ||
       (state.selectedConnectionId && state.selectedConnectionId !== connection.id);
-    const viaDevice = connection.viaDeviceId ? deviceById.get(connection.viaDeviceId) : null;
     const tooltip = `${connection.id}: ${connection.from} → ${connection.to} · ${connection.protocol}${viaDevice ? ` · via ${viaDevice.name}` : ""} · ${connection.domains.join(", ")}${connection.notes ? ` · ${connection.notes}` : ""}`;
     const showFullBadge = (selected || (state.traceConnectionIds.size && state.traceConnectionIds.has(connection.id))) && !faded;
-    if (showFullBadge) {
-      const tag = shortConnectionLabel(connection);
-      const pillWidth = Math.max(48, tag.length * 6.2 + 16);
+    if (viaConverter) {
+      const convTag = converterConversionTag(viaDevice);
+      const convSelected = isCanvasObjectSelected("device", viaDevice.id) || state.selectedDeviceId === viaDevice.id;
+      const carriesBoth = showPayloadHints && connection.domains.includes("video") && connection.domains.includes("audio");
+      const avBadge = carriesBoth
+        ? `<g class="wire-payload-pill payload-av" transform="translate(0 -23)"><rect x="-15" y="-7.5" width="30" height="15" rx="7.5"></rect><text y="2.8">A/V</text></g>`
+        : "";
+      wireLabels.push(`
+        <g class="device-node converter-node inline-wire-converter ${convSelected ? "selected-node" : ""} ${faded ? "faded" : ""}" data-device-id="${escapeHtml(viaDevice.id)}" data-payload-connection-id="${escapeHtml(connection.id)}" transform="translate(${routed.labelX} ${routed.labelY})" tabindex="-1" role="button" aria-label="${escapeHtml(`${viaDevice.name} · ${convTag}`)}">
+          ${avBadge}
+          <circle class="converter-node-disc" r="14"></circle>
+          <text class="converter-node-glyph" y="4">↔</text>
+          <text class="converter-node-label" y="25">${escapeHtml(convTag)}</text>
+          <title>${escapeHtml(`${viaDevice.name} · ${convTag} · ${viaDevice.zone}`)}${viaDevice.quantity > 1 ? ` · Qty ${viaDevice.quantity}` : ""}${viaDevice.notes ? ` · ${escapeHtml(viaDevice.notes)}` : ""}</title>
+        </g>
+      `);
+      if (showFullBadge) {
+        const tag = shortConnectionLabel(connection);
+        const pillWidth = Math.max(48, tag.length * 6.0 + 16);
+        wireLabels.push(`
+          <g class="wire-badge ${protocolClass(connection.protocol)}" data-badge-connection-id="${escapeHtml(connection.id)}" transform="translate(${routed.labelX} ${routed.labelY - (carriesBoth ? 42 : 28)})">
+            <rect x="${-pillWidth / 2}" y="-11" width="${pillWidth}" height="22" rx="11"></rect>
+            <text y="3.5">${escapeHtml(tag)}</text>
+          </g>
+        `);
+      }
+    } else if (showFullBadge) {
+      const baseTag = shortConnectionLabel(connection);
+      const tag = viaInDiagram ? truncate(`${baseTag} · ↺ ${shortViaLabel(viaDevice)}`, 30) : baseTag;
+      const pillWidth = Math.max(48, tag.length * 6.0 + 16);
       wireLabels.push(`
         <g class="wire-badge ${protocolClass(connection.protocol)}" data-badge-connection-id="${escapeHtml(connection.id)}" transform="translate(${routed.labelX} ${routed.labelY})">
           <rect x="${-pillWidth / 2}" y="-11" width="${pillWidth}" height="22" rx="11"></rect>
           <text y="3.5">${escapeHtml(tag)}</text>
         </g>
       `);
+    } else if (!faded && viaInDiagram) {
+      const viaText = `↺ ${shortViaLabel(viaDevice)}`;
+      const pillWidth = Math.max(54, viaText.length * 5.4 + 14);
+      wireLabels.push(`
+        <g class="wire-payload-pill payload-via-return" data-payload-connection-id="${escapeHtml(connection.id)}" transform="translate(${routed.labelX} ${routed.labelY})">
+          <rect x="${-pillWidth / 2}" y="-8.5" width="${pillWidth}" height="17" rx="8.5"></rect>
+          <text y="3">${escapeHtml(viaText)}</text>
+        </g>
+      `);
     } else if (showPayloadHints && !faded) {
       const carriesVideo = connection.domains.includes("video");
       const carriesAudio = connection.domains.includes("audio");
-      const carriesStream = connection.domains.includes("stream");
+      const isRtmp = String(connection.protocol ?? "").toLowerCase().includes("rtmp");
       let payloadText = null;
       let payloadClass = "";
-      if (carriesVideo && carriesAudio && !carriesStream) {
+      if (carriesVideo && carriesAudio && !isRtmp) {
         payloadText = "A/V";
         payloadClass = "payload-av";
-      } else if (carriesVideo && !carriesAudio && !carriesStream && unitsWithAudio.has(getLogicalHostUnitId(sourceId))) {
+      } else if (carriesVideo && !carriesAudio && !isRtmp && unitsWithAudio.has(getLogicalHostUnitId(sourceId))) {
         payloadText = "Video only";
         payloadClass = "payload-video-only";
       }
-      if (payloadText) {
+      const dedupeKey = payloadText ? `${pairKey}|${payloadText}` : null;
+      if (payloadText && (!dedupeKey || !renderedParallelPayloads.has(dedupeKey))) {
+        if (dedupeKey) renderedParallelPayloads.add(dedupeKey);
         const pillWidth = Math.max(30, payloadText.length * 5.6 + 12);
+        const pillX = parallelCount > 1 && state.logicalFlowDirection === "left-to-right"
+          ? routed.labelX
+          : routed.labelX;
+        const pillY = parallelCount > 1 && state.logicalFlowDirection === "left-to-right"
+          ? routed.centerY ?? routed.labelY
+          : routed.labelY;
         wireLabels.push(`
-          <g class="wire-payload-pill ${payloadClass}" data-payload-connection-id="${escapeHtml(connection.id)}" transform="translate(${routed.labelX} ${routed.labelY})">
+          <g class="wire-payload-pill ${payloadClass}" data-payload-connection-id="${escapeHtml(connection.id)}" transform="translate(${pillX} ${pillY})">
             <rect x="${-pillWidth / 2}" y="-8.5" width="${pillWidth}" height="17" rx="8.5"></rect>
             <text y="3">${escapeHtml(payloadText)}</text>
           </g>
@@ -2108,7 +2219,8 @@ function renderLogicalScene(workspace) {
   legendEl.innerHTML = protocolLegend(
     visibleConnections,
     false,
-    hasBackwardLoop
+    hasBackwardLoop,
+    visibleIds
   );
   legendEl.querySelectorAll("[data-jump-physical-device]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -2120,17 +2232,29 @@ function renderLogicalScene(workspace) {
     });
   });
 
+  const activeViaDeviceIds = new Set(
+    visibleConnections
+      .filter((connection) =>
+        connection.viaDeviceId &&
+        (isCanvasObjectSelected("connection", connection.id) ||
+          state.selectedConnectionId === connection.id ||
+          state.traceConnectionIds.has(connection.id))
+      )
+      .map((connection) => connection.viaDeviceId)
+  );
+
   const nodes = topLevelEntities.map((device) => {
     const position = state.logicalPositions[device.id];
     const hostedApps = hostedAppsByHost.get(device.id) ?? [];
     const selected = isCanvasObjectSelected("device", device.id) || state.selectedDeviceId === device.id;
+    const viaRelated = !selected && activeViaDeviceIds.has(device.id);
     const anyAppSelected = hostedApps.some((app) => isCanvasObjectSelected("device", app.id) || state.selectedDeviceId === app.id);
     const isEntityRelated = (id) => state.traceConnectionIds.size && visibleConnections.some((connection) =>
       state.traceConnectionIds.has(connection.id) &&
-      [endpointDeviceId(connection.from), endpointDeviceId(connection.to)].includes(id)
+      ([endpointDeviceId(connection.from), endpointDeviceId(connection.to)].includes(id) || connection.viaDeviceId === id)
     );
     const related = isEntityRelated(device.id) || hostedApps.some((app) => isEntityRelated(app.id));
-    const faded = state.traceConnectionIds.size && !related && !selected && !anyAppSelected;
+    const faded = state.traceConnectionIds.size && !related && !selected && !viaRelated && !anyAppSelected;
     const ports = device.ports.slice(0, 3).map((port) => port.label).join(" · ");
     const quantity = device.quantity > 1 ? `<text class="svg-quantity" x="78" y="-25">×${device.quantity}</text>` : "";
     const nodeType = device.entityType === "device" ? getDeviceCategoryShortLabel(device.category) : titleCase(device.entityType);
@@ -2171,7 +2295,7 @@ function renderLogicalScene(workspace) {
         ${appBands}
       </g>`;
     }
-    return `<g class="device-node lane-${nodeLane} ${device.entityType === "device" ? "" : "software-node"} ${selected ? "selected-node" : ""} ${faded ? "faded" : ""}" data-device-id="${escapeHtml(device.id)}" transform="translate(${position.x} ${position.y})" tabindex="-1" role="button" aria-label="${escapeHtml(device.name)}">
+    return `<g class="device-node lane-${nodeLane} ${device.entityType === "device" ? "" : "software-node"} ${selected ? "selected-node" : ""} ${viaRelated ? "via-related-node" : ""} ${faded ? "faded" : ""}" data-device-id="${escapeHtml(device.id)}" transform="translate(${position.x} ${position.y})" tabindex="-1" role="button" aria-label="${escapeHtml(device.name)}">
       <rect class="node-card" x="-96" y="-43" width="192" height="86" rx="13"></rect>
       <circle class="node-category" cx="-78" cy="-19" r="5"></circle>
       <text class="node-category-label" x="-67" y="-15">${escapeHtml(truncate(`${nodeType} · ${device.logicalLocation}`, 26))}</text>
@@ -2225,9 +2349,115 @@ function getPlacementById(placementId, layout = state.physicalLayout) {
 function getPlacementBadgeLabel(device, placement, allForDevice = null) {
   const base = physicalShortLabel(device);
   const siblings = allForDevice ?? getPlacementsForDevice(device.id);
-  if (siblings.length <= 1) return base;
+  if (siblings.length <= 1 || placement?.label?.trim()) return base;
   const idx = Math.max(1, siblings.findIndex((item) => item.id === placement.id) + 1);
   return `${base.slice(0, 3)}${idx}`;
+}
+
+function getPhysicalMarkerDomain(device) {
+  const category = String(device?.category ?? "").trim().toLowerCase();
+  if (category === "display" || category === "video_switcher" || category === "camera") return "video";
+  if (
+    category === "microphone" ||
+    category === "stage_box" ||
+    category === "mixer" ||
+    category === "amplifier" ||
+    category === "speaker"
+  ) {
+    return "audio";
+  }
+  if (category === "network") return "stream";
+  const hostsStreamingApp = (setup.softwareEndpoints ?? []).some((endpoint) =>
+    endpoint.hostDeviceId === device?.id &&
+    (endpoint.ports ?? []).some((port) => String(port.protocol ?? "").toLowerCase().includes("rtmp"))
+  );
+  if (hostsStreamingApp) return "stream";
+  const domains = deviceDomainsById.get(device?.id);
+  if (domains?.has("video")) return "video";
+  if (domains?.has("audio")) return "audio";
+  return "neutral";
+}
+
+function getPhysicalMarkerCanvasLabel(device, placement, siblings, kind) {
+  if (kind === "display") {
+    if (device.id === "stage_display_tv") return "STAGE";
+    return placement?.label?.trim() ? "" : "TV";
+  }
+  return getPlacementBadgeLabel(device, placement, siblings);
+}
+
+function physicalMarkerShapeMarkup(kind, radius, label) {
+  const r = radius;
+  if (kind === "display") {
+    const w = r * 2.24;
+    const h = r * 1.24;
+    const rx = r * 0.16;
+    const top = -h / 2 - r * 0.12;
+    const bottom = top + h;
+    const footY = bottom + r * 0.24;
+    const fontSize = (r * (label.length >= 5 ? 0.39 : 0.48)).toFixed(2);
+    const labelY = (top + h * 0.47 + Number(fontSize) * 0.34).toFixed(2);
+    return {
+      shape: `
+        <rect class="marker-body" x="${(-w / 2).toFixed(3)}" y="${top.toFixed(3)}" width="${w.toFixed(3)}" height="${h.toFixed(3)}" rx="${rx.toFixed(3)}"></rect>
+        <line class="marker-accent-line" x1="${(-w / 2 + r * 0.18).toFixed(3)}" y1="${(bottom - r * 0.14).toFixed(3)}" x2="${(w / 2 - r * 0.18).toFixed(3)}" y2="${(bottom - r * 0.14).toFixed(3)}"></line>
+        <line class="marker-detail" x1="0" y1="${bottom.toFixed(3)}" x2="0" y2="${footY.toFixed(3)}"></line>
+        <line class="marker-detail marker-stand-foot" x1="${(-r * 0.44).toFixed(3)}" y1="${footY.toFixed(3)}" x2="${(r * 0.44).toFixed(3)}" y2="${footY.toFixed(3)}"></line>
+      `,
+      labelMarkup: label ? `<text class="marker-label" x="0" y="${labelY}" style="font-size:${fontSize}px">${escapeHtml(label)}</text>` : "",
+      sublabelY: (footY + r * 0.54).toFixed(2)
+    };
+  }
+  if (kind === "speaker") {
+    const topHalf = r * 0.68;
+    const botHalf = r * 1.0;
+    const yTop = -r * 0.72;
+    const yBot = r * 0.74;
+    const grilleY = yBot - r * 0.2;
+    const fontSize = (r * (label.length >= 4 ? 0.49 : 0.56)).toFixed(2);
+    const labelY = (r * 0.1).toFixed(2);
+    return {
+      shape: `
+        <polygon class="marker-body" points="${(-topHalf).toFixed(3)},${yTop.toFixed(3)} ${topHalf.toFixed(3)},${yTop.toFixed(3)} ${botHalf.toFixed(3)},${yBot.toFixed(3)} ${(-botHalf).toFixed(3)},${yBot.toFixed(3)}" stroke-linejoin="round"></polygon>
+        <line class="marker-accent-line" x1="${(-botHalf + r * 0.22).toFixed(3)}" y1="${grilleY.toFixed(3)}" x2="${(botHalf - r * 0.22).toFixed(3)}" y2="${grilleY.toFixed(3)}"></line>
+      `,
+      labelMarkup: label ? `<text class="marker-label" x="0" y="${labelY}" style="font-size:${fontSize}px">${escapeHtml(label)}</text>` : "",
+      sublabelY: (yBot + r * 0.58).toFixed(2)
+    };
+  }
+  if (kind === "microphone") {
+    const bodyR = r * 0.9;
+    const footY = bodyR + r * 0.19;
+    const fontSize = (r * (label.length >= 4 ? 0.53 : 0.62)).toFixed(2);
+    const labelY = (Number(fontSize) * 0.35).toFixed(2);
+    return {
+      shape: `
+        <circle class="marker-body" r="${bodyR.toFixed(3)}"></circle>
+        <line class="marker-detail" x1="0" y1="${bodyR.toFixed(3)}" x2="0" y2="${footY.toFixed(3)}"></line>
+        <line class="marker-detail marker-stand-foot" x1="${(-r * 0.3).toFixed(3)}" y1="${footY.toFixed(3)}" x2="${(r * 0.3).toFixed(3)}" y2="${footY.toFixed(3)}"></line>
+      `,
+      labelMarkup: label ? `<text class="marker-label" x="0" y="${labelY}" style="font-size:${fontSize}px">${escapeHtml(label)}</text>` : "",
+      sublabelY: (footY + r * 0.52).toFixed(2)
+    };
+  }
+  const w = r * 2.0;
+  const h = r * 1.46;
+  const rx = r * 0.22;
+  const x = -w / 2;
+  const top = -h / 2;
+  const bottom = h / 2;
+  const barH = r * 0.26;
+  const barPath = `M${(x + rx).toFixed(3)} ${top.toFixed(3)} H${(x + w - rx).toFixed(3)} Q${(x + w).toFixed(3)} ${top.toFixed(3)} ${(x + w).toFixed(3)} ${(top + rx).toFixed(3)} V${(top + barH).toFixed(3)} H${x.toFixed(3)} V${(top + rx).toFixed(3)} Q${x.toFixed(3)} ${top.toFixed(3)} ${(x + rx).toFixed(3)} ${top.toFixed(3)} Z`;
+  const fontSize = (r * (label.length >= 4 ? 0.54 : 0.63)).toFixed(2);
+  const labelY = (r * 0.12 + Number(fontSize) * 0.35).toFixed(2);
+  return {
+    shape: `
+      <rect class="marker-body" x="${x.toFixed(3)}" y="${top.toFixed(3)}" width="${w.toFixed(3)}" height="${h.toFixed(3)}" rx="${rx.toFixed(3)}"></rect>
+      <path class="marker-accent-bar" d="${barPath}"></path>
+    `,
+    labelMarkup: label ? `<text class="marker-label" x="0" y="${labelY}" style="font-size:${fontSize}px">${escapeHtml(label)}</text>` : "",
+    sublabelY: (bottom + r * 0.56).toFixed(2)
+  };
 }
 
 function getPlacementDisplayTitle(device, placement, allForDevice = null) {
@@ -2267,13 +2497,23 @@ function getPlacingTargetMeta(target) {
   }
   if (target.type === "zone") {
     const zone = state.physicalLayout.zones.find((candidate) => candidate.id === target.id);
-    return zone && zone.parentId !== "canvas" ? { verb: "move", label: zone.label } : null;
+    return isZoneMovable(zone, state.physicalLayout.zones) ? { verb: "move", label: zone.label } : null;
   }
   return null;
 }
 
+function isZoneMovable(zone, allZones) {
+  if (!zone) return false;
+  if (zone.parentId !== "canvas") return true;
+  const hasChildren = (allZones ?? []).some((item) => item.parentId === zone.id);
+  if (hasChildren) return false;
+  const canvas = state.physicalLayout?.canvas;
+  return Boolean(canvas && (zone.width < canvas.width - 0.5 || zone.height < canvas.height - 0.5));
+}
+
 function isPhysicalZoneDraggable(zone, allZones) {
-  if (!state.physicalMoveUnlocked || !zone || zone.parentId === "canvas") return false;
+  if (!state.physicalMoveUnlocked || !isZoneMovable(zone, allZones)) return false;
+  if (zone.parentId === "canvas") return true;
   const parent = allZones.find((item) => item.id === zone.parentId);
   const isNestedSubZone = parent
     ? zone.width < parent.width - 0.5 && zone.height < parent.height - 0.5
@@ -2291,6 +2531,11 @@ function renderPhysical(workspace) {
   const hasSelection = state.selectedCanvasObjects.length > 0 || Boolean(state.selectedDeviceId || state.selectedPlacementId || state.selectedZoneId || state.selectedPassiveObjectId || state.selectedConnectionId);
   const placingMeta = getPlacingTargetMeta(state.placingTarget);
   const moveUnlocked = state.physicalMoveUnlocked;
+  const auditoriumZone = physical.zones.find((zone) => zone.id === "auditorium");
+  const hasExteriorZones = physical.zones.some((zone) => zone.parentId === "canvas" && zone.id !== "auditorium");
+  const captionDims = auditoriumZone
+    ? `${auditoriumZone.width} × ${auditoriumZone.height} ${escapeHtml(physical.coordinateSystem.units)}${hasExteriorZones ? " + exterior" : ""}`
+    : `${physical.canvas.width} × ${physical.canvas.height} ${escapeHtml(physical.coordinateSystem.units)}`;
   workspace.innerHTML = `
     <section class="canvas-toolbar physical-toolbar">
       <div class="toolbar-filters">${deviceFilterControlsMarkup({ physicalOnly: true })}</div>
@@ -2315,10 +2560,10 @@ function renderPhysical(workspace) {
     <div class="content-grid physical-grid ${state.showSidePanel ? "" : "panel-hidden"}">
       <section class="surface physical-surface">
         <div class="canvas-caption ${moveUnlocked ? "move-unlocked-caption" : ""}">
-          <span><strong>Approximate floor plan</strong> · ${physical.canvas.width} × ${physical.canvas.height} ${escapeHtml(physical.coordinateSystem.units)} · physical devices only</span>
+          <span><strong>Approximate floor plan</strong> · ${captionDims} · physical devices only</span>
           ${moveUnlocked
             ? `<span class="caption-meta"><span>🔓 Move unlocked · Drag devices, objects, or zones · Arrow keys nudge selection</span><button type="button" class="text-button" data-action="lock-physical-move">Lock (Esc)</button></span>`
-            : `<span>Layout locked · Unlock move to drag or nudge · Click a zone to place multiple devices</span>`}
+            : `<span id="physical-caption-hint">Layout locked · Click any device to inspect & reveal immediate wiring · Unlock move to drag</span>`}
         </div>
         <div class="canvas-stage">
           ${placingMeta ? `<div class="placement-mode-banner" role="status"><span data-placing-banner-text>Click inside any floor-plan zone to ${placingMeta.verb} <strong>${escapeHtml(placingMeta.label)}</strong></span><button type="button" class="text-button" data-action="cancel-placement-mode">Cancel (Esc)</button></div>` : ""}
@@ -2332,12 +2577,20 @@ function renderPhysical(workspace) {
           </div>
         </div>
         <div class="legend physical-legend">
-          <span class="legend-item"><i class="physical-swatch marker-swatch"></i>Physical device</span>
-          <span class="legend-item"><i class="physical-swatch passive-swatch"></i>Passive object</span>
-          <span class="legend-item"><i class="physical-swatch bench-swatch"></i>Provisional AV bench</span>
-          <span class="legend-item"><i class="physical-swatch rack-swatch"></i>Provisional rack</span>
+          <span class="legend-item"><svg class="legend-shape-svg domain-video" width="20" height="15" viewBox="-10 -8 20 15" aria-hidden="true"><rect class="marker-body" x="-8" y="-6" width="16" height="9" rx="1.4"></rect><line class="marker-detail" x1="0" y1="3" x2="0" y2="5.2"></line><line class="marker-detail marker-stand-foot" x1="-3.5" y1="5.2" x2="3.5" y2="5.2"></line></svg>Display / TV</span>
+          <span class="legend-item"><svg class="legend-shape-svg domain-audio" width="18" height="15" viewBox="-9 -8 18 15" aria-hidden="true"><polygon class="marker-body" points="-4.8,-5.5 4.8,-5.5 7.4,5.5 -7.4,5.5" stroke-linejoin="round"></polygon><line class="marker-accent-line" x1="-5.6" y1="3.8" x2="5.6" y2="3.8"></line></svg>Speaker</span>
+          <span class="legend-item"><svg class="legend-shape-svg domain-audio" width="16" height="16" viewBox="-8 -8 16 16" aria-hidden="true"><circle class="marker-body" cy="-1" r="5.5"></circle><line class="marker-detail" x1="0" y1="4.5" x2="0" y2="6.6"></line><line class="marker-detail marker-stand-foot" x1="-2.4" y1="6.6" x2="2.4" y2="6.6"></line></svg>Mic / Input</span>
+          <span class="legend-item"><svg class="legend-shape-svg domain-neutral" width="18" height="14" viewBox="-9 -7 18 14" aria-hidden="true"><rect class="marker-body" x="-7.5" y="-5.5" width="15" height="11" rx="1.8"></rect><path class="marker-accent-bar" d="M-5.7 -5.5 H5.7 Q7.5 -5.5 7.5 -3.7 V-3.4 H-7.5 V-3.7 Q-7.5 -5.5 -5.7 -5.5 Z"></path></svg>Gear / Rack</span>
+          <span class="legend-divider" aria-hidden="true"></span>
+          <span class="legend-item"><i class="domain-dot domain-video"></i>Video</span>
+          <span class="legend-item"><i class="domain-dot domain-audio"></i>Audio</span>
+          <span class="legend-item"><i class="domain-dot domain-stream"></i>Stream / LAN</span>
+          <span class="legend-divider" aria-hidden="true"></span>
+          <span class="legend-item"><i class="physical-swatch passive-swatch"></i>Passive</span>
+          <span class="legend-item"><i class="physical-swatch bench-swatch"></i>AV bench</span>
+          <span class="legend-item"><i class="physical-swatch rack-swatch"></i>Rack</span>
         </div>
-        <p class="gesture-hint">Toggle Move: Unlocked to drag or arrow-nudge items · Click a zone to place multiple devices or inspect · Shift-drag to marquee select · Scroll to pan · ${escapeHtml(zoomModifierLabel())} + scroll or pinch to zoom · Space + drag to pan</p>
+        <p class="gesture-hint">Scroll or pinch to zoom · Drag to pan · Click a device for immediate wiring · Toggle Move: Unlocked to drag or nudge items · Shift-drag to marquee select</p>
       </section>
       <aside class="surface physical-sidebar" id="physical-sidebar">
         <div class="sidebar-tabs" role="tablist" aria-label="Floor plan sidebar">
@@ -2473,14 +2726,16 @@ function renderPhysicalScene(workspace) {
     const x = zone.center.x - zone.width / 2;
     const y = -zone.center.y - zone.height / 2;
     const isRoot = zone.parentId === "canvas";
+    const isExterior = isRoot && zone.id !== "auditorium";
     const selected = isCanvasObjectSelected("zone", zone.id) || state.selectedZoneId === zone.id;
     const dropTarget = state.dragTargetZoneId === zone.id;
     const candidate = state.placementCandidate?.type === "zone" && state.placementCandidate.id === zone.id;
     const movable = isPhysicalZoneDraggable(zone, physical.zones);
-    const zoneLabelMarkup = !isRoot && !["av_bench", "front_rack", "seating"].includes(zone.id)
+    const showInlineLabel = (!isRoot || (isExterior && zone.width >= 12)) && !["av_bench", "front_rack", "seating"].includes(zone.id);
+    const zoneLabelMarkup = showInlineLabel
       ? `<text x="${x + 0.65}" y="${y + 1.4}" class="plan-zone-label">${escapeHtml(zone.label)}</text>`
       : "";
-    return `<g class="plan-zone zone-${safeClass(zone.id)} ${isRoot ? "root-zone" : "nested-zone"} ${selected ? "selected-zone" : ""} ${dropTarget ? "drop-target-zone" : ""} ${candidate ? "placement-candidate" : ""} ${movable ? "movable-zone" : ""}" data-zone-id="${escapeHtml(zone.id)}" tabindex="-1" role="button" aria-label="Select zone: ${escapeHtml(zone.label)}">
+    return `<g class="plan-zone zone-${safeClass(zone.id)} ${isRoot ? "root-zone" : "nested-zone"} ${isExterior ? "exterior-zone" : ""} ${selected ? "selected-zone" : ""} ${dropTarget ? "drop-target-zone" : ""} ${candidate ? "placement-candidate" : ""} ${movable ? "movable-zone" : ""}" data-zone-id="${escapeHtml(zone.id)}" tabindex="-1" role="button" aria-label="Select zone: ${escapeHtml(zone.label)}">
       <rect x="${x}" y="${y}" width="${zone.width}" height="${zone.height}" rx="${isRoot ? 0.3 : 0.25}"></rect>
       ${zoneLabelMarkup}
       <title>${escapeHtml(zone.label)}${zone.notes ? ` · ${escapeHtml(zone.notes)}` : ""}</title>
@@ -2491,13 +2746,16 @@ function renderPhysicalScene(workspace) {
   let rows = "";
   let aisleMarks = "";
   if (seating && physical.aisles && physical.seatingRows) {
+    const seatingCx = seating.center.x;
+    const seatingLeft = seatingCx - seating.width / 2;
+    const seatingRight = seatingCx + seating.width / 2;
     const seatingTop = -seating.center.y - seating.height / 2;
     const sideAisle = physical.aisles.sideWidth;
     const centerHalf = physical.aisles.centerWidth / 2;
-    const leftBankStart = -canvasWidth / 2 + sideAisle;
-    const leftBankEnd = -centerHalf;
-    const rightBankStart = centerHalf;
-    const rightBankEnd = canvasWidth / 2 - sideAisle;
+    const leftBankStart = seatingLeft + sideAisle;
+    const leftBankEnd = seatingCx - centerHalf;
+    const rightBankStart = seatingCx + centerHalf;
+    const rightBankEnd = seatingRight - sideAisle;
     const rowPitch = physical.seatingRows.pitch;
     const rowCount = physical.seatingRows.count;
     const rowInset = Math.max(0, (seating.height - (rowCount - 1) * rowPitch) / 2);
@@ -2510,9 +2768,9 @@ function renderPhysicalScene(workspace) {
       ).join("");
     }).join("");
     aisleMarks = `
-      <rect class="aisle" x="${-centerHalf}" y="${seatingTop}" width="${physical.aisles.centerWidth}" height="${seating.height}"></rect>
-      <rect class="side-aisle" x="${-canvasWidth / 2}" y="${seatingTop}" width="${sideAisle}" height="${seating.height}"></rect>
-      <rect class="side-aisle" x="${canvasWidth / 2 - sideAisle}" y="${seatingTop}" width="${sideAisle}" height="${seating.height}"></rect>
+      <rect class="aisle" x="${seatingCx - centerHalf}" y="${seatingTop}" width="${physical.aisles.centerWidth}" height="${seating.height}"></rect>
+      <rect class="side-aisle" x="${seatingLeft}" y="${seatingTop}" width="${sideAisle}" height="${seating.height}"></rect>
+      <rect class="side-aisle" x="${seatingRight - sideAisle}" y="${seatingTop}" width="${sideAisle}" height="${seating.height}"></rect>
     `;
   }
 
@@ -2528,6 +2786,139 @@ function renderPhysicalScene(workspace) {
     </g>`;
   }).join("");
 
+  const showPhysicalWiring =
+    !state.physicalMoveUnlocked &&
+    !state.placingTarget &&
+    state.selectedCanvasObjects.length <= 1 &&
+    !state.selectedZoneId &&
+    !state.selectedPassiveObjectId &&
+    Boolean(state.selectedPlacementId || state.selectedDeviceId);
+
+  const physicalWiring = showPhysicalWiring
+    ? resolvePhysicalImmediateWiring(setup, physical, {
+        deviceId: state.selectedDeviceId,
+        placementId: state.selectedPlacementId,
+        activeDomains: state.activeDomains,
+        visibleDeviceIds
+      })
+    : {
+        selectedDeviceId: null,
+        selectedPlacementIds: new Set(),
+        upstreamDeviceIds: new Set(),
+        downstreamDeviceIds: new Set(),
+        viaDeviceIds: new Set(),
+        links: []
+      };
+
+  const hasActiveWiring = physicalWiring.links.length > 0;
+  const activeNeighborhoodIds = new Set([
+    ...(physicalWiring.selectedDeviceId ? [physicalWiring.selectedDeviceId] : []),
+    ...physicalWiring.upstreamDeviceIds,
+    ...physicalWiring.downstreamDeviceIds,
+    ...physicalWiring.viaDeviceIds
+  ]);
+
+  const placementRadiusById = new Map();
+  for (const placement of physical.resolvedPlacements) {
+    const parentZone = zoneById.get(placement.parentId);
+    placementRadiusById.set(
+      placement.id,
+      getZoneMarkerRadius(parentZone, zoneDeviceCounts.get(placement.parentId) ?? 1)
+    );
+  }
+
+  const arrowDefs = Object.entries(PHYSICAL_WIRE_COLORS).map(([key, color]) => `
+    <marker id="phys-arrow-${key}" viewBox="0 0 10 10" refX="8.4" refY="5" markerWidth="4.3" markerHeight="4.3" orient="auto" markerUnits="strokeWidth">
+      <path d="M 1 1.4 L 9 5 L 1 8.6 z" fill="${color}"></path>
+    </marker>
+  `).join("");
+
+  const wiringPathPieces = [];
+  const wiringPillPieces = [];
+  for (const link of physicalWiring.links) {
+    const x1 = link.from.x;
+    const y1 = -link.from.y;
+    const x2 = link.to.x;
+    const y2 = -link.to.y;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 0.25) continue;
+    const ux = dx / dist;
+    const uy = dy / dist;
+    const rSrc = placementRadiusById.get(link.fromPlacementId) ?? 0.76;
+    const rDst = placementRadiusById.get(link.toPlacementId) ?? 0.76;
+    let startTrim = rSrc * 1.1;
+    let endTrim = rDst * 1.16 + 0.22;
+    const maxTrim = dist * 0.68;
+    if (startTrim + endTrim > maxTrim) {
+      const ratio = maxTrim / (startTrim + endTrim);
+      startTrim *= ratio;
+      endTrim *= ratio;
+    }
+    const sx = x1 + ux * startTrim;
+    const sy = y1 + uy * startTrim;
+    const ex = x2 - ux * endTrim;
+    const ey = y2 - uy * endTrim;
+    const nx = -uy;
+    const ny = ux;
+    const bend = link.hasReverse
+      ? clamp(dist * 0.26, 0.85, 3.6)
+      : clamp(dist * 0.11, 0.45, 3.2);
+    const cx = (sx + ex) / 2 + nx * bend;
+    const cy = (sy + ey) / 2 + ny * bend;
+    const mx = 0.25 * sx + 0.5 * cx + 0.25 * ex;
+    const my = 0.25 * sy + 0.5 * cy + 0.25 * ey;
+    const fromDev = deviceById.get(link.fromDeviceId);
+    const toDev = deviceById.get(link.toDeviceId);
+    const viaNames = (link.viaDeviceIds ?? [])
+      .map((id) => deviceById.get(id)?.name)
+      .filter(Boolean)
+      .join(", ");
+    const wireTitle = `${fromDev?.name ?? link.fromDeviceId} → ${toDev?.name ?? link.toDeviceId} · ${link.label}${viaNames ? ` · via ${viaNames}` : ""} (${link.direction})`;
+    const wireClasses = [
+      "physical-wire",
+      `pw-${link.protocolKey}`,
+      `pw-${link.direction}`,
+      link.isViaHop ? "pw-via-hop" : ""
+    ].filter(Boolean).join(" ");
+    wiringPathPieces.push(`
+      <g class="physical-wire-group">
+        <path class="${wireClasses}" d="M${sx.toFixed(2)} ${sy.toFixed(2)} Q${cx.toFixed(2)} ${cy.toFixed(2)} ${ex.toFixed(2)} ${ey.toFixed(2)}" marker-end="url(#phys-arrow-${link.protocolKey})">
+          <title>${escapeHtml(wireTitle)}</title>
+        </path>
+      </g>
+    `);
+    if (dist >= 3.0) {
+      const pillW = Math.max(1.85, link.label.length * 0.28 + 0.6);
+      const pillH = 0.72;
+      wiringPillPieces.push(`
+        <g class="physical-wire-pill pw-${link.protocolKey}" transform="translate(${mx.toFixed(2)} ${my.toFixed(2)})">
+          <rect x="${(-pillW / 2).toFixed(2)}" y="${(-pillH / 2).toFixed(2)}" width="${pillW.toFixed(2)}" height="${pillH.toFixed(2)}" rx="0.34"></rect>
+          <text x="0" y="0.16">${escapeHtml(link.label)}</text>
+        </g>
+      `);
+    }
+  }
+
+  const captionHint = workspace.querySelector("#physical-caption-hint");
+  if (captionHint) {
+    if (hasActiveWiring) {
+      const selectedName = deviceById.get(physicalWiring.selectedDeviceId)?.name ?? "Selected device";
+      const upCount = physicalWiring.upstreamDeviceIds.size;
+      const downCount = physicalWiring.downstreamDeviceIds.size;
+      const viaCount = physicalWiring.viaDeviceIds.size;
+      const summaryParts = [
+        upCount ? `${upCount} upstream` : "",
+        downCount ? `${downCount} downstream` : "",
+        viaCount ? `${viaCount} via` : ""
+      ].filter(Boolean).join(" · ");
+      captionHint.textContent = `Immediate wiring for ${selectedName} (${summaryParts}) · Click any neighbor to trace`;
+    } else {
+      captionHint.textContent = "Layout locked · Click any device to inspect & reveal immediate wiring · Unlock move to drag";
+    }
+  }
+
   const markers = physical.resolvedPlacements.map((placement) => {
     const device = deviceById.get(placement.deviceId);
     if (!device || !isPhysicalFloorPlanDevice(device) || !visibleDeviceIds.has(placement.deviceId)) return "";
@@ -2537,25 +2928,37 @@ function renderPhysicalScene(workspace) {
       (!state.selectedPlacementId && (isCanvasObjectSelected("device", placement.deviceId) || state.selectedDeviceId === placement.deviceId));
     const siblingSelected = !selected && Boolean(state.selectedPlacementId && state.selectedDeviceId === placement.deviceId);
     const candidate = state.placementCandidate?.type === "placement" && state.placementCandidate.id === placement.id;
-    const badge = getPlacementBadgeLabel(device, placement, siblings);
+    const isViaHop = hasActiveWiring && !selected && physicalWiring.viaDeviceIds.has(placement.deviceId);
+    const isNeighbor = hasActiveWiring && !selected && (
+      physicalWiring.upstreamDeviceIds.has(placement.deviceId) ||
+      physicalWiring.downstreamDeviceIds.has(placement.deviceId)
+    );
+    const isDimmed = hasActiveWiring && !selected && !siblingSelected && !activeNeighborhoodIds.has(placement.deviceId);
+    const kind = getPhysicalMarkerKind(device);
+    const domain = getPhysicalMarkerDomain(device);
+    const canvasLabel = getPhysicalMarkerCanvasLabel(device, placement, siblings, kind);
     const displayTitle = getPlacementDisplayTitle(device, placement, siblings);
     const parentZone = zoneById.get(placement.parentId);
-    const radius = getZoneMarkerRadius(parentZone, zoneDeviceCounts.get(placement.parentId) ?? 1);
-    const hitRadius = Math.max(radius + 0.12, 0.72);
-    const labelFontSize = (radius * (badge.length >= 4 ? 0.63 : 0.71)).toFixed(2);
-    const labelOffsetY = (radius * 0.28).toFixed(2);
+    const radius = placementRadiusById.get(placement.id) ?? 0.76;
+    const hitRadius = Math.max(radius + 0.16, 0.78);
+    const { shape, labelMarkup, sublabelY } = physicalMarkerShapeMarkup(kind, radius, canvasLabel);
     const countMeta = device.quantity > 1
       ? `${siblings.length} of ${device.quantity} placed`
       : siblings.length > 1
         ? `${siblings.length} markers placed`
         : "";
     const sublabelMarkup = placement.label
-      ? `<text class="marker-sublabel" x="0" y="${(radius + 0.62).toFixed(2)}">${escapeHtml(truncate(placement.label, 14))}</text>`
+      ? `<text class="marker-sublabel" x="0" y="${sublabelY}">${escapeHtml(truncate(placement.label, 14))}</text>`
       : "";
-    return `<g class="physical-marker ${selected ? "selected-marker" : ""} ${siblingSelected ? "sibling-selected-marker" : ""} ${candidate ? "placement-candidate" : ""}" data-placement-id="${escapeHtml(placement.id)}" data-device-id="${escapeHtml(placement.deviceId)}" transform="translate(${placement.center.x} ${-placement.center.y})" tabindex="-1" role="button" aria-label="${escapeHtml(displayTitle)}">
+    const viaHaloMarkup = isViaHop
+      ? `<circle class="marker-via-halo" r="${(radius * 1.38).toFixed(2)}"></circle>`
+      : "";
+    const isStageDisplay = device.id === "stage_display_tv";
+    return `<g class="physical-marker marker-kind-${kind} domain-${domain} ${isStageDisplay ? "stage-display-marker" : ""} ${selected ? "selected-marker" : ""} ${siblingSelected ? "sibling-selected-marker" : ""} ${isNeighbor ? "physical-neighbor-marker" : ""} ${isViaHop ? "physical-via-hop" : ""} ${isDimmed ? "physical-marker-dimmed" : ""} ${candidate ? "placement-candidate" : ""}" data-placement-id="${escapeHtml(placement.id)}" data-device-id="${escapeHtml(placement.deviceId)}" transform="translate(${placement.center.x} ${-placement.center.y})" tabindex="-1" role="button" aria-label="${escapeHtml(displayTitle)}">
       <circle class="marker-hit-area" r="${hitRadius}"></circle>
-      <circle class="marker-disc" r="${radius}"></circle>
-      <text class="marker-label" x="0" y="${labelOffsetY}" style="font-size:${labelFontSize}px">${escapeHtml(badge)}</text>
+      ${viaHaloMarkup}
+      ${shape}
+      ${labelMarkup}
       ${sublabelMarkup}
       <title>${escapeHtml(displayTitle)}${countMeta ? ` · ${escapeHtml(countMeta)}` : ""} · ${escapeHtml(parentZone?.label ?? device.zone)}${device.notes ? ` · ${escapeHtml(device.notes)}` : ""}${placement.note ? ` · ${escapeHtml(placement.note)}` : ""}</title>
     </g>`;
@@ -2564,30 +2967,54 @@ function renderPhysicalScene(workspace) {
   const avBench = physical.zones.find((zone) => zone.id === "av_bench");
   const auditorium = physical.zones.find((zone) => zone.id === "auditorium");
   const rear = physical.zones.find((zone) => zone.id === "rear_foyer");
+  const compactExteriorZones = physical.zones.filter((zone) =>
+    zone.parentId === "canvas" && zone.id !== "auditorium" && zone.width < 12
+  );
+  const dimRoom = auditorium ?? { center: { x: 0, y: 0 }, width: canvasWidth, height: canvasHeight };
+  const dimLeft = dimRoom.center.x - dimRoom.width / 2;
+  const dimRight = dimRoom.center.x + dimRoom.width / 2;
+  const dimTop = -dimRoom.center.y - dimRoom.height / 2;
+  const dimBottom = -dimRoom.center.y + dimRoom.height / 2;
+  const dimCenterY = -dimRoom.center.y;
+  const hasRightExterior = physical.zones.some((zone) =>
+    zone.parentId === "canvas" && zone.id !== "auditorium" && zone.center.x > dimRight - 0.1
+  );
+  const lengthDimMarkup = hasRightExterior
+    ? `
+      <path class="dimension-line" d="M${dimLeft - 1.1} ${dimTop + 2} V${dimBottom - 2}"></path>
+      <text class="dimension-label" x="${dimLeft - 2.3}" y="${dimCenterY}" transform="rotate(-90 ${dimLeft - 2.3} ${dimCenterY})" text-anchor="middle">≈ ${dimRoom.height} ${escapeHtml(units)} total length</text>
+    `
+    : `
+      <path class="dimension-line" d="M${dimRight + 1.1} ${dimTop + 2} V${dimBottom - 2}"></path>
+      <text class="dimension-label" x="${dimRight + 2.3}" y="${dimCenterY}" transform="rotate(90 ${dimRight + 2.3} ${dimCenterY})" text-anchor="middle">≈ ${dimRoom.height} ${escapeHtml(units)} total length</text>
+    `;
 
   viewport.innerHTML = `
     <defs>
       <pattern id="rear-grid" width="1" height="1" patternUnits="userSpaceOnUse">
         <path d="M1 0 H0 V1" fill="none" stroke="#e4e6df" stroke-width="0.05"></path>
       </pattern>
+      ${arrowDefs}
     </defs>
     <rect class="plan-paper" x="${-canvasWidth / 2}" y="${-canvasHeight / 2}" width="${canvasWidth}" height="${canvasHeight}"></rect>
     ${zoneShapes}
     ${rear ? `<rect class="rear-grid" x="${rear.center.x - rear.width / 2}" y="${-rear.center.y - rear.height / 2}" width="${rear.width}" height="${rear.height}"></rect>` : ""}
     ${aisleMarks}
     ${rows ? `<g class="seating-rows">${rows}</g>` : ""}
-    ${auditorium ? `<text class="map-label" x="0" y="${-auditorium.height / 2 + 1.9}" text-anchor="middle">FRONT · STAGE / CHANCEL</text><text class="map-label" x="0" y="${auditorium.height / 2 - 1}" text-anchor="middle">REAR WALL</text>` : ""}
-    <path class="dimension-line" d="M${-canvasWidth / 2 + 1} ${-canvasHeight / 2 - 1.1} H${canvasWidth / 2 - 1}"></path>
-    <text class="dimension-label" x="0" y="${-canvasHeight / 2 - 1.7}" text-anchor="middle">≈ ${canvasWidth} ${escapeHtml(units)} wall-to-wall</text>
-    <path class="dimension-line" d="M${canvasWidth / 2 + 1.1} ${-canvasHeight / 2 + 2} V${canvasHeight / 2 - 2}"></path>
-    <text class="dimension-label" x="${canvasWidth / 2 + 2.3}" y="0" transform="rotate(90 ${canvasWidth / 2 + 2.3} 0)" text-anchor="middle">≈ ${canvasHeight} ${escapeHtml(units)} total length</text>
+    ${auditorium ? `<text class="map-label" x="${auditorium.center.x}" y="${dimTop + 1.9}" text-anchor="middle">FRONT · STAGE / CHANCEL</text><text class="map-label" x="${auditorium.center.x}" y="${dimBottom - 1}" text-anchor="middle">REAR WALL</text>` : ""}
+    <path class="dimension-line" d="M${dimLeft + 1} ${dimTop - 1.1} H${dimRight - 1}"></path>
+    <text class="dimension-label" x="${dimRoom.center.x}" y="${dimTop - 1.7}" text-anchor="middle">≈ ${dimRoom.width} ${escapeHtml(units)} wall-to-wall</text>
+    ${lengthDimMarkup}
     <g class="special-zone-label">
       ${seating ? `<text class="plan-zone-label seating-zone-label" x="${seating.center.x + seating.width / 2 - (physical.aisles?.sideWidth ?? 0) - 0.8}" y="${-seating.center.y - seating.height / 2 + 1.4}" text-anchor="end">${escapeHtml(seating.label)}</text>` : ""}
       ${frontRack ? `<text class="special-zone-trigger" data-zone-id="front_rack" role="button" tabindex="-1" aria-label="Select zone label: ${escapeHtml(frontRack.label)}" x="${frontRack.center.x - frontRack.width / 2}" y="${-frontRack.center.y - frontRack.height / 2 - 0.55}">${escapeHtml(frontRack.label.toUpperCase())}</text>` : ""}
       ${avBench ? `<text class="special-zone-trigger av-label" data-zone-id="av_bench" role="button" tabindex="-1" aria-label="Select zone label: ${escapeHtml(avBench.label)}" x="${avBench.center.x}" y="${-avBench.center.y - avBench.height / 2 - 0.55}" text-anchor="middle">${escapeHtml(avBench.label.toUpperCase())}</text>` : ""}
+      ${compactExteriorZones.map((zone) => `<text class="special-zone-trigger exterior-zone-label" data-zone-id="${escapeHtml(zone.id)}" role="button" tabindex="-1" aria-label="Select zone label: ${escapeHtml(zone.label)}" x="${zone.center.x}" y="${-zone.center.y - zone.height / 2 - 0.55}" text-anchor="middle">${escapeHtml(zone.label.toUpperCase())}</text>`).join("")}
     </g>
     <g class="passive-object-layer">${passiveObjectShapes}</g>
+    <g class="physical-wiring-layer">${wiringPathPieces.join("")}</g>
     <g class="marker-layer">${markers}</g>
+    <g class="physical-wiring-pills">${wiringPillPieces.join("")}</g>
   `;
   viewport.setAttribute("transform", cameraTransform(state.physicalCamera));
 }
@@ -2637,6 +3064,7 @@ function openPhysicalContextMenu(event, svg, workspace, keyboardTarget = null) {
   const worldY = -(point.y - state.physicalCamera.y) / state.physicalCamera.scale;
   const physical = resolvePhysicalLayout(state.physicalLayout);
   const parent = findContainingPhysicalZone(physical, worldX, worldY);
+  const insideCanvas = Math.abs(worldX) <= physical.canvas.width / 2 && Math.abs(worldY) <= physical.canvas.height / 2;
   state.contextMenu = {
     x: Math.min(clientX, window.innerWidth - 255),
     y: Math.min(clientY, window.innerHeight - 280),
@@ -2652,6 +3080,15 @@ function openPhysicalContextMenu(event, svg, workspace, keyboardTarget = null) {
           worldX: roundToTenth(worldX),
           worldY: roundToTenth(worldY),
           zone: parent.zone
+        }
+      : null,
+    canvasPlacement: !parent && insideCanvas
+      ? {
+          parentId: "canvas",
+          x: roundToTenth(worldX),
+          y: roundToTenth(worldY),
+          worldX: roundToTenth(worldX),
+          worldY: roundToTenth(worldY)
         }
       : null
   };
@@ -2676,10 +3113,11 @@ function renderPhysicalContextMenu(workspace) {
   const targetZone = context.placement
     ? state.physicalLayout.zones.find((item) => item.id === context.placement.parentId)
     : null;
-  const movableZone = Boolean(zoneObj && zoneObj.parentId !== "canvas");
+  const zoneCreationPlacement = context.placement ?? context.canvasPlacement;
+  const movableZone = isZoneMovable(zoneObj, state.physicalLayout.zones);
   const hasMovableObjectsOrZones =
     (state.physicalLayout.passiveObjects ?? []).length > 0 ||
-    state.physicalLayout.zones.some((item) => item.parentId !== "canvas");
+    state.physicalLayout.zones.some((item) => isZoneMovable(item, state.physicalLayout.zones));
 
   const itemActions = [
     deviceObj && editorState.available ? `<button type="button" role="menuitem" data-context-edit-device>Edit ${escapeHtml(deviceObj.name)}</button>` : "",
@@ -2710,9 +3148,9 @@ function renderPhysicalContextMenu(workspace) {
     ${itemActions ? `${itemActions}<hr class="context-menu-divider">` : ""}
     ${editorState.available ? `<button type="button" role="menuitem" data-context-place-devices ${context.placement ? "" : "disabled"}>Place devices in ${escapeHtml(targetZone?.label ?? "zone")}…</button>` : ""}
     ${editorState.available && !deviceObj && !passiveObj ? `<button type="button" role="menuitem" data-context-add-passive ${context.placement ? "" : "disabled"}>＋ Add passive object here</button>` : ""}
-    ${editorState.available && !deviceObj && !passiveObj ? `<button type="button" role="menuitem" data-context-add-zone ${context.placement ? "" : "disabled"}>＋ Add zone here</button>` : ""}
+    ${editorState.available && !deviceObj && !passiveObj ? `<button type="button" role="menuitem" data-context-add-zone ${zoneCreationPlacement ? "" : "disabled"}>＋ Add zone here</button>` : ""}
     ${zoneActions ? `<hr class="context-menu-divider">${zoneActions}` : ""}
-    ${targetZone ? `<small>Zone: ${escapeHtml(targetZone.label)}</small>` : `<small>Choose a spot inside the floor plan.</small>`}
+    ${targetZone ? `<small>Zone: ${escapeHtml(targetZone.label)}</small>` : context.canvasPlacement ? `<small>Exterior canvas (outside sanctuary)</small>` : `<small>Choose a spot inside the floor plan.</small>`}
   `;
   app.append(menu);
   menu.querySelector("[data-context-edit-device]")?.addEventListener("click", () => {
@@ -2807,7 +3245,7 @@ function renderPhysicalContextMenu(workspace) {
     showPassiveObjectForm(null, placement);
   });
   menu.querySelector("[data-context-add-zone]")?.addEventListener("click", () => {
-    const placement = context.placement;
+    const placement = context.placement ?? context.canvasPlacement;
     closeContextMenu();
     showZoneForm(null, placement);
   });
@@ -3519,8 +3957,8 @@ function showZoneForm(zoneId = null, initialParentOrPlacement = null) {
     <div class="form-grid">
       <label>Zone name<input name="label" required maxlength="100" value="${escapeHtml(zoneRecord?.label ?? "")}" placeholder="e.g. Camera platform"></label>
       ${rootZone
-        ? `<label>Parent<input value="Canvas (root zone)" disabled><input type="hidden" name="parentId" value="canvas"></label>`
-        : `<label>Parent zone<select name="parentId" required>${parentOptions.map((item) => `<option value="${escapeHtml(item.id)}" ${item.id === parentId ? "selected" : ""}>${escapeHtml(item.label)}</option>`).join("")}</select></label>`}
+        ? `<label>Parent<input value="Canvas (root / exterior)" disabled><input type="hidden" name="parentId" value="canvas"></label>`
+        : `<label>Parent zone<select name="parentId" required>${parentOptions.map((item) => `<option value="${escapeHtml(item.id)}" ${item.id === parentId ? "selected" : ""}>${escapeHtml(item.label)}</option>`).join("")}<option value="canvas" ${parentId === "canvas" ? "selected" : ""}>Canvas (outside rooms)</option></select></label>`}
       <label>Center x (${escapeHtml(state.physicalLayout.coordinateSystem.units)})<input name="x" type="number" step="0.1" required value="${zoneRecord?.x ?? newDefaults.x}"></label>
       <label>Center y (${escapeHtml(state.physicalLayout.coordinateSystem.units)})<input name="y" type="number" step="0.1" required value="${zoneRecord?.y ?? newDefaults.y}"></label>
       <label>Width (${escapeHtml(state.physicalLayout.coordinateSystem.units)})<input name="width" type="number" min="0.1" step="0.1" required value="${zoneRecord?.width ?? newDefaults.width}"></label>
@@ -3781,6 +4219,21 @@ function createPassiveObjectId(label) {
 
 function renderInspector(inspector) {
   if (!inspector) return;
+  const selectionKey = state.selectedCanvasObjects.length > 1
+    ? `multi:${state.selectedCanvasObjects.map((item) => `${item.type}:${item.id}`).join(",")}`
+    : state.selectedZoneId
+      ? `zone:${state.selectedZoneId}`
+      : state.selectedPassiveObjectId
+        ? `passive:${state.selectedPassiveObjectId}`
+        : state.selectedConnectionId
+          ? `conn:${state.selectedConnectionId}`
+          : state.selectedDeviceId
+            ? `device:${state.selectedDeviceId}:${state.selectedPlacementId ?? ""}`
+            : "empty";
+  if (inspector.dataset.inspectedKey !== selectionKey) {
+    inspector.dataset.inspectedKey = selectionKey;
+    inspector.scrollTop = 0;
+  }
   if (state.selectedCanvasObjects.length > 1) {
     inspector.innerHTML = renderMultiObjectInspector(state.selectedCanvasObjects);
     bindInspectorActions(inspector);
@@ -3915,10 +4368,10 @@ function renderInspector(inspector) {
       ${editorState.available && device.entityType === "device" ? `<button type="button" class="secondary-button" data-action="duplicate-device">Duplicate</button>` : ""}
       ${editorState.available && device.entityType === "device" && isPhysicalFloorPlanDevice(device) && state.page === "physical" ? `<button type="button" class="secondary-button" data-action="start-place-device">${devicePlacements.length ? "＋ Place another unit" : "Place on map"}</button>` : ""}
       ${transportedConnections.length && !connections.length
-        ? `<button type="button" class="secondary-button" data-trace="transport">Trace transported signals</button>`
+        ? `<button type="button" class="secondary-button" data-trace="transport">${device.category === "converter" ? "Trace converted signals" : "Trace transported signals"}</button>`
         : `<button type="button" class="secondary-button" data-trace="upstream">Trace upstream</button>
       <button type="button" class="secondary-button" data-trace="downstream">Trace downstream</button>`}
-      ${state.page === "logical" ? `<button type="button" class="secondary-button ${state.moveNode ? "active-toggle" : ""}" data-action="move-node" aria-pressed="${state.moveNode}">${state.moveNode ? "Finish move" : "Move node"}</button>` : ""}
+      ${state.page === "logical" && !(device.category === "converter" && transportedConnections.length && !connections.length) ? `<button type="button" class="secondary-button ${state.moveNode ? "active-toggle" : ""}" data-action="move-node" aria-pressed="${state.moveNode}">${state.moveNode ? "Finish move" : "Move node"}</button>` : ""}
       ${editorState.available && device.entityType === "device" ? `<button type="button" class="danger-button" data-action="delete-device">Delete</button>` : ""}
       ${state.traceConnectionIds.size ? `<button type="button" class="text-button" data-action="clear-trace">Clear trace</button>` : ""}
     </div>
@@ -3932,7 +4385,7 @@ function renderInspector(inspector) {
       `;
       }).join("")}</ul>` : `<p class="muted-copy">No connections configured.</p>`}
     </div>` : ""}
-    ${transportedConnections.length ? `<div class="inspector-section"><div class="section-title"><h3>Transported signals</h3><span>${transportedConnections.length}</span></div>
+    ${transportedConnections.length ? `<div class="inspector-section"><div class="section-title"><h3>${device.category === "converter" ? "Converted signals" : "Transported signals"}</h3><span>${transportedConnections.length}</span></div>
       <ul class="connection-list">${transportedConnections.map((item) => `
         <li><button type="button" data-connection-select="${escapeHtml(item.id)}"${item.notes ? ` title="${escapeHtml(item.notes)}"` : ""}><span class="protocol-dot ${protocolClass(item.protocol)}"></span>
           <span><strong>${escapeHtml(item.protocol)}</strong><small>${escapeHtml(formatEndpointDisplay(item.from))} → ${escapeHtml(formatEndpointDisplay(item.to))}</small></span><span class="arrow">↗</span></button></li>
@@ -4099,12 +4552,17 @@ function renderConnectionInspector(connection) {
   const fromId = endpointDeviceId(connection.from);
   const toId = endpointDeviceId(connection.to);
   const viaDevice = connection.viaDeviceId ? deviceById.get(connection.viaDeviceId) : null;
+  const viaIsLogicalNode = Boolean(
+    viaDevice && setup.connections.some((item) =>
+      endpointDeviceId(item.from) === viaDevice.id || endpointDeviceId(item.to) === viaDevice.id
+    )
+  );
   return `
     <div class="inspector-head"><div><p class="eyebrow">CONNECTION · ${escapeHtml(connection.id)}</p><h2>${escapeHtml(connection.protocol)}</h2></div><span class="protocol-dot ${protocolClass(connection.protocol)}"></span></div>
     <div class="detail-lines">
       <div class="detail-line"><span>From</span><strong><button type="button" class="inline-jump-link" data-jump-entity="${escapeHtml(fromId)}" title="${escapeHtml(connection.from)}">${escapeHtml(formatEndpointDisplay(connection.from))} ↗</button></strong></div>
       <div class="detail-line"><span>To</span><strong><button type="button" class="inline-jump-link" data-jump-entity="${escapeHtml(toId)}" title="${escapeHtml(connection.to)}">${escapeHtml(formatEndpointDisplay(connection.to))} ↗</button></strong></div>
-      ${viaDevice ? `<div class="detail-line"><span>Transport</span><strong><button type="button" class="inline-jump-link" data-jump-physical-device="${escapeHtml(viaDevice.id)}">via ${escapeHtml(viaDevice.name)} ↗</button></strong></div>` : ""}
+      ${viaDevice ? `<div class="detail-line"><span>${viaIsLogicalNode ? "Return via" : "Transport"}</span><strong><button type="button" class="inline-jump-link" ${viaIsLogicalNode ? `data-jump-entity="${escapeHtml(viaDevice.id)}"` : `data-jump-physical-device="${escapeHtml(viaDevice.id)}"`}>${viaIsLogicalNode ? "↺ " : ""}via ${escapeHtml(viaDevice.name)} ↗</button></strong></div>` : ""}
       <div class="detail-line"><span>Medium</span><strong>${escapeHtml(titleCase(connection.medium))}</strong></div>
       <div class="detail-line"><span>Status</span><strong>${escapeHtml(titleCase(connection.status ?? "active"))}</strong></div>
       <div class="detail-line"><span>Domains</span><strong class="domain-badges">${connection.domains.map((domain) => `<span class="domain-badge domain-${safeClass(domain)}">${escapeHtml(titleCase(domain))}</span>`).join("")}</strong></div>
@@ -4415,7 +4873,7 @@ function prepareLogicalNodeDrag(svg, entityId) {
       hitPath: groupEl.querySelector(".wire-hit"),
       wirePath: groupEl.querySelector(".wire"),
       badgeEl: svg.querySelector(`.wire-badge[data-badge-connection-id="${CSS.escape(connection.id)}"]`),
-      payloadEl: svg.querySelector(`.wire-payload-pill[data-payload-connection-id="${CSS.escape(connection.id)}"]`)
+      payloadEl: svg.querySelector(`[data-payload-connection-id="${CSS.escape(connection.id)}"]`)
     });
   }
 
@@ -4654,6 +5112,7 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
       const units = state.physicalLayout.coordinateSystem.units;
       const meta = getPlacingTargetMeta(state.placingTarget);
       let hoverZone = null;
+      let hoverParentLabel = "";
       let liveX = null;
       let liveY = null;
       let invalidReason = null;
@@ -4661,6 +5120,7 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
         const computed = computeZoneMovePlacement(physical, state.placingTarget.id, worldX, worldY);
         if (computed.ok) {
           hoverZone = physical.zones.find((z) => z.id === computed.parentId) ?? null;
+          hoverParentLabel = hoverZone?.label ?? computed.parentLabel ?? "";
           liveX = computed.x;
           liveY = computed.y;
         } else {
@@ -4670,6 +5130,7 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
         const computed = computePassiveObjectPlacement(physical, state.placingTarget.id, worldX, worldY);
         if (computed.ok) {
           hoverZone = physical.zones.find((z) => z.id === computed.parentId) ?? null;
+          hoverParentLabel = hoverZone?.label ?? "";
           liveX = computed.x;
           liveY = computed.y;
         } else {
@@ -4677,6 +5138,7 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
         }
       } else {
         hoverZone = findContainingPhysicalZone(physical, worldX, worldY);
+        hoverParentLabel = hoverZone?.label ?? "";
         if (hoverZone) {
           const movingPlacementId = state.placingTarget.type === "placement" ? state.placingTarget.id : null;
           const existingInZone = (state.physicalLayout.placements ?? [])
@@ -4704,15 +5166,15 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
       }
       const bannerText = workspace.querySelector("[data-placing-banner-text]");
       if (bannerText && meta) {
-        bannerText.innerHTML = hoverZone
-          ? `Click to ${meta.verb} <strong>${escapeHtml(meta.label)}</strong> in <strong>${escapeHtml(hoverZone.label)}</strong> (x ${liveX}, y ${liveY} ${escapeHtml(units)})`
+        bannerText.innerHTML = hoverParentLabel
+          ? `Click to ${meta.verb} <strong>${escapeHtml(meta.label)}</strong> in <strong>${escapeHtml(hoverParentLabel)}</strong> (x ${liveX}, y ${liveY} ${escapeHtml(units)})`
           : `Click inside any floor-plan zone to ${meta.verb} <strong>${escapeHtml(meta.label)}</strong>`;
       }
       showLivePhysicalCoords(workspace, {
         type: state.placingTarget.type,
         id: state.placingTarget.id ?? state.placingTarget.deviceId,
         label: meta?.label ?? "",
-        parentLabel: hoverZone?.label ?? "",
+        parentLabel: hoverParentLabel,
         x: liveX,
         y: liveY,
         clientX: event.clientX,
@@ -4736,14 +5198,10 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
   svg.addEventListener("wheel", (event) => {
     event.preventDefault();
     const point = pointerToViewBox(event, svg, dimensions);
-    if (event.ctrlKey || event.metaKey) {
-      zoomAt(view, point.x, point.y, Math.exp(-event.deltaY * 0.002));
-    } else {
-      const unitsPerPx = svgUnitsPerPixel(svg, dimensions);
-      camera.x -= event.deltaX * unitsPerPx;
-      camera.y -= event.deltaY * unitsPerPx;
-      updateCamera(svg, view);
-    }
+    const lineScale = event.deltaMode === 1 ? 28 : event.deltaMode === 2 ? 240 : 1;
+    const clampedDelta = clamp(event.deltaY * lineScale, -140, 140);
+    const sensitivity = event.ctrlKey ? 0.0065 : 0.0022;
+    zoomAt(view, point.x, point.y, Math.exp(-clampedDelta * sensitivity));
   }, { passive: false });
 
   svg.addEventListener("pointerdown", (event) => {
@@ -4844,7 +5302,10 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
     } else if (deviceNode) {
       const id = deviceNode.dataset.deviceId;
       const placementId = view === "physical" ? deviceNode.dataset.placementId : null;
-      if (view === "physical" && !state.physicalMoveUnlocked) {
+      if (
+        (view === "physical" && !state.physicalMoveUnlocked) ||
+        (view === "logical" && deviceNode.classList.contains("inline-wire-converter"))
+      ) {
         gesture = {
           type: "pan",
           selectOnClick: placementId ? { type: "placement", id: placementId } : { type: "device", id },
@@ -5229,13 +5690,13 @@ function setPassiveObjectPosition(passiveId, worldX, worldY, { highlightTarget =
 function setPhysicalZonePosition(zoneId, worldX, worldY, { highlightTarget = true } = {}) {
   const physical = resolvePhysicalLayout(state.physicalLayout);
   const zone = state.physicalLayout.zones.find((candidate) => candidate.id === zoneId);
-  if (!zone || zone.parentId === "canvas") return;
+  if (!isZoneMovable(zone, state.physicalLayout.zones)) return;
   const computed = computeZoneMovePlacement(physical, zoneId, worldX, worldY);
   if (computed.ok) {
     zone.parentId = computed.parentId;
     zone.x = computed.x;
     zone.y = computed.y;
-    if (highlightTarget) state.dragTargetZoneId = computed.parentId;
+    if (highlightTarget) state.dragTargetZoneId = computed.parentId === "canvas" ? null : computed.parentId;
     return;
   }
   const parent = physical.zones.find((candidate) => candidate.id === zone.parentId);
@@ -5349,7 +5810,7 @@ function moveSelectedNode(view, key, step) {
   }
   if (state.selectedZoneId) {
     const resolvedZone = physical.zones.find((item) => item.id === state.selectedZoneId);
-    if (!resolvedZone || resolvedZone.parentId === "canvas") return;
+    if (!isZoneMovable(resolvedZone, state.physicalLayout.zones)) return;
     setPhysicalZonePosition(
       state.selectedZoneId,
       resolvedZone.center.x + Math.sign(horizontal) * delta,
@@ -5390,7 +5851,7 @@ function zoomCanvas(view, direction) {
   } else {
     const factor = direction === "in" ? 1.2 : 1 / 1.2;
     const dimensions = view === "logical"
-      ? { minX: 0, minY: 0, ...getLogicalCanvas(state.logicalFlowDirection) }
+      ? getLogicalDimensions(state.logicalFlowDirection)
       : getPhysicalDimensions();
     zoomAt(
       view,
@@ -5425,8 +5886,9 @@ function zoomToPhysicalZone(zone) {
   }
   if (!svg) return;
   const physical = resolvePhysicalLayout(state.physicalLayout);
+  const parentIdsWithChildren = new Set(physical.zones.map((item) => item.parentId));
   const matchingZones = physical.zones.filter((item) =>
-    item.parentId !== "canvas" && item.zone === zone
+    item.zone === zone && !(item.parentId === "canvas" && parentIdsWithChildren.has(item.id))
   );
   const matchingZoneIds = new Set(matchingZones.map((item) => item.id));
   const matchingPlacements = physical.resolvedPlacements.filter((placement) =>
@@ -5507,7 +5969,7 @@ function fitCanvas(view) {
   if (!svg) return;
   const camera = state[view === "logical" ? "logicalCamera" : "physicalCamera"];
   const dimensions = view === "logical"
-    ? { minX: 0, minY: 0, ...getLogicalCanvas(state.logicalFlowDirection) }
+    ? getLogicalDimensions(state.logicalFlowDirection)
     : getPhysicalDimensions();
   let bounds;
   if (view === "logical") {
@@ -5531,10 +5993,16 @@ function fitCanvas(view) {
     if (!visibleNodes.length) return resetCamera(view);
     const horizontal = state.logicalFlowDirection === "left-to-right";
     bounds = {
-      minX: Math.min(...visibleNodes.map(({ entity, point, box }) => point.x - (entity.category === "converter" ? 28 : box.width / 2 + 10))),
-      maxX: Math.max(...visibleNodes.map(({ entity, point, box }) => point.x + (entity.category === "converter" ? 28 : box.width / 2 + 10))),
-      minY: Math.min(...visibleNodes.map(({ entity, point, box }) => point.y - (entity.category === "converter" ? 36 : (horizontal ? box.height / 2 + 26 : box.height / 2 + 14)))),
-      maxY: Math.max(...visibleNodes.map(({ entity, point, box }) => point.y + (entity.category === "converter" ? 36 : (horizontal ? box.height / 2 + 72 : box.height / 2 + 14))))
+      minX: Math.min(
+        horizontal ? -LOGICAL_LANE_HEADER_MARGIN : Infinity,
+        ...visibleNodes.map(({ entity, point, box }) => point.x - (entity.category === "converter" ? 28 : box.width / 2 + 12))
+      ),
+      maxX: Math.max(...visibleNodes.map(({ entity, point, box }) => point.x + (entity.category === "converter" ? 28 : box.width / 2 + 12))),
+      minY: Math.min(
+        horizontal ? Infinity : -LOGICAL_LANE_HEADER_MARGIN,
+        ...visibleNodes.map(({ entity, point, box }) => point.y - (entity.category === "converter" ? 32 : (horizontal ? box.height / 2 + 26 : box.height / 2 + 16)))
+      ),
+      maxY: Math.max(...visibleNodes.map(({ entity, point, box }) => point.y + (entity.category === "converter" ? 32 : (horizontal ? box.height / 2 + 26 : box.height / 2 + 16))))
     };
   } else {
     bounds = {
@@ -5594,7 +6062,7 @@ function downloadLayout(view) {
   downloadFile(`${setup.site.id}-${view}-layout.json`, JSON.stringify(payload, null, 2), "application/json");
 }
 
-function protocolLegend(connections, hasHostingRelations = false, hasBackwardLoop = false) {
+function protocolLegend(connections, hasHostingRelations = false, hasBackwardLoop = false, visibleIds = new Set()) {
   const protocols = [...new Set(connections.map((connection) => connection.protocol))];
   const swatch = (cls) => `<svg class="protocol-swatch" width="26" height="10" viewBox="0 0 26 10" aria-hidden="true"><line x1="1" y1="5" x2="25" y2="5" class="${cls}" /></svg>`;
   const items = protocols.map((protocol) =>
@@ -5603,8 +6071,9 @@ function protocolLegend(connections, hasHostingRelations = false, hasBackwardLoo
   if (hasBackwardLoop) items.push(`<span class="legend-item">${swatch("wire legend-wire dante loop-wire")}Signal loop return</span>`);
   if (hasHostingRelations) items.push(`<span class="legend-item">${swatch("hosting-link")}Runs on · not a signal</span>`);
   const transportDevices = [...new Set(connections.map((connection) => connection.viaDeviceId).filter(Boolean))]
+    .filter((id) => !visibleIds.has(id))
     .map((id) => deviceById.get(id))
-    .filter(Boolean);
+    .filter((device) => device && device.category !== "converter");
   for (const device of transportDevices) {
     items.push(`<span class="legend-item legend-transport"><span class="transport-badge-dot" aria-hidden="true"></span>IP transport: <button type="button" class="legend-transport-link" data-jump-physical-device="${escapeHtml(device.id)}">${escapeHtml(device.name)} ↗</button></span>`);
   }
@@ -5688,7 +6157,8 @@ function connectionPath(
           const baseY = (srcFrame.unitY + dstFrame.unitY) / 2 + (dir > 0 ? -18 : 22);
           const laneY = baseY + slot * 13;
           const d = `M${startX} ${laneY} L${endX} ${laneY}`;
-          return { d, labelX: (startX + endX) / 2, labelY: laneY, isBackwardLoop: false };
+          const t = parallelCount > 1 ? 0.5 + (slot / parallelCount) * 0.42 : 0.5;
+          return { d, labelX: startX + (endX - startX) * t, labelY: laneY, isBackwardLoop: false };
         }
         const side = srcFrame.unitX > dstFrame.unitX ? -1 : 1;
         const startY = side < 0 ? srcFrame.unitTopEdge : srcFrame.unitBottomEdge;
@@ -5723,7 +6193,8 @@ function connectionPath(
         const baseX = (srcFrame.unitX + dstFrame.unitX) / 2 + (goingDown ? -26 : 26);
         const laneX = baseX + slot * 14;
         const d = `M${laneX} ${startY} L${laneX} ${endY}`;
-        return { d, labelX: laneX, labelY: (startY + endY) / 2, isBackwardLoop: false };
+        const t = parallelCount > 1 ? 0.5 + (slot / parallelCount) * 0.42 : 0.5;
+        return { d, labelX: laneX, labelY: startY + (endY - startY) * t, isBackwardLoop: false };
       }
       const side = srcFrame.unitY > dstFrame.unitY ? -1 : 1;
       const startX = side < 0 ? srcFrame.leftEdge : srcFrame.rightEdge;
@@ -5794,26 +6265,39 @@ function connectionPath(
   const cY1 = startY + slot * 12;
   const cY2 = endY + slot * 12;
   const d = `M${startX} ${startY} C${startX + bend * direction} ${cY1}, ${endX - bend * direction} ${cY2}, ${endX} ${endY}`;
-  return { d, ...cubicMidpoint(startX, startY, startX + bend * direction, cY1, endX - bend * direction, cY2, endX, endY), isBackwardLoop: false };
+  const mid = cubicMidpoint(startX, startY, startX + bend * direction, cY1, endX - bend * direction, cY2, endX, endY);
+  const centerY = (srcFrame.y + dstFrame.y) / 2;
+  const labelY = parallelCount > 1 ? centerY + slot * 26 : mid.labelY;
+  return { d, labelX: mid.labelX, labelY, centerY, isBackwardLoop: false };
 }
 
 function physicalShortLabel(device) {
   const labels = {
     stage_laptop: "LAP",
-    stage_box: "BOX",
-    sdi_conv_front: "SDI-F",
-    sdi_conv_back: "SDI-B",
+    yamaha_tio: "TIO",
+    hdmi_to_sdi_converter: "SDI",
+    sdi_to_hdmi_converters: "SDI",
     propresenter_pc: "PP",
     blackmagic_switcher: "SW",
+    camera_switcher: "CSW",
+    sanctuary_cameras: "CAM",
     sanctuary_lan: "LAN",
-    sdi_hdmi_adapters_6tv: "SDI",
     sanctuary_tvs: "TV",
+    stage_display_tv: "STV",
     yamaha_tf1: "TF1",
-    stage_mics: "MIC",
+    dante_dynamic_mics: "DYN",
+    dante_condenser_mics: "CND",
+    dante_guitars: "GTR",
+    direct_mics: "DIR",
+    wireless_mics: "WLM",
+    wireless_receivers: "RX",
     main_amp: "AMP",
-    monitor_amp: "MON",
+    monitor_amp: "AUX1",
+    speakers_switch: "SSW",
     main_speakers: "SPK",
-    stage_speakers: "STG",
+    backhall_speakers: "BKH",
+    entrance_hall_speakers: "ENT",
+    stage_monitors: "MON",
     obs_pc: "OBS"
   };
   return labels[device.id] ?? device.id.slice(0, 4).toUpperCase();
@@ -5856,11 +6340,10 @@ function converterConversionTag(device) {
     .filter((port) => port.direction === "output")
     .map((port) => shortConverterProtocol(port.protocol))
     .filter(Boolean))];
-  const qty = device.quantity > 1 ? ` ×${device.quantity}` : "";
   if (inputs.length && outputs.length) {
-    return `${inputs.join("/")} → ${outputs.join("/")}${qty}`;
+    return `${inputs.join("/")} → ${outputs.join("/")}`;
   }
-  return `${truncate(device.name, 16)}${qty}`;
+  return truncate(device.name, 16);
 }
 
 function shortConnectionLabel(connection) {
@@ -5884,6 +6367,7 @@ function protocolClass(protocol) {
   if (normalized.includes("sdi")) return "sdi";
   if (normalized.includes("hdmi")) return "hdmi";
   if (normalized.includes("usb")) return "usb";
+  if (normalized.includes("rf") || normalized.includes("wireless")) return "rf";
   if (normalized.includes("analog") || normalized.includes("speaker")) return "analog";
   if (normalized.includes("rtmp")) return "rtmp";
   return "other";

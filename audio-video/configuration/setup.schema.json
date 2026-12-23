@@ -319,9 +319,7 @@
               "type": "string",
               "enum": [
                 "audio",
-                "video",
-                "control",
-                "stream"
+                "video"
               ]
             }
           }
@@ -353,9 +351,7 @@
               "type": "string",
               "enum": [
                 "audio",
-                "video",
-                "control",
-                "stream"
+                "video"
               ]
             }
           },

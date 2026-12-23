@@ -7,7 +7,7 @@ This document defines the core end-to-end journeys supported by the CCIC-SV Wiri
 ## CUJ-1: Trace and Inspect Signal Paths
 
 - **Persona & Mode:** AV Volunteer / Operator · Public GitHub Pages Viewer (or Local Editor)
-- **Goal:** Understand how audio, video, control, or stream signals flow between physical devices and software/service endpoints during setup or troubleshooting.
+- **Goal:** Understand how audio and video signals flow between physical devices and software/service endpoints during setup or troubleshooting.
 - **Flow:**
   1. Open the hosted viewer (<https://binnneal.github.io/ccic-sv/>); the app validates configuration before rendering.
   2. Switch to the **Logical** tab (defaults to all four signal domains checked: **Audio**, **Video**, **Control**, **Stream**).
@@ -20,7 +20,7 @@ This document defines the core end-to-end journeys supported by the CCIC-SV Wiri
   - Software host relationships are displayed distinctly from signal connections.
 - **Acceptance Criteria:**
   - **AC-1.1:** Valid configuration renders connected devices, software endpoints, and connections with all four domains enabled by default.
-  - **AC-1.2:** Domain checkboxes (`audio`, `video`, `control`, `stream`) accurately filter matching connections and visible nodes, while the **Flow direction** toggle switches between **Left to right** and **Top to bottom**.
+  - **AC-1.2:** Domain checkboxes (`audio`, `video`) accurately filter matching connections and visible nodes, while the **Flow direction** toggle switches between **Left to right** and **Top to bottom**.
   - **AC-1.3:** Selecting any device, software endpoint, port, or connection updates the inspector with its metadata, notes, and (for applications) host/host-port bindings or (for services) external status.
   - **AC-1.4:** Upstream/downstream signal tracing highlights connected paths; marquee selection summarizes every enclosed object in the inspector.
   - **AC-1.5:** Invalid schemas, duplicate IDs, and broken port references produce actionable validation errors and prevent rendering.

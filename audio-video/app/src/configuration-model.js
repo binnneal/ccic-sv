@@ -14,7 +14,7 @@ export const DEVICE_CATEGORIES = [
 
 export const DEVICE_CATEGORY_LABELS = {
   computer: "Computer / PC",
-  microphone: "Microphone / Stage Input",
+  microphone: "Mic / Audio Input",
   camera: "Camera",
   stage_box: "Stage Box (I/O)",
   mixer: "Audio Mixer",
@@ -187,6 +187,19 @@ export function isPhysicalFloorPlanDevice(device) {
 
 export function getPhysicalFloorPlanDevices(setup) {
   return (setup?.devices ?? []).filter((device) => isPhysicalFloorPlanDevice(device));
+}
+
+export function getPhysicalMarkerKind(device) {
+  const category = String(device?.category ?? "").trim().toLowerCase();
+  const idAndName = `${device?.id ?? ""} ${device?.name ?? ""}`.toLowerCase();
+  if (category === "display") return "display";
+  if (category === "speaker") {
+    return /switch/.test(idAndName) ? "gear" : "speaker";
+  }
+  if (category === "microphone") {
+    return /receiver/.test(idAndName) ? "gear" : "microphone";
+  }
+  return "gear";
 }
 
 export function getLogicalEntities(setup) {

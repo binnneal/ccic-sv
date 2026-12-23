@@ -10,85 +10,125 @@
     "yAxis": "down"
   },
   "canvas": {
-    "width": 1680,
-    "height": 904
+    "width": 1920,
+    "height": 1440
   },
   "positions": {
     "stage_laptop": {
       "x": 120,
-      "y": 159
+      "y": 212
     },
-    "sdi_conv_front": {
-      "x": 408,
-      "y": 159
-    },
-    "sdi_conv_back": {
+    "sanctuary_cameras": {
       "x": 120,
-      "y": 320
+      "y": 522
+    },
+    "dante_dynamic_mics": {
+      "x": 120,
+      "y": 722
+    },
+    "dante_condenser_mics": {
+      "x": 120,
+      "y": 922
+    },
+    "dante_guitars": {
+      "x": 120,
+      "y": 1128
+    },
+    "wireless_mics": {
+      "x": 120,
+      "y": 1328
     },
     "propresenter_pc": {
-      "x": 696,
-      "y": 136
+      "x": 456,
+      "y": 212
+    },
+    "camera_switcher": {
+      "x": 456,
+      "y": 522
+    },
+    "yamaha_tio": {
+      "x": 456,
+      "y": 809
+    },
+    "direct_mics": {
+      "x": 456,
+      "y": 1029
+    },
+    "wireless_receivers": {
+      "x": 456,
+      "y": 1249
     },
     "blackmagic_switcher": {
-      "x": 984,
-      "y": 159
-    },
-    "sanctuary_lan": {
-      "x": 120,
-      "y": 488
-    },
-    "sdi_hdmi_adapters_6tv": {
-      "x": 1272,
-      "y": 159
-    },
-    "sanctuary_tvs": {
-      "x": 1560,
-      "y": 159
-    },
-    "stage_box": {
-      "x": 408,
-      "y": 692
-    },
-    "yamaha_tf1": {
-      "x": 984,
-      "y": 692
-    },
-    "stage_mics": {
-      "x": 120,
-      "y": 692
-    },
-    "main_amp": {
-      "x": 1272,
-      "y": 592
-    },
-    "monitor_amp": {
-      "x": 1272,
-      "y": 792
-    },
-    "main_speakers": {
-      "x": 1560,
-      "y": 592
-    },
-    "stage_speakers": {
-      "x": 1560,
-      "y": 792
+      "x": 792,
+      "y": 212
     },
     "obs_pc": {
-      "x": 984,
-      "y": 368
+      "x": 792,
+      "y": 522
     },
-    "propresenter_app": {
-      "x": 696,
-      "y": 136
+    "sanctuary_lan": {
+      "x": 1464,
+      "y": 522
     },
-    "obs_studio": {
-      "x": 984,
-      "y": 368
+    "yamaha_tf1": {
+      "x": 792,
+      "y": 1029
+    },
+    "sanctuary_tvs": {
+      "x": 1128,
+      "y": 112
+    },
+    "stage_display_tv": {
+      "x": 1128,
+      "y": 322
     },
     "youtube_studio": {
-      "x": 1272,
-      "y": 391
+      "x": 1128,
+      "y": 522
+    },
+    "main_amp": {
+      "x": 1128,
+      "y": 919
+    },
+    "monitor_amp": {
+      "x": 1128,
+      "y": 1139
+    },
+    "hdmi_to_sdi_converter": {
+      "x": 1464,
+      "y": 212
+    },
+    "sdi_to_hdmi_converters": {
+      "x": 1800,
+      "y": 212
+    },
+    "speakers_switch": {
+      "x": 1464,
+      "y": 919
+    },
+    "stage_monitors": {
+      "x": 1464,
+      "y": 1139
+    },
+    "main_speakers": {
+      "x": 1800,
+      "y": 809
+    },
+    "backhall_speakers": {
+      "x": 1800,
+      "y": 1029
+    },
+    "entrance_hall_speakers": {
+      "x": 1800,
+      "y": 1249
+    },
+    "propresenter_app": {
+      "x": 456,
+      "y": 212
+    },
+    "obs_studio": {
+      "x": 792,
+      "y": 522
     }
   }
 }

@@ -27,6 +27,7 @@ import {
   getRotatedBounds,
   getZoneMarkerRadius,
   logicalCanvas,
+  resolvePhysicalImmediateWiring,
   resolvePhysicalLayout,
   validateLogicalLayout
 } from "../src/layouts.js";
@@ -38,6 +39,7 @@ import {
   getDeviceCategoryLabel,
   getLogicalEntities,
   getPhysicalFloorPlanDevices,
+  getPhysicalMarkerKind,
   isPhysicalFloorPlanDevice
 } from "../src/configuration-model.js";
 
@@ -54,25 +56,45 @@ const physicalLayout = JSON.parse(physicalText);
 
 test("canonical setup is schema-valid and all endpoints resolve", () => {
   assert.deepEqual(validateSetupData(setup, schema), []);
+
+  // Schema strictly allows only audio and video domains
+  const invalidDomainSetup = structuredClone(setup);
+  invalidDomainSetup.connections[0].domains = ["control"];
+  assert.ok(validateSetupData(invalidDomainSetup, schema).length > 0);
+  invalidDomainSetup.connections[0].domains = ["stream"];
+  assert.ok(validateSetupData(invalidDomainSetup, schema).length > 0);
 });
 
-test("sanctuary TVs use grouped SDI-to-HDMI adapters instead of NDI decoders", () => {
-  const adapters = setup.devices.find((device) => device.id === "sdi_hdmi_adapters_6tv");
+test("sanctuary TVs and independent Stage Display TV use unified SDI-to-HDMI Converters instead of NDI decoders", () => {
+  const sdiToHdmi = setup.devices.find((device) => device.id === "sdi_to_hdmi_converters");
+  const hdmiToSdi = setup.devices.find((device) => device.id === "hdmi_to_sdi_converter");
+  const mainTvs = setup.devices.find((device) => device.id === "sanctuary_tvs");
+  const stageTv = setup.devices.find((device) => device.id === "stage_display_tv");
   const switcher = setup.devices.find((device) => device.id === "blackmagic_switcher");
   const networkSwitch = setup.devices.find((device) => device.id === "sanctuary_lan");
-  assert.equal(adapters.quantity, 6);
+  assert.equal(sdiToHdmi.name, "SDI-to-HDMI Converters");
+  assert.equal(sdiToHdmi.quantity, 6);
+  assert.equal(hdmiToSdi.name, "HDMI-to-SDI Converter");
+  assert.equal(setup.devices.some((device) => device.id === "sdi_conv_back"), false);
+  assert.equal(setup.devices.filter((device) => device.category === "converter").length, 2);
+  assert.equal(mainTvs.quantity, 5);
+  assert.ok(stageTv && stageTv.category === "display");
   assert.equal(setup.devices.some((device) => device.name.includes("NDI-to-HDMI Decoder")), false);
+  assert.equal(setup.devices.some((device) => /\b[x×]\d+\b/i.test(device.name)), false);
   assert.ok(switcher.ports.some((port) => port.id === "sdi_out" && port.protocol === "SDI"));
+  assert.ok(switcher.ports.some((port) => port.id === "sdi_out_stage_display" && port.protocol === "SDI"));
   assert.equal(networkSwitch.ports.some((port) => port.id === "ndi_tv_out"), false);
   assert.ok(setup.connections.some((connection) =>
     connection.from === "blackmagic_switcher.sdi_out" &&
-    connection.to === "sdi_hdmi_adapters_6tv.sdi_in" &&
-    connection.protocol === "SDI"
+    connection.to === "sanctuary_tvs.hdmi_in" &&
+    connection.viaDeviceId === "sdi_to_hdmi_converters" &&
+    connection.protocol === "SDI → HDMI"
   ));
   assert.ok(setup.connections.some((connection) =>
-    connection.from === "sdi_hdmi_adapters_6tv.hdmi_out" &&
-    connection.to === "sanctuary_tvs.hdmi_in" &&
-    connection.protocol === "HDMI"
+    connection.from === "blackmagic_switcher.sdi_out_stage_display" &&
+    connection.to === "stage_display_tv.hdmi_in" &&
+    connection.viaDeviceId === "sdi_to_hdmi_converters" &&
+    connection.protocol === "SDI → HDMI"
   ));
 });
 
@@ -90,24 +112,28 @@ test("Stage Laptop carries HDMI/SDI/NDI A/V to OBS Studio while Blackmagic to TV
   assert.equal(propresenterPc.ports.some((port) => port.id === "hdmi_out" || port.protocol === "HDMI"), false);
   assert.ok(propresenterPc.ports.some((port) => port.id === "sdi_in" && port.direction === "input" && port.protocol === "SDI"));
   assert.ok(propresenterPc.ports.some((port) => port.id === "sdi_out" && port.direction === "output" && port.protocol === "SDI"));
+  assert.ok(propresenterPc.ports.some((port) => port.id === "sdi_out_stage" && port.direction === "output" && port.protocol === "SDI"));
   assert.ok(propresenterPc.ports.some((port) => port.id === "ethernet" && port.protocol === "Ethernet"));
   assert.equal(propresenterApp.ports.find((port) => port.id === "sdi_in").hostPortId, "sdi_in");
   assert.equal(propresenterApp.ports.find((port) => port.id === "sdi_out").hostPortId, "sdi_out");
+  assert.equal(propresenterApp.ports.find((port) => port.id === "sdi_out_stage").hostPortId, "sdi_out_stage");
   assert.equal(propresenterApp.ports.find((port) => port.id === "ndi_out").hostPortId, "ethernet");
   assert.ok(switcher.ports.filter((port) => port.direction === "input").every((port) => port.protocol === "SDI"));
   assert.equal(switcher.ports.some((port) => port.id === "hdmi_out"), false);
-  assert.ok(routes.has("stage_laptop.hdmi_out -> sdi_conv_front.hdmi_in"));
-  assert.ok(routes.has("sdi_conv_front.sdi_out -> propresenter_app.sdi_in"));
+  assert.ok(routes.has("stage_laptop.hdmi_out -> propresenter_app.sdi_in"));
+  assert.equal(byId.get("c1").viaDeviceId, "hdmi_to_sdi_converter");
+  assert.equal(byId.get("c1").protocol, "HDMI → SDI");
   assert.ok(routes.has("propresenter_app.sdi_out -> blackmagic_switcher.in_slides"));
+  assert.ok(routes.has("propresenter_app.sdi_out_stage -> blackmagic_switcher.in_stage_display"));
   assert.ok(routes.has("propresenter_app.ndi_out -> obs_studio.ndi_in"));
   assert.deepEqual([...byId.get("c1").domains].sort(), ["audio", "video"]);
-  assert.deepEqual([...byId.get("c2").domains].sort(), ["audio", "video"]);
   assert.deepEqual([...byId.get("c6").domains].sort(), ["audio", "video"]);
   assert.equal(byId.get("c6").protocol, "IP (NDI A/V)");
   assert.equal(byId.get("c6").viaDeviceId, "sanctuary_lan");
   assert.deepEqual(byId.get("c4").domains, ["video"]);
+  assert.deepEqual(byId.get("c4b").domains, ["video"]);
   assert.deepEqual(byId.get("c7").domains, ["video"]);
-  assert.deepEqual(byId.get("c8").domains, ["video"]);
+  assert.deepEqual(byId.get("c7b").domains, ["video"]);
   assert.ok(routes.has("yamaha_tf1.matrix_1 -> obs_studio.dante_rx"));
   assert.ok(routes.has("yamaha_tf1.matrix_2 -> obs_studio.dante_rx"));
   assert.equal(
@@ -122,14 +148,36 @@ test("Stage Laptop carries HDMI/SDI/NDI A/V to OBS Studio while Blackmagic to TV
   );
   assert.equal(
     setup.connections.some((connection) =>
-      connection.from.startsWith("blackmagic_switcher.") && !connection.to.startsWith("sdi_hdmi_adapters_6tv.")
+      connection.from.startsWith("blackmagic_switcher.") &&
+      !connection.to.startsWith("sanctuary_tvs.") &&
+      !connection.to.startsWith("stage_display_tv.")
     ),
     false
   );
   assert.equal(streamingPc.ports.some((port) => port.id === "ndi_in"), false);
   assert.equal(obs.ports.find((port) => port.id === "ndi_in").hostPortId, "ethernet");
   assert.equal(obs.ports.find((port) => port.id === "ndi_in").protocol, "IP (NDI A/V)");
-  assert.equal(setup.connections.some((connection) => connection.to === "sdi_conv_back.sdi_in"), false);
+});
+
+test("two sanctuary IP cameras feed OBS Studio via 4-input Camera Switcher and provisional Magewell capture", () => {
+  const cameras = setup.devices.find((device) => device.id === "sanctuary_cameras");
+  const switcher = setup.devices.find((device) => device.id === "camera_switcher");
+  const streamingPc = setup.devices.find((device) => device.id === "obs_pc");
+  const obs = setup.softwareEndpoints.find((endpoint) => endpoint.id === "obs_studio");
+  const byId = new Map(setup.connections.map((connection) => [connection.id, connection]));
+
+  assert.equal(cameras.category, "camera");
+  assert.equal(cameras.quantity, 2);
+  assert.equal(switcher.category, "video_switcher");
+  assert.ok(streamingPc.ports.some((port) => port.id === "magewell_in" && port.direction === "input"));
+  assert.equal(obs.ports.find((port) => port.id === "magewell_in").hostPortId, "magewell_in");
+
+  assert.equal(byId.get("c25").from, "sanctuary_cameras.video_out");
+  assert.equal(byId.get("c25").to, "camera_switcher.in_cameras");
+  assert.deepEqual(byId.get("c25").domains, ["video"]);
+  assert.equal(byId.get("c26").from, "camera_switcher.pgm_out");
+  assert.equal(byId.get("c26").to, "obs_studio.magewell_in");
+  assert.deepEqual(byId.get("c26").domains, ["video"]);
 });
 
 test("Streaming PC feeds TF1 CH 1/2 over USB while Stage Laptop carries embedded HDMI A/V only", () => {
@@ -149,16 +197,47 @@ test("Streaming PC feeds TF1 CH 1/2 over USB while Stage Laptop carries embedded
   assert.ok(setup.views.find((view) => view.id === "audio").media.includes("digital"));
 });
 
-test("ingested Yamaha Tio1608-D stage-box inventory and Dante routing validate", () => {
-  const stageBox = setup.devices.find((device) => device.id === "stage_box");
+test("ingested Yamaha Tio1608-D stage-box inventory, TF1 audio input groups, and Dante routing validate", () => {
+  const stageBox = setup.devices.find((device) => device.id === "yamaha_tio");
   assert.equal(stageBox.category, "stage_box");
-  assert.ok(stageBox.notes.includes("Yamaha Tio1608-D"));
+  assert.equal(stageBox.model, "Yamaha Tio1608-D");
+  assert.ok(stageBox.notes.includes("Y002-aStageBox1"));
+  assert.ok(stageBox.ports.some((port) => port.id === "out_mtrx_3" && port.direction === "output"));
+  assert.ok(stageBox.ports.some((port) => port.id === "out_aux_1_5" && port.direction === "output"));
+
+  // 5 audio input groups (3 via Dante StageBox + Direct Mics + 2-node Wireless Mics -> Wireless Receivers)
+  const routes = new Set(setup.connections.map((c) => `${c.from} -> ${c.to}`));
+  assert.ok(routes.has("dante_dynamic_mics.xlr_out -> yamaha_tio.in_vox"));
+  assert.ok(routes.has("dante_guitars.xlr_out -> yamaha_tio.in_acc"));
+  assert.ok(routes.has("dante_condenser_mics.xlr_out -> yamaha_tio.in_keys"));
+  assert.ok(routes.has("direct_mics.xlr_out -> yamaha_tf1.direct_analog_in"));
+  assert.ok(routes.has("wireless_mics.rf_out -> wireless_receivers.rf_in"));
+  assert.ok(routes.has("wireless_receivers.xlr_out -> yamaha_tf1.wireless_analog_in"));
+
+  // StageBox upstream Dante link, return-via-StageBox amp outputs, and Speakers Switch + AUX 1 Amp routing
   assert.ok(setup.connections.some((connection) =>
-    connection.from === "stage_box.dante_primary" &&
+    connection.from === "yamaha_tio.dante_primary" &&
     connection.to === "yamaha_tf1.dante_in" &&
     connection.viaDeviceId === "sanctuary_lan"
   ));
-  assert.ok(setup.ingestionMetadata.pendingConfirmations.some((item) => item.includes("exact channel patch")));
+  assert.ok(setup.connections.some((connection) =>
+    connection.from === "yamaha_tf1.matrix_3" &&
+    connection.to === "main_amp.in" &&
+    connection.viaDeviceId === "yamaha_tio"
+  ));
+  assert.ok(routes.has("main_amp.spk_out -> speakers_switch.amp_in"));
+  assert.ok(routes.has("speakers_switch.out_main -> main_speakers.in"));
+  assert.ok(routes.has("speakers_switch.out_backhall -> backhall_speakers.in"));
+  assert.ok(routes.has("speakers_switch.out_entrance -> entrance_hall_speakers.in"));
+  assert.ok(setup.connections.some((connection) =>
+    connection.from === "yamaha_tf1.aux_1" &&
+    connection.to === "monitor_amp.in" &&
+    connection.viaDeviceId === "yamaha_tio"
+  ));
+  assert.ok(routes.has("monitor_amp.spk_out -> stage_monitors.in"));
+  assert.equal(setup.devices.find((d) => d.id === "monitor_amp").category, "amplifier");
+  assert.equal(setup.devices.find((d) => d.id === "stage_monitors").quantity, 2);
+  assert.ok(setup.ingestionMetadata.pendingConfirmations.some((item) => item.includes("CH 22")));
 });
 
 test("connection viaDeviceId references must resolve and update on device rename", () => {
@@ -528,8 +607,8 @@ test("zone and passive object place/move helpers compute valid parents, clamp ed
   const seating = resolved.zones.find((zone) => zone.id === "seating");
   const frontRack = resolved.zones.find((zone) => zone.id === "front_rack");
 
-  // Moving AV bench (8x4) to right side of Seating succeeds and stays inside Seating
-  const avMove = computeZoneMovePlacement(resolved, "av_bench", 10, seating.center.y - 10);
+  // Moving AV bench (16x4) to right side of Seating succeeds and stays inside Seating
+  const avMove = computeZoneMovePlacement(resolved, "av_bench", seating.center.x + 10, seating.center.y - 10);
   assert.equal(avMove.ok, true);
   assert.equal(avMove.parentId, "seating");
   assert.equal(avMove.x, 10);
@@ -541,8 +620,8 @@ test("zone and passive object place/move helpers compute valid parents, clamp ed
   assert.equal(avNudge.ok, true);
   assert.equal(avNudge.parentId, "seating");
 
-  // Moving AV bench (8x4) onto Stage reparents it into Stage cleanly and keeps all nested AV bench devices valid
-  const avToStage = computeZoneMovePlacement(resolved, "av_bench", 0, stage.center.y);
+  // Moving AV bench onto Stage reparents it into Stage cleanly and keeps all nested AV bench devices valid
+  const avToStage = computeZoneMovePlacement(resolved, "av_bench", stage.center.x, stage.center.y);
   assert.equal(avToStage.ok, true);
   assert.equal(avToStage.parentId, "stage");
   const movedLayout = structuredClone(layout);
@@ -553,10 +632,25 @@ test("zone and passive object place/move helpers compute valid parents, clamp ed
   });
   assert.doesNotThrow(() => resolvePhysicalLayout(movedLayout));
 
-  // Root zone cannot be moved inside another zone
+  // Root container zone (auditorium) cannot be moved inside another zone
   const rootMove = computeZoneMovePlacement(resolved, "auditorium", 0, 0);
   assert.equal(rootMove.ok, false);
   assert.match(rootMove.reason, /Root zone/);
+
+  // Compact exterior sibling zone (entrance_hall) sits outside auditorium and can be moved along canvas
+  const auditorium = resolved.zones.find((zone) => zone.id === "auditorium");
+  const entranceHall = resolved.zones.find((zone) => zone.id === "entrance_hall");
+  assert.equal(entranceHall.parentId, "canvas");
+  assert.equal(entranceHall.zone, "Entrance Hall");
+  assert.ok(entranceHall.center.x - entranceHall.width / 2 >= auditorium.center.x + auditorium.width / 2 - 0.001);
+  assert.equal(setup.devices.find((d) => d.id === "entrance_hall_speakers").zone, "Entrance Hall");
+  assert.equal(resolved.placementsById.get("entrance_hall_speakers").parentId, "entrance_hall");
+  const entranceMove = computeZoneMovePlacement(resolved, "entrance_hall", entranceHall.center.x, 0);
+  assert.equal(entranceMove.ok, true);
+  assert.equal(entranceMove.parentId, "canvas");
+  assert.equal(entranceMove.y, 0);
+  const canvasZoneDefault = computeNewZoneDefaults(resolved, "canvas", 22, 10);
+  assert.equal(canvasZoneDefault.parentId, "canvas");
 
   // Moving Grand Piano (5x6) onto Front Rack (7x5, too short) falls back to enclosing Auditorium/Seating that fits
   const pianoOverRack = computePassiveObjectPlacement(resolved, "grand_piano", frontRack.center.x, frontRack.center.y);
@@ -571,7 +665,7 @@ test("zone and passive object place/move helpers compute valid parents, clamp ed
   assert.doesNotThrow(() => resolvePhysicalLayout(movedPianoLayout));
 
   // Moving Grand Piano right near the edge of Stage clamps cleanly inside Stage bounds
-  const pianoEdge = computePassiveObjectPlacement(resolved, "grand_piano", stage.width / 2 - 0.2, stage.center.y + stage.height / 2 - 0.2);
+  const pianoEdge = computePassiveObjectPlacement(resolved, "grand_piano", stage.center.x + stage.width / 2 - 0.2, stage.center.y + stage.height / 2 - 0.2);
   assert.equal(pianoEdge.ok, true);
   assert.equal(pianoEdge.parentId, "stage");
   assert.equal(pianoEdge.clamped, true);
@@ -595,7 +689,7 @@ test("UI device category list includes revised starter types, friendly labels, a
   assert.equal(DEVICE_CATEGORIES.includes("streaming"), false);
   assert.deepEqual(getDeviceCategories(setup), DEVICE_CATEGORIES);
   assert.equal(getDeviceCategoryLabel("computer"), "Computer / PC");
-  assert.equal(getDeviceCategoryLabel("microphone"), "Microphone / Stage Input");
+  assert.equal(getDeviceCategoryLabel("microphone"), "Mic / Audio Input");
   assert.equal(getDeviceCategoryLabel("stage_box"), "Stage Box (I/O)");
   assert.equal(getDeviceCategoryLabel("video_switcher"), "Video Switcher");
   assert.equal(getDeviceCategoryLabel("ptz_camera"), "PTZ Camera");
@@ -612,7 +706,7 @@ test("UI device category list includes revised starter types, friendly labels, a
   const renamed = renameDeviceCategory(added.setup, "stage_box", "IO Box");
   assert.equal(renamed.category, "io_box");
   assert.equal(renamed.updatedCount, 1);
-  assert.equal(renamed.setup.devices.find((device) => device.id === "stage_box").category, "io_box");
+  assert.equal(renamed.setup.devices.find((device) => device.id === "yamaha_tio").category, "io_box");
   assert.equal(getDeviceCategories(renamed.setup).includes("stage_box"), false);
   assert.ok(getDeviceCategories(renamed.setup).includes("io_box"));
   assert.deepEqual(validateSetupData(renamed.setup, schema), []);
@@ -654,15 +748,29 @@ test("logical swimlane classifier separates video, network/stream, and audio pat
   assert.equal(lanes.get("propresenter_pc"), "video");
   assert.equal(lanes.get("propresenter_app"), "video");
   assert.equal(lanes.get("blackmagic_switcher"), "video");
+  assert.equal(lanes.get("hdmi_to_sdi_converter"), "video");
+  assert.equal(lanes.get("sdi_to_hdmi_converters"), "video");
   assert.equal(lanes.get("sanctuary_tvs"), "video");
+  assert.equal(lanes.get("stage_display_tv"), "video");
   assert.equal(lanes.get("sanctuary_lan"), "stream");
+  assert.equal(lanes.get("sanctuary_cameras"), "stream");
+  assert.equal(lanes.get("camera_switcher"), "stream");
   assert.equal(lanes.get("obs_pc"), "stream");
   assert.equal(lanes.get("obs_studio"), "stream");
   assert.equal(lanes.get("youtube_studio"), "stream");
-  assert.equal(lanes.get("stage_mics"), "audio");
-  assert.equal(lanes.get("stage_box"), "audio");
+  assert.equal(lanes.get("dante_dynamic_mics"), "audio");
+  assert.equal(lanes.get("dante_condenser_mics"), "audio");
+  assert.equal(lanes.get("dante_guitars"), "audio");
+  assert.equal(lanes.get("direct_mics"), "audio");
+  assert.equal(lanes.get("wireless_mics"), "audio");
+  assert.equal(lanes.get("wireless_receivers"), "audio");
+  assert.equal(lanes.get("yamaha_tio"), "audio");
   assert.equal(lanes.get("yamaha_tf1"), "audio");
+  assert.equal(lanes.get("speakers_switch"), "audio");
   assert.equal(lanes.get("main_speakers"), "audio");
+  assert.equal(lanes.get("backhall_speakers"), "audio");
+  assert.equal(lanes.get("entrance_hall_speakers"), "audio");
+  assert.equal(lanes.get("stage_monitors"), "audio");
 });
 
 test("committed and generated logical layouts have zero overlapping cards in both flow directions", () => {
@@ -708,6 +816,38 @@ test("committed and generated logical layouts have zero overlapping cards in bot
   assertNoOverlaps(transposed, "committed top-to-bottom");
   assertNoOverlaps(createLogicalPositions(entities, setup.connections, "left-to-right"), "generated left-to-right");
   assertNoOverlaps(createLogicalPositions(entities, setup.connections, "top-to-bottom"), "generated top-to-bottom");
+
+  // Swimlanes (Video, Stream, Audio) have non-overlapping vertical spans in both committed and generated layouts
+  const lanes = classifyLogicalLanes(entities, setup.connections);
+  const connectedIds = new Set(setup.connections.flatMap((c) => [c.from.split(".")[0], c.to.split(".")[0]]));
+  for (const ep of setup.softwareEndpoints ?? []) {
+    if (connectedIds.has(ep.id) && ep.hostDeviceId) connectedIds.add(ep.hostDeviceId);
+  }
+  const assertSeparateSwimlanes = (positions, label) => {
+    const laneBounds = new Map();
+    for (const entity of entities) {
+      if (unitById.get(entity.id) !== entity.id || !connectedIds.has(entity.id)) continue;
+      const lane = lanes.get(entity.id);
+      const pos = positions[entity.id];
+      const halfH = nodeSize(entity.id).height / 2;
+      const prev = laneBounds.get(lane) ?? { minY: Infinity, maxY: -Infinity };
+      laneBounds.set(lane, { minY: Math.min(prev.minY, pos.y - halfH), maxY: Math.max(prev.maxY, pos.y + halfH) });
+    }
+    assert.ok(laneBounds.get("video").maxY + 24 < laneBounds.get("stream").minY, `${label}: Video and Stream swimlanes must not overlap`);
+    assert.ok(laneBounds.get("stream").maxY + 24 < laneBounds.get("audio").minY, `${label}: Stream and Audio swimlanes must not overlap`);
+  };
+  assertSeparateSwimlanes(logicalLayout.positions, "committed");
+  assertSeparateSwimlanes(createLogicalPositions(entities, setup.connections, "left-to-right"), "generated");
+
+  // c24 (yamaha_tio -> yamaha_tf1) connects adjacent columns directly with zero cards between them
+  const pTio = logicalLayout.positions.yamaha_tio;
+  const pTf1 = logicalLayout.positions.yamaha_tf1;
+  const cardsBetween = entities.filter((entity) => {
+    if (unitById.get(entity.id) !== entity.id || !connectedIds.has(entity.id)) return false;
+    const p = logicalLayout.positions[entity.id];
+    return p.x > pTio.x + 10 && p.x < pTf1.x - 10;
+  });
+  assert.equal(cardsBetween.length, 0);
 });
 
 test("physical floor plan skips logical, software, Inline, and Cloud devices and keeps all markers non-overlapping", () => {
@@ -717,7 +857,15 @@ test("physical floor plan skips logical, software, Inline, and Cloud devices and
   assert.equal(isPhysicalFloorPlanDevice({ id: "cloud_x", zone: "Cloud", category: "network" }), false);
   assert.equal(isPhysicalFloorPlanDevice({ id: "virt_x", zone: "Stage", category: "computer", logicalOnly: true }), false);
   assert.equal(isPhysicalFloorPlanDevice({ id: "app_x", entityType: "application", zone: "Control Booth" }), false);
-  assert.equal(isPhysicalFloorPlanDevice(setup.devices.find((d) => d.id === "stage_box")), true);
+  assert.equal(isPhysicalFloorPlanDevice(setup.devices.find((d) => d.id === "yamaha_tio")), true);
+  assert.equal(getPhysicalMarkerKind(setup.devices.find((d) => d.id === "sanctuary_tvs")), "display");
+  assert.equal(getPhysicalMarkerKind(setup.devices.find((d) => d.id === "stage_display_tv")), "display");
+  assert.equal(getPhysicalMarkerKind(setup.devices.find((d) => d.id === "main_speakers")), "speaker");
+  assert.equal(getPhysicalMarkerKind(setup.devices.find((d) => d.id === "stage_monitors")), "speaker");
+  assert.equal(getPhysicalMarkerKind(setup.devices.find((d) => d.id === "speakers_switch")), "gear");
+  assert.equal(getPhysicalMarkerKind(setup.devices.find((d) => d.id === "dante_dynamic_mics")), "microphone");
+  assert.equal(getPhysicalMarkerKind(setup.devices.find((d) => d.id === "wireless_receivers")), "gear");
+  assert.equal(getPhysicalMarkerKind(setup.devices.find((d) => d.id === "yamaha_tf1")), "gear");
 
   const resolved = resolvePhysicalLayout(physicalLayout);
   const deviceById = new Map(setup.devices.map((device) => [device.id, device]));
@@ -754,13 +902,85 @@ test("physical floor plan skips logical, software, Inline, and Cloud devices and
   }
 });
 
+test("physical immediate wiring resolves inline converters, hosted apps, multi-unit fan-out, loops, and via hops", () => {
+  const resolved = resolvePhysicalLayout(physicalLayout);
+
+  // Hub click (Blackmagic Switcher): steps through Inline SDI-to-HDMI adapters to all 5 Sanctuary TVs + Stage Display TV
+  const switcherWiring = resolvePhysicalImmediateWiring(setup, resolved, { deviceId: "blackmagic_switcher" });
+  assert.deepEqual([...switcherWiring.upstreamDeviceIds], ["propresenter_pc"]);
+  assert.deepEqual([...switcherWiring.downstreamDeviceIds].sort(), ["sanctuary_tvs", "stage_display_tv"]);
+  assert.equal(
+    switcherWiring.links.find((l) => l.fromDeviceId === "propresenter_pc" && l.toDeviceId === "blackmagic_switcher").label,
+    "SDI ×2"
+  );
+  const tvDownstream = switcherWiring.links.filter((l) => l.toDeviceId === "sanctuary_tvs");
+  assert.equal(tvDownstream.length, 5);
+  assert.ok(tvDownstream.every((l) => l.label === "SDI → HDMI" && l.protocolKey === "sdi"));
+  const stageTvDownstream = switcherWiring.links.filter((l) => l.toDeviceId === "stage_display_tv");
+  assert.equal(stageTvDownstream.length, 1);
+  assert.equal(stageTvDownstream[0].label, "SDI → HDMI");
+
+  // Single-unit click (Front Left TV): scopes wiring strictly to that single TV marker
+  const singleTvWiring = resolvePhysicalImmediateWiring(setup, resolved, { placementId: "sanctuary_tvs_1" });
+  assert.equal(singleTvWiring.links.length, 1);
+  assert.equal(singleTvWiring.links[0].fromDeviceId, "blackmagic_switcher");
+  assert.equal(singleTvWiring.links[0].toPlacementId, "sanctuary_tvs_1");
+  assert.equal(singleTvWiring.links[0].label, "SDI → HDMI");
+
+  // Hosted software resolution + bidirectional loop + Cloud exclusion (Live Streaming PC / OBS)
+  const obsWiring = resolvePhysicalImmediateWiring(setup, resolved, { deviceId: "obs_pc" });
+  assert.deepEqual([...obsWiring.upstreamDeviceIds].sort(), ["camera_switcher", "propresenter_pc", "yamaha_tf1"]);
+  assert.deepEqual([...obsWiring.downstreamDeviceIds], ["yamaha_tf1"]);
+  assert.ok(obsWiring.viaDeviceIds.has("sanctuary_lan"));
+  assert.equal(obsWiring.links.some((l) => l.toDeviceId === "youtube_studio"), false);
+  const usbLink = obsWiring.links.find((l) => l.fromDeviceId === "obs_pc" && l.toDeviceId === "yamaha_tf1");
+  const danteLink = obsWiring.links.find((l) => l.fromDeviceId === "yamaha_tf1" && l.toDeviceId === "obs_pc");
+  assert.equal(usbLink.label, "USB ×2");
+  assert.equal(danteLink.label, "Dante ×2");
+  assert.equal(usbLink.hasReverse, true);
+  assert.equal(danteLink.hasReverse, true);
+
+  // Camera Switcher fans in from both Sanctuary Cameras and outputs directly to Live Streaming PC (OBS Magewell)
+  const camSwitcherWiring = resolvePhysicalImmediateWiring(setup, resolved, { deviceId: "camera_switcher" });
+  assert.deepEqual([...camSwitcherWiring.upstreamDeviceIds], ["sanctuary_cameras"]);
+  assert.deepEqual([...camSwitcherWiring.downstreamDeviceIds], ["obs_pc"]);
+  assert.equal(camSwitcherWiring.links.filter((l) => l.fromDeviceId === "sanctuary_cameras").length, 2);
+
+  // Speakers Switch fans out across sanctuary & exterior Entrance Hall
+  const switchWiring = resolvePhysicalImmediateWiring(setup, resolved, { deviceId: "speakers_switch" });
+  assert.deepEqual([...switchWiring.upstreamDeviceIds], ["main_amp"]);
+  assert.deepEqual(
+    [...switchWiring.downstreamDeviceIds].sort(),
+    ["backhall_speakers", "entrance_hall_speakers", "main_speakers"]
+  );
+  assert.equal(switchWiring.links.filter((l) => l.toDeviceId === "main_speakers").length, 2);
+
+  // Yamaha TF1 highlights viaDeviceIds (StageBox + Network Switch) and respects active domain filters
+  const tf1Wiring = resolvePhysicalImmediateWiring(setup, resolved, { deviceId: "yamaha_tf1" });
+  assert.ok(tf1Wiring.viaDeviceIds.has("yamaha_tio"));
+  assert.ok(tf1Wiring.viaDeviceIds.has("sanctuary_lan"));
+  const tf1VideoOnly = resolvePhysicalImmediateWiring(setup, resolved, {
+    deviceId: "yamaha_tf1",
+    activeDomains: new Set(["video"])
+  });
+  assert.equal(tf1VideoOnly.links.length, 0);
+
+  // Clicking Dante StageBox itself reveals both stage inputs AND Front Rack via-return amp feeds
+  const tioWiring = resolvePhysicalImmediateWiring(setup, resolved, { deviceId: "yamaha_tio" });
+  assert.ok(tioWiring.upstreamDeviceIds.has("dante_dynamic_mics"));
+  assert.ok(tioWiring.upstreamDeviceIds.has("yamaha_tf1"));
+  assert.ok(tioWiring.downstreamDeviceIds.has("yamaha_tf1"));
+  assert.ok(tioWiring.downstreamDeviceIds.has("main_amp"));
+  assert.ok(tioWiring.downstreamDeviceIds.has("monitor_amp"));
+});
+
 test("multi-device zone placement arranges compact racks cleanly and avoids overlaps in large zones", () => {
   const layout = structuredClone(physicalLayout);
   const resolved = resolvePhysicalLayout(layout);
   const frontRack = resolved.zones.find((zone) => zone.id === "front_rack");
 
   // Place 2 more devices into compact 4x4 Front Rack (4 devices total) -> tidy 2x2 inside border with zero overlap
-  const rackUpdates = computeZoneDevicePlacements(resolved, "front_rack", ["stage_box", "stage_laptop"]);
+  const rackUpdates = computeZoneDevicePlacements(resolved, "front_rack", ["yamaha_tio", "stage_laptop"]);
   assert.equal(Object.keys(rackUpdates).length, 4);
   const rackRadius = getZoneMarkerRadius(frontRack, 4);
   const rackCoords = Object.values(rackUpdates);
@@ -776,8 +996,8 @@ test("multi-device zone placement arranges compact racks cleanly and avoids over
   }
 
   // Place 2 devices into large Stage zone -> preserves existing Stage devices and assigns open non-overlapping slots
-  const stageUpdates = computeZoneDevicePlacements(resolved, "stage", ["stage_box", "sanctuary_lan"]);
-  assert.deepEqual(Object.keys(stageUpdates).sort(), ["sanctuary_lan", "stage_box"]);
+  const stageUpdates = computeZoneDevicePlacements(resolved, "stage", ["yamaha_tio", "sanctuary_lan"]);
+  assert.deepEqual(Object.keys(stageUpdates).sort(), ["sanctuary_lan", "yamaha_tio"]);
   const nextStageLayout = structuredClone(layout);
   applyZonePlacementUpdates(nextStageLayout, stageUpdates);
   const nextStageResolved = resolvePhysicalLayout(nextStageLayout);
@@ -797,11 +1017,11 @@ test("multi-device zone placement arranges compact racks cleanly and avoids over
 
   // Direct single-click on top of an existing Stage marker automatically shifts to a nearby clear spot
   const laptopPos = layout.placements.find((p) => p.id === "stage_laptop");
-  const clickOverlap = computeZoneDevicePlacements(resolved, "stage", ["stage_box"], {
+  const clickOverlap = computeZoneDevicePlacements(resolved, "stage", ["yamaha_tio"], {
     preferredPoint: { x: laptopPos.x, y: laptopPos.y }
   });
   assert.ok(
-    Math.hypot(clickOverlap.stage_box.x - laptopPos.x, clickOverlap.stage_box.y - laptopPos.y) >= 1.5
+    Math.hypot(clickOverlap.yamaha_tio.x - laptopPos.x, clickOverlap.yamaha_tio.y - laptopPos.y) >= 1.5
   );
 
   // Tidy helper lays out 6 devices inside 4x4 Front Rack with scaled radius and zero overlap
@@ -823,42 +1043,52 @@ test("grouped devices support multiple individual physical placements across zon
   legacyMapLayout.placements = { stage_laptop: { parentId: "stage", x: 0, y: 0 } };
   assert.throws(() => resolvePhysicalLayout(legacyMapLayout), /placements must be an array/);
 
-  // Committed layout backfills all 6 Sanctuary TVs individually while keeping 1 grouped device in setup
+  // Committed layout places 5 Sanctuary TVs, 1 Stage Display TV (Center Front), 2 Main Speakers (L/R), and 2 Stage Floor Monitors individually
   const initialResolved = resolvePhysicalLayout(layout);
   const committedTvs = initialResolved.placementsByDeviceId.get("sanctuary_tvs") ?? [];
-  assert.equal(committedTvs.length, 6);
+  assert.equal(committedTvs.length, 5);
   assert.ok(committedTvs.every((p) => typeof p.label === "string" && p.label.trim().length > 0));
-  assert.equal(createPlacementId(layout.placements, "sanctuary_tvs"), "sanctuary_tvs_7");
+  assert.equal(createPlacementId(layout.placements, "sanctuary_tvs"), "sanctuary_tvs_6");
+  const stageDisplayTvPlacements = initialResolved.placementsByDeviceId.get("stage_display_tv") ?? [];
+  assert.equal(stageDisplayTvPlacements.length, 1);
+  assert.equal(stageDisplayTvPlacements[0].label, "Center Front");
+  assert.equal(initialResolved.placementsByDeviceId.get("main_speakers").length, 2);
+  assert.equal(initialResolved.placementsByDeviceId.get("stage_monitors").length, 2);
+  const committedCams = initialResolved.placementsByDeviceId.get("sanctuary_cameras") ?? [];
+  assert.equal(committedCams.length, 2);
+  assert.deepEqual(committedCams.map((p) => p.label), ["Camera 1", "Camera 2"]);
 
-  // Uncounted group (stage_speakers) can span Stage and Rear Foyer simultaneously
-  const foyerSpeakerId = createPlacementId(layout.placements, "stage_speakers");
-  assert.equal(foyerSpeakerId, "stage_speakers_2");
+  // Uncounted group (backhall_speakers) can span Seating and Rear Foyer simultaneously
+  const existingBackhallParent = initialResolved.placementsByDeviceId.get("backhall_speakers")[0].parentId;
+  const secondBackhallZone = existingBackhallParent === "rear_foyer" ? "seating" : "rear_foyer";
+  const backhall2Id = createPlacementId(layout.placements, "backhall_speakers");
+  assert.equal(backhall2Id, "backhall_speakers_2");
   applyZonePlacementUpdates(
     layout,
-    computeZoneDevicePlacements(initialResolved, "rear_foyer", [foyerSpeakerId], {
+    computeZoneDevicePlacements(initialResolved, secondBackhallZone, [backhall2Id], {
       preferredPoint: { x: -10, y: 0 }
     }),
-    { [foyerSpeakerId]: { deviceId: "stage_speakers", label: "Foyer" } }
+    { [backhall2Id]: { deviceId: "backhall_speakers", label: "Rear Fill" } }
   );
 
-  // Adding another speaker unit in Seating works cleanly with custom label
-  const spk2Id = createPlacementId(layout.placements, "main_speakers");
-  assert.equal(spk2Id, "main_speakers_2");
+  // Adding a 3rd Main Speaker unit works cleanly with custom label
+  const spk3Id = createPlacementId(layout.placements, "main_speakers");
+  assert.equal(spk3Id, "main_speakers_3");
   applyZonePlacementUpdates(
     layout,
-    computeZoneDevicePlacements(resolvePhysicalLayout(layout), "seating", [spk2Id], {
-      preferredPoint: { x: -18, y: 0 }
+    computeZoneDevicePlacements(resolvePhysicalLayout(layout), "seating", [spk3Id], {
+      preferredPoint: { x: -14, y: -10 }
     }),
-    { [spk2Id]: { deviceId: "main_speakers", label: "Main Left" } }
+    { [spk3Id]: { deviceId: "main_speakers", label: "Center Fill" } }
   );
 
   const resolved = resolvePhysicalLayout(layout);
-  assert.equal(resolved.placementsByDeviceId.get("main_speakers").length, 2);
-  assert.equal(resolved.placementsById.get("main_speakers_2").label, "Main Left");
-  assert.equal(resolved.placementsByDeviceId.get("stage_speakers").length, 2);
+  assert.equal(resolved.placementsByDeviceId.get("main_speakers").length, 3);
+  assert.equal(resolved.placementsById.get("main_speakers_3").label, "Center Fill");
+  assert.equal(resolved.placementsByDeviceId.get("backhall_speakers").length, 2);
   assert.deepEqual(
-    resolved.placementsByDeviceId.get("stage_speakers").map((p) => p.parentId).sort(),
-    ["rear_foyer", "stage"]
+    resolved.placementsByDeviceId.get("backhall_speakers").map((p) => p.parentId).sort(),
+    ["rear_foyer", "seating"]
   );
 
   // Duplicate placement IDs are rejected
@@ -866,9 +1096,9 @@ test("grouped devices support multiple individual physical placements across zon
   dupIdLayout.placements.push({ ...dupIdLayout.placements[0] });
   assert.throws(() => resolvePhysicalLayout(dupIdLayout), /duplicate placement ID/);
 
-  // Renaming a multi-placed grouped device updates ALL 6 of its placement records atomically
+  // Renaming a multi-placed grouped device updates ALL 5 of its placement records atomically
   const renamed = renameDeviceId(setup, logicalLayout.positions, layout, "sanctuary_tvs", "auditorium_tvs");
-  assert.equal(renamed.physicalLayout.placements.filter((p) => p.deviceId === "auditorium_tvs").length, 6);
+  assert.equal(renamed.physicalLayout.placements.filter((p) => p.deviceId === "auditorium_tvs").length, 5);
   assert.equal(renamed.physicalLayout.placements.some((p) => p.deviceId === "sanctuary_tvs"), false);
   assert.equal(renamed.physicalLayout.placements.find((p) => p.id === "sanctuary_tvs_1").label, "Front Left");
   assert.doesNotThrow(() => resolvePhysicalLayout(renamed.physicalLayout));

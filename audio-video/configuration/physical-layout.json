@@ -11,13 +11,13 @@
     "audienceRight": "right-while-facing-stage"
   },
   "canvas": {
-    "width": 45,
+    "width": 51,
     "height": 82
   },
   "assumptions": [
     "Preliminary diagram only; dimensions and placements are not an as-built survey or code-compliance drawing.",
-    "The 82 ft length is modeled as 18 ft stage/chancel, 55 ft seating, and 9 ft rear foyer/AV area.",
-    "The auditorium width is provisionally modeled as 45 ft.",
+    "The 82 ft auditorium length is modeled as 18 ft stage/chancel, 55 ft seating, and 9 ft rear foyer/AV area.",
+    "The auditorium width is provisionally modeled as 45 ft, with a compact 6 ft × 12 ft Entrance Hall zone attached outside the audience-right wall for the entrance speaker.",
     "The AV bench is shown in the last seating row, left of the center aisle, as described by the team.",
     "Grouped devices (displays, speakers, stage mics) may be placed either as a single marker or as individual per-unit markers; current positions remain provisional until surveyed."
   ],
@@ -26,11 +26,21 @@
       "id": "auditorium",
       "label": "Auditorium",
       "parentId": "canvas",
-      "x": 0,
+      "x": -3,
       "y": 0,
       "width": 45,
       "height": 82,
       "zone": "Sanctuary"
+    },
+    {
+      "id": "entrance_hall",
+      "label": "Entrance Hall",
+      "parentId": "canvas",
+      "x": 22.5,
+      "y": 8.1,
+      "width": 6,
+      "height": 30,
+      "zone": "Entrance Hall"
     },
     {
       "id": "stage",
@@ -65,8 +75,8 @@
       "id": "front_rack",
       "label": "Front Rack",
       "parentId": "stage",
-      "x": -17.8,
-      "y": -5.7,
+      "x": -14.3,
+      "y": -5.8,
       "width": 4,
       "height": 4,
       "zone": "Front Rack"
@@ -131,6 +141,14 @@
       "y": 0.1
     },
     {
+      "id": "camera_switcher",
+      "deviceId": "camera_switcher",
+      "parentId": "av_bench",
+      "x": -0.8,
+      "y": 0.1,
+      "note": "Provisional AV bench position for 4-input Camera Switcher / Controller feeding Magewell capture into OBS."
+    },
+    {
       "id": "yamaha_tf1",
       "deviceId": "yamaha_tf1",
       "parentId": "av_bench",
@@ -145,11 +163,19 @@
       "y": 0.1
     },
     {
+      "id": "wireless_receivers",
+      "deviceId": "wireless_receivers",
+      "parentId": "av_bench",
+      "x": 4,
+      "y": 0.1,
+      "note": "Provisional AV bench position for analog wireless mic receivers feeding TF1 local INPUT 9–10, 13–14."
+    },
+    {
       "id": "sanctuary_lan",
       "deviceId": "sanctuary_lan",
-      "parentId": "rear_foyer",
-      "x": 16,
-      "y": 0
+      "parentId": "seating",
+      "x": -21.2,
+      "y": -19.7
     },
     {
       "id": "sanctuary_tvs_1",
@@ -170,16 +196,16 @@
       "note": "Provisional TV placement — verify exact mounting location on site."
     },
     {
-      "id": "sanctuary_tvs_3",
-      "deviceId": "sanctuary_tvs",
+      "id": "stage_display_tv",
+      "deviceId": "stage_display_tv",
       "label": "Center Front",
       "parentId": "seating",
       "x": 0,
       "y": 26,
-      "note": "Provisional TV placement — verify exact mounting location on site."
+      "note": "Stage Display / Confidence TV (TV3, Center Front) facing stage on independent ProPresenter SDI channel."
     },
     {
-      "id": "sanctuary_tvs_4",
+      "id": "sanctuary_tvs_3",
       "deviceId": "sanctuary_tvs",
       "label": "Center Top",
       "parentId": "seating",
@@ -188,7 +214,7 @@
       "note": "Provisional TV placement — verify exact mounting location on site."
     },
     {
-      "id": "sanctuary_tvs_5",
+      "id": "sanctuary_tvs_4",
       "deviceId": "sanctuary_tvs",
       "label": "Rear Left",
       "parentId": "seating",
@@ -197,7 +223,7 @@
       "note": "Provisional TV placement — verify exact mounting location on site."
     },
     {
-      "id": "sanctuary_tvs_6",
+      "id": "sanctuary_tvs_5",
       "deviceId": "sanctuary_tvs",
       "label": "Rear Right",
       "parentId": "seating",
@@ -206,11 +232,67 @@
       "note": "Provisional TV placement — verify exact mounting location on site."
     },
     {
-      "id": "stage_mics",
-      "deviceId": "stage_mics",
+      "id": "sanctuary_cameras_1",
+      "deviceId": "sanctuary_cameras",
+      "label": "Camera 1",
+      "parentId": "seating",
+      "x": 0,
+      "y": -26,
+      "note": "Provisional rear-center IP PTZ camera placement — verify mounting location on site."
+    },
+    {
+      "id": "sanctuary_cameras_2",
+      "deviceId": "sanctuary_cameras",
+      "label": "Camera 2",
+      "parentId": "seating",
+      "x": 21,
+      "y": 23,
+      "note": "Provisional audience-right IP PTZ camera placement — verify mounting location on site."
+    },
+    {
+      "id": "dante_dynamic_mics",
+      "deviceId": "dante_dynamic_mics",
+      "label": "Vox 1–4",
       "parentId": "stage",
-      "x": -0.1,
-      "y": 2.1
+      "x": -10.5,
+      "y": 1.5,
+      "note": "Dynamic vocal mics routed to Dante StageBox IN 01–04 (+48V OFF)."
+    },
+    {
+      "id": "dante_condenser_mics",
+      "deviceId": "dante_condenser_mics",
+      "label": "Key L/R",
+      "parentId": "seating",
+      "x": -16,
+      "y": 20.5,
+      "note": "Grand Piano condenser mics routed to Dante StageBox IN 07–08 (+48V ON)."
+    },
+    {
+      "id": "dante_guitars",
+      "deviceId": "dante_guitars",
+      "label": "Acc 1–2",
+      "parentId": "stage",
+      "x": -8.4,
+      "y": 0.8,
+      "note": "Acoustic guitars routed to Dante StageBox IN 05–06 (Acc 1 +48V ON)."
+    },
+    {
+      "id": "direct_mics",
+      "deviceId": "direct_mics",
+      "label": "Direct",
+      "parentId": "stage",
+      "x": 16,
+      "y": 0,
+      "note": "Wired stage mics routed directly to TF1 local rear INPUT 11–12, 15–16 (not via Dante)."
+    },
+    {
+      "id": "wireless_mics",
+      "deviceId": "wireless_mics",
+      "label": "WL1 / RX1–3",
+      "parentId": "stage",
+      "x": 2,
+      "y": 0,
+      "note": "Analog wireless mics transmitting over RF to Wireless Mic Receivers at the AV bench."
     },
     {
       "id": "main_amp",
@@ -227,30 +309,77 @@
       "y": 1
     },
     {
-      "id": "main_speakers",
-      "deviceId": "main_speakers",
-      "parentId": "seating",
-      "x": 18,
-      "y": 0,
-      "note": "Grouped front/back speakers; individual locations can be placed separately."
+      "id": "speakers_switch",
+      "deviceId": "speakers_switch",
+      "label": "Spk Switch",
+      "parentId": "stage",
+      "x": 20,
+      "y": -3.5,
+      "note": "Provisional wall Speakers Switch on audience-right side feeding Main L/R, Backhall, and Entrance Hall."
     },
     {
-      "id": "stage_speakers",
-      "deviceId": "stage_speakers",
+      "id": "main_speakers_1",
+      "deviceId": "main_speakers",
+      "label": "Main L",
       "parentId": "stage",
-      "x": 15,
-      "y": -4
+      "x": -20.1,
+      "y": -7,
+      "note": "Provisional front-left main sanctuary speaker."
+    },
+    {
+      "id": "main_speakers_2",
+      "deviceId": "main_speakers",
+      "label": "Main R",
+      "parentId": "stage",
+      "x": 20,
+      "y": -7,
+      "note": "Provisional front-right main sanctuary speaker."
+    },
+    {
+      "id": "backhall_speakers",
+      "deviceId": "backhall_speakers",
+      "label": "Backhall",
+      "parentId": "rear_foyer",
+      "x": 0,
+      "y": 3,
+      "note": "Provisional rear sanctuary / backhall fill speaker placement."
+    },
+    {
+      "id": "entrance_hall_speakers",
+      "deviceId": "entrance_hall_speakers",
+      "parentId": "entrance_hall",
+      "x": 0,
+      "y": 0,
+      "note": "Provisional entrance hall speaker right outside the audience-right sanctuary wall."
+    },
+    {
+      "id": "stage_monitors_1",
+      "deviceId": "stage_monitors",
+      "label": "Floor L",
+      "parentId": "stage",
+      "x": -7.5,
+      "y": -4,
+      "note": "Provisional stage-left floor monitor wedge driven by AUX 1 Amp."
+    },
+    {
+      "id": "stage_monitors_2",
+      "deviceId": "stage_monitors",
+      "label": "Floor R",
+      "parentId": "stage",
+      "x": 7.5,
+      "y": -4,
+      "note": "Provisional stage-right floor monitor wedge driven by AUX 1 Amp."
     },
     {
       "id": "stage_laptop",
       "deviceId": "stage_laptop",
       "parentId": "stage",
-      "x": -0.2,
-      "y": 0.1
+      "x": 0,
+      "y": 0
     },
     {
-      "id": "stage_box",
-      "deviceId": "stage_box",
+      "id": "yamaha_tio",
+      "deviceId": "yamaha_tio",
       "parentId": "front_rack",
       "x": 0,
       "y": -1

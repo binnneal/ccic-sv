@@ -8,6 +8,7 @@
       "Front Rack",
       "Control Booth",
       "Sanctuary",
+      "Entrance Hall",
       "Streaming Booth",
       "Inline",
       "Cloud"
@@ -32,11 +33,11 @@
       ]
     },
     {
-      "id": "sdi_conv_front",
-      "name": "HDMI to SDI Converter",
+      "id": "hdmi_to_sdi_converter",
+      "name": "HDMI-to-SDI Converter",
       "zone": "Inline",
       "category": "converter",
-      "notes": "Converts Stage Laptop HDMI video and embedded audio to SDI for ProPresenter.",
+      "notes": "Inline converter converting Stage Laptop HDMI video and embedded audio to SDI for ProPresenter.",
       "ports": [
         {
           "id": "hdmi_in",
@@ -55,34 +56,11 @@
       ]
     },
     {
-      "id": "sdi_conv_back",
-      "name": "SDI to HDMI Converter",
-      "zone": "Inline",
-      "category": "converter",
-      "notes": "Bypassed in the current stage-video route; the long SDI run connects directly to the ProPresenter PC SDI capture card.",
-      "ports": [
-        {
-          "id": "sdi_in",
-          "label": "SDI In",
-          "direction": "input",
-          "medium": "digital",
-          "protocol": "SDI"
-        },
-        {
-          "id": "hdmi_out",
-          "label": "HDMI Out",
-          "direction": "output",
-          "medium": "digital",
-          "protocol": "HDMI"
-        }
-      ]
-    },
-    {
       "id": "propresenter_pc",
       "name": "ProPresenter PC",
       "zone": "Control Booth",
       "category": "computer",
-      "notes": "Physical computer with an SDI input/output card and Ethernet network link hosting the ProPresenter application.",
+      "notes": "Physical computer with an SDI input/output card (one SDI input plus two independent SDI outputs for Main Sanctuary TVs and Stage Display / Confidence TV) and Ethernet network link hosting the ProPresenter application.",
       "ports": [
         {
           "id": "sdi_in",
@@ -93,7 +71,14 @@
         },
         {
           "id": "sdi_out",
-          "label": "SDI Out (Card)",
+          "label": "SDI Out 1 — Main TVs (Card)",
+          "direction": "output",
+          "medium": "digital",
+          "protocol": "SDI"
+        },
+        {
+          "id": "sdi_out_stage",
+          "label": "SDI Out 2 — Stage Display (Card)",
           "direction": "output",
           "medium": "digital",
           "protocol": "SDI"
@@ -112,7 +97,7 @@
       "name": "Blackmagic Switcher",
       "zone": "Control Booth",
       "category": "video_switcher",
-      "notes": "Identified as the Blackmagic Smart Videohub 12×12. It has SDI inputs/outputs and Ethernet control only; it does not encode NDI. An SDI output feeds the sanctuary TV SDI-to-HDMI adapters; exact output assignments are not recorded.",
+      "notes": "Identified as the Blackmagic Smart Videohub 12×12. It has SDI inputs/outputs and Ethernet control only; it does not encode NDI. Routes ProPresenter Main TV SDI output to the 5 Sanctuary TVs and ProPresenter's independent Stage Display SDI output to the Center Front Stage Display / Confidence TV (video only); exact physical SDI port numbers are not yet recorded.",
       "ports": [
         {
           "id": "in_stage",
@@ -123,14 +108,28 @@
         },
         {
           "id": "in_slides",
-          "label": "Input 2 (ProPresenter)",
+          "label": "Input 2 (ProPresenter Main)",
+          "direction": "input",
+          "medium": "digital",
+          "protocol": "SDI"
+        },
+        {
+          "id": "in_stage_display",
+          "label": "Input 3 (ProPresenter Stage Display)",
           "direction": "input",
           "medium": "digital",
           "protocol": "SDI"
         },
         {
           "id": "sdi_out",
-          "label": "SDI Output (Routed Feed)",
+          "label": "SDI Out (Main Sanctuary TVs)",
+          "direction": "output",
+          "medium": "digital",
+          "protocol": "SDI"
+        },
+        {
+          "id": "sdi_out_stage_display",
+          "label": "SDI Out (Stage Display TV)",
           "direction": "output",
           "medium": "digital",
           "protocol": "SDI"
@@ -168,23 +167,23 @@
       ]
     },
     {
-      "id": "sdi_hdmi_adapters_6tv",
-      "name": "SDI-to-HDMI Adapters",
+      "id": "sdi_to_hdmi_converters",
+      "name": "SDI-to-HDMI Converters",
       "zone": "Inline",
       "category": "converter",
       "quantity": 6,
-      "notes": "Grouped adapters, one at each sanctuary TV. Individual SDI outputs and cable mapping are not specified.",
+      "notes": "Six individual inline SDI-to-HDMI converters (one behind each of the 5 Sanctuary TVs plus 1 at the independent Center Front Stage Display / Confidence TV). Individual Blackmagic SDI output port numbers are not yet recorded.",
       "ports": [
         {
           "id": "sdi_in",
-          "label": "SDI In (x6)",
+          "label": "SDI In",
           "direction": "input",
           "medium": "digital",
           "protocol": "SDI"
         },
         {
           "id": "hdmi_out",
-          "label": "HDMI Out (x6)",
+          "label": "HDMI Out",
           "direction": "output",
           "medium": "digital",
           "protocol": "HDMI"
@@ -196,11 +195,12 @@
       "name": "Sanctuary TVs",
       "zone": "Sanctuary",
       "category": "display",
-      "quantity": 6,
+      "quantity": 5,
+      "notes": "Five main audience sanctuary TVs (Front Left, Front Right, Center Top, Rear Left, Rear Right) receiving ProPresenter's main slides feed via Blackmagic Switcher (video only).",
       "ports": [
         {
           "id": "hdmi_in",
-          "label": "HDMI In (x6)",
+          "label": "HDMI In",
           "direction": "input",
           "medium": "digital",
           "protocol": "HDMI"
@@ -208,82 +208,81 @@
       ]
     },
     {
-      "id": "stage_box",
+      "id": "stage_display_tv",
+      "name": "Stage Display / Confidence TV",
+      "zone": "Sanctuary",
+      "category": "display",
+      "notes": "Center Front TV (TV3) facing the stage for worship and speaker cues, driven on an independent ProPresenter Stage Display SDI channel via Blackmagic Switcher (video only).",
+      "ports": [
+        {
+          "id": "hdmi_in",
+          "label": "HDMI In",
+          "direction": "input",
+          "medium": "digital",
+          "protocol": "HDMI"
+        }
+      ]
+    },
+    {
+      "id": "yamaha_tio",
       "name": "Dante StageBox",
       "zone": "Front Rack",
       "category": "stage_box",
-      "notes": "Model: Yamaha Tio1608-D. Collects stage mics and instruments via analog XLR/TRS and sends them to Yamaha TF1 over Dante; exact channel patch remains to be verified.",
+      "model": "Yamaha Tio1608-D",
+      "notes": "Dante Device: Y002-aStageBox1 (16-in / 8-out). Active analog inputs IN 01–08 route 1-to-1 over Dante to TF1 CH 17–24 (IN 09–16 spare). Active analog outputs OUT 01–05 receive TF1 AUX 1–5 and OUT 06–08 receive TF1 MTRX 3 over Dante.",
       "ports": [
         {
-          "id": "in_ch5",
-          "label": "Ac 1 / Guitar In",
+          "id": "in_vox",
+          "label": "Vox 1–4 In (Dynamic)",
           "direction": "input",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "IN 5"
+          "channel": "IN 01–04",
+          "notes": "IN 01 Vox 1 → CH 17, IN 02 Vox 2 → CH 18, IN 03 Vox 3 → CH 19, IN 04 Vox 4 → CH 20 (+48V OFF)."
         },
         {
-          "id": "in_ch6",
-          "label": "Ac 2 In",
+          "id": "in_acc",
+          "label": "Acc 1–2 In (Guitars)",
           "direction": "input",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "IN 6"
+          "channel": "IN 05–06",
+          "notes": "IN 05 Acc 1 → CH 21 (+48V ON), IN 06 Acc 2 → CH 22 (verify TF1 CH 22 SLOT 22 vs local INPUT 6)."
         },
         {
-          "id": "in_ch17",
-          "label": "Vox 1 In",
+          "id": "in_keys",
+          "label": "Key L/R In (Condenser, +48V)",
           "direction": "input",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "IN 17"
-        },
-        {
-          "id": "in_ch18",
-          "label": "Vox 2 In",
-          "direction": "input",
-          "medium": "analog",
-          "protocol": "Analog Audio",
-          "channel": "IN 18"
-        },
-        {
-          "id": "in_ch19",
-          "label": "Vox 3 In",
-          "direction": "input",
-          "medium": "analog",
-          "protocol": "Analog Audio",
-          "channel": "IN 19"
-        },
-        {
-          "id": "in_ch20",
-          "label": "Vox 4 In",
-          "direction": "input",
-          "medium": "analog",
-          "protocol": "Analog Audio",
-          "channel": "IN 20"
-        },
-        {
-          "id": "in_ch23",
-          "label": "Key L In",
-          "direction": "input",
-          "medium": "analog",
-          "protocol": "Analog Audio",
-          "channel": "IN 23"
-        },
-        {
-          "id": "in_ch24",
-          "label": "Key R In",
-          "direction": "input",
-          "medium": "analog",
-          "protocol": "Analog Audio",
-          "channel": "IN 24"
+          "channel": "IN 07–08",
+          "notes": "IN 07 Key L → CH 23 (+48V ON), IN 08 Key R → CH 24 (+48V ON), stereo-linked."
         },
         {
           "id": "dante_primary",
           "label": "Dante Primary (Tx/Rx)",
           "direction": "bidirectional",
           "medium": "ip",
-          "protocol": "IP (Dante Audio)"
+          "protocol": "IP (Dante Audio)",
+          "notes": "Tx 01–08 → Y000-aTF1 CH 17–24; Rx 01–05 ← TF1 AUX 1–5, Rx 06–08 ← TF1 MTRX 3."
+        },
+        {
+          "id": "out_aux_1_5",
+          "label": "Analog Out 01–05 (AUX 1–5)",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "OUT 01–05",
+          "notes": "Dante-fed from TF1 AUX 1–5 for stage monitor / floor amp feeds."
+        },
+        {
+          "id": "out_mtrx_3",
+          "label": "Analog Out 06–08 (MTRX 3)",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "OUT 06–08",
+          "notes": "Dante-fed from TF1 MTRX 3 (Mono) for main/house amplifier feeds."
         }
       ]
     },
@@ -292,7 +291,8 @@
       "name": "Yamaha TF1 Digital Mixing Console",
       "zone": "Control Booth",
       "category": "mixer",
-      "notes": "USB audio from the Streaming PC feeds CH 1/2. Dante channels CH 3–21 and CH 23/24 are active. Legacy analog duplicates are marked _old. Matrix 1 & 2 are Dante-patched to OBS.",
+      "model": "Yamaha TF1",
+      "notes": "Dante Primary Leader Clock: Y000-aTF1 (Scene A07 chinese s). USB 1–2 carries PC L/R from Streaming PC; Dante SLOT 17–24 carries StageBox IN 01–08 (CH 22 Acc 2 currently switched to local INPUT 6); local rear INPUT 9–16 carries Wireless Receivers (INPUT 9–10, 13–14) and Direct Mics (INPUT 11–12, 15–16). Outputs: MTRX 1/2 (stereo, fed by AUX 7/8) → Dante OBS Studio 1–2 (and OMNI 5–6); MTRX 3 → Dante StageBox OUT 06–08 (and OMNI 14–16); AUX 1–5 → Dante StageBox OUT 01–05.",
       "ports": [
         {
           "id": "dante_in",
@@ -302,20 +302,40 @@
           "protocol": "IP (Dante Audio)"
         },
         {
+          "id": "direct_analog_in",
+          "label": "Local Analog In (Direct Mics)",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "INPUT 11–12, 15–16",
+          "notes": "Trunk port for direct local rear XLR inputs: CH 27 Vox 1 (INPUT 11), CH 28 Stg 1 (INPUT 12), CH 31 Stg 4 (INPUT 15), CH 32 Vox 2 (INPUT 16)."
+        },
+        {
+          "id": "wireless_analog_in",
+          "label": "Local Analog In (Wireless Rx)",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "INPUT 9–10, 13–14",
+          "notes": "Trunk port for wireless receiver rear XLR inputs: CH 25 WL 1 (INPUT 9), CH 26 RX 1 (INPUT 10), CH 29 Rx 2 (INPUT 13), CH 30 Rx 3 (INPUT 14)."
+        },
+        {
           "id": "ch_1",
-          "label": "Streaming PC L",
+          "label": "PC L",
           "direction": "input",
           "medium": "digital",
           "protocol": "USB Audio",
-          "channel": "CH 1"
+          "channel": "CH 1",
+          "notes": "USB 1 · Stereo-linked with CH 2 · HPF ON · DCA 1."
         },
         {
           "id": "ch_2",
-          "label": "Streaming PC R",
+          "label": "PC R",
           "direction": "input",
           "medium": "digital",
           "protocol": "USB Audio",
-          "channel": "CH 2"
+          "channel": "CH 2",
+          "notes": "USB 2 · Stereo-linked with CH 1 · HPF ON · DCA 1."
         },
         {
           "id": "ch_3",
@@ -323,7 +343,8 @@
           "direction": "input",
           "medium": "ip",
           "protocol": "IP (Dante Audio)",
-          "channel": "CH 3"
+          "channel": "CH 3",
+          "notes": "SLOT 3 · HPF ON · DCA 1."
         },
         {
           "id": "ch_4",
@@ -331,23 +352,26 @@
           "direction": "input",
           "medium": "ip",
           "protocol": "IP (Dante Audio)",
-          "channel": "CH 4"
+          "channel": "CH 4",
+          "notes": "SLOT 4 · HPF ON · DCA 1."
         },
         {
           "id": "ch_5",
-          "label": "Ac 1",
+          "label": "Acc 1",
           "direction": "input",
           "medium": "ip",
           "protocol": "IP (Dante Audio)",
-          "channel": "CH 5"
+          "channel": "CH 5",
+          "notes": "SLOT 5 · HPF ON · DCA 2."
         },
         {
           "id": "ch_6",
-          "label": "Ac 2",
+          "label": "Acc 2",
           "direction": "input",
           "medium": "ip",
           "protocol": "IP (Dante Audio)",
-          "channel": "CH 6"
+          "channel": "CH 6",
+          "notes": "SLOT 6 · HPF ON · DCA 2."
         },
         {
           "id": "ch_7",
@@ -355,7 +379,8 @@
           "direction": "input",
           "medium": "ip",
           "protocol": "IP (Dante Audio)",
-          "channel": "CH 7"
+          "channel": "CH 7",
+          "notes": "SLOT 7 · Stereo-linked with CH 8 · HPF ON · DCA 3."
         },
         {
           "id": "ch_8",
@@ -363,7 +388,8 @@
           "direction": "input",
           "medium": "ip",
           "protocol": "IP (Dante Audio)",
-          "channel": "CH 8"
+          "channel": "CH 8",
+          "notes": "SLOT 8 · Stereo-linked with CH 7 · HPF ON · DCA 3."
         },
         {
           "id": "ch_9",
@@ -371,15 +397,17 @@
           "direction": "input",
           "medium": "ip",
           "protocol": "IP (Dante Audio)",
-          "channel": "CH 9"
+          "channel": "CH 9",
+          "notes": "SLOT 9 · HPF ON · DCA 1."
         },
         {
           "id": "ch_10",
-          "label": "PA Bit",
+          "label": "TLK BK",
           "direction": "input",
           "medium": "ip",
           "protocol": "IP (Dante Audio)",
-          "channel": "CH 10"
+          "channel": "CH 10",
+          "notes": "SLOT 10 · Talkback."
         },
         {
           "id": "ch_11",
@@ -387,15 +415,17 @@
           "direction": "input",
           "medium": "ip",
           "protocol": "IP (Dante Audio)",
-          "channel": "CH 11"
+          "channel": "CH 11",
+          "notes": "SLOT 11 · +48V ON · HPF ON · DCA 1."
         },
         {
           "id": "ch_12",
-          "label": "Bass",
+          "label": "bass",
           "direction": "input",
           "medium": "ip",
           "protocol": "IP (Dante Audio)",
-          "channel": "CH 12"
+          "channel": "CH 12",
+          "notes": "SLOT 12 · HPF ON · DCA 2."
         },
         {
           "id": "ch_13",
@@ -403,23 +433,26 @@
           "direction": "input",
           "medium": "ip",
           "protocol": "IP (Dante Audio)",
-          "channel": "CH 13"
+          "channel": "CH 13",
+          "notes": "SLOT 13 · Stereo-linked with CH 14 · HPF ON · DCA 2."
         },
         {
           "id": "ch_14",
-          "label": "ch sp",
+          "label": "str egtr",
           "direction": "input",
           "medium": "ip",
           "protocol": "IP (Dante Audio)",
-          "channel": "CH 14"
+          "channel": "CH 14",
+          "notes": "SLOT 14 · Stereo-linked with CH 13 · HPF ON · DCA 2."
         },
         {
           "id": "ch_15",
-          "label": "KICK In",
+          "label": "KICK in",
           "direction": "input",
           "medium": "ip",
           "protocol": "IP (Dante Audio)",
-          "channel": "CH 15"
+          "channel": "CH 15",
+          "notes": "SLOT 15 · HPF ON."
         },
         {
           "id": "ch_16",
@@ -427,7 +460,8 @@
           "direction": "input",
           "medium": "ip",
           "protocol": "IP (Dante Audio)",
-          "channel": "CH 16"
+          "channel": "CH 16",
+          "notes": "SLOT 16 · HPF ON · DCA 4."
         },
         {
           "id": "ch_17",
@@ -435,7 +469,8 @@
           "direction": "input",
           "medium": "ip",
           "protocol": "IP (Dante Audio)",
-          "channel": "CH 17"
+          "channel": "CH 17",
+          "notes": "SLOT 17 ← StageBox IN 01 · +48V OFF · HPF ON · DCA 1."
         },
         {
           "id": "ch_18",
@@ -443,7 +478,8 @@
           "direction": "input",
           "medium": "ip",
           "protocol": "IP (Dante Audio)",
-          "channel": "CH 18"
+          "channel": "CH 18",
+          "notes": "SLOT 18 ← StageBox IN 02 · +48V OFF · HPF ON · DCA 1."
         },
         {
           "id": "ch_19",
@@ -451,7 +487,8 @@
           "direction": "input",
           "medium": "ip",
           "protocol": "IP (Dante Audio)",
-          "channel": "CH 19"
+          "channel": "CH 19",
+          "notes": "SLOT 19 ← StageBox IN 03 · +48V OFF · HPF ON · DCA 1."
         },
         {
           "id": "ch_20",
@@ -459,24 +496,26 @@
           "direction": "input",
           "medium": "ip",
           "protocol": "IP (Dante Audio)",
-          "channel": "CH 20"
+          "channel": "CH 20",
+          "notes": "SLOT 20 ← StageBox IN 04 · +48V OFF · HPF ON · DCA 1."
         },
         {
           "id": "ch_21",
-          "label": "Ac 1",
+          "label": "Acc 1",
           "direction": "input",
           "medium": "ip",
           "protocol": "IP (Dante Audio)",
-          "channel": "CH 21"
+          "channel": "CH 21",
+          "notes": "SLOT 21 ← StageBox IN 05 · +48V ON · HPF ON · DCA 2."
         },
         {
-          "id": "ch_22_old",
-          "label": "Ac 2_old",
+          "id": "ch_22",
+          "label": "Acc 2",
           "direction": "input",
           "medium": "analog",
           "protocol": "Analog Audio",
           "channel": "CH 22",
-          "status": "deprecated"
+          "notes": "Currently switched to local INPUT 6 (HPF ON · DCA 2); Dante also subscribes StageBox IN 06 → CH 22 (verify on console)."
         },
         {
           "id": "ch_23",
@@ -484,7 +523,8 @@
           "direction": "input",
           "medium": "ip",
           "protocol": "IP (Dante Audio)",
-          "channel": "CH 23"
+          "channel": "CH 23",
+          "notes": "SLOT 23 ← StageBox IN 07 · +48V ON (Condenser) · Stereo-linked with CH 24 · HPF ON · DCA 3."
         },
         {
           "id": "ch_24",
@@ -492,79 +532,80 @@
           "direction": "input",
           "medium": "ip",
           "protocol": "IP (Dante Audio)",
-          "channel": "CH 24"
+          "channel": "CH 24",
+          "notes": "SLOT 24 ← StageBox IN 08 · +48V ON (Condenser) · Stereo-linked with CH 23 · HPF ON · DCA 3."
         },
         {
-          "id": "ch_25_old",
-          "label": "WL 1_old",
+          "id": "ch_25",
+          "label": "WL 1",
           "direction": "input",
           "medium": "analog",
           "protocol": "Analog Audio",
           "channel": "CH 25",
-          "status": "deprecated"
+          "notes": "Local INPUT 9 ← Wireless Receiver · HPF ON."
         },
         {
-          "id": "ch_26_old",
-          "label": "WL 2_old",
+          "id": "ch_26",
+          "label": "RX 1",
           "direction": "input",
           "medium": "analog",
           "protocol": "Analog Audio",
           "channel": "CH 26",
-          "status": "deprecated"
+          "notes": "Local INPUT 10 ← Wireless Receiver · HPF ON."
         },
         {
-          "id": "ch_27_old",
-          "label": "Vox 1_old",
+          "id": "ch_27",
+          "label": "Vox 1",
           "direction": "input",
           "medium": "analog",
           "protocol": "Analog Audio",
           "channel": "CH 27",
-          "status": "deprecated"
+          "notes": "Local INPUT 11 ← Direct Stage Mic · HPF ON."
         },
         {
-          "id": "ch_28_old",
-          "label": "Bg 1_old",
+          "id": "ch_28",
+          "label": "Stg 1",
           "direction": "input",
           "medium": "analog",
           "protocol": "Analog Audio",
           "channel": "CH 28",
-          "status": "deprecated"
+          "notes": "Local INPUT 12 ← Direct Stage Mic · HPF ON."
         },
         {
-          "id": "ch_29_old",
-          "label": "RX 2_old",
+          "id": "ch_29",
+          "label": "Rx 2",
           "direction": "input",
           "medium": "analog",
           "protocol": "Analog Audio",
           "channel": "CH 29",
-          "status": "deprecated"
+          "notes": "Local INPUT 13 ← Wireless Receiver · HPF ON."
         },
         {
-          "id": "ch_30_old",
-          "label": "RX 3_old",
+          "id": "ch_30",
+          "label": "Rx 3",
           "direction": "input",
           "medium": "analog",
           "protocol": "Analog Audio",
           "channel": "CH 30",
-          "status": "deprecated"
+          "notes": "Local INPUT 14 ← Wireless Receiver · HPF ON."
         },
         {
-          "id": "ch_31_old",
-          "label": "Bg 2_old",
+          "id": "ch_31",
+          "label": "Stg 4",
           "direction": "input",
           "medium": "analog",
           "protocol": "Analog Audio",
           "channel": "CH 31",
-          "status": "deprecated"
+          "notes": "Local INPUT 15 ← Direct Stage Mic · HPF ON."
         },
         {
-          "id": "ch_32_old",
-          "label": "Vox 2_old",
+          "id": "ch_32",
+          "label": "Vox 2",
           "direction": "input",
           "medium": "analog",
           "protocol": "Analog Audio",
           "channel": "CH 32",
-          "status": "deprecated"
+          "notes": "Local INPUT 16 ← Direct Stage Mic · HPF ON."
         },
         {
           "id": "stin_1_l",
@@ -572,7 +613,8 @@
           "direction": "input",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "STIN1L"
+          "channel": "STIN1L",
+          "notes": "Local STI1 · Stereo-linked with STIN1R."
         },
         {
           "id": "stin_1_r",
@@ -580,47 +622,53 @@
           "direction": "input",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "STIN1R"
+          "channel": "STIN1R",
+          "notes": "Local STI1 · Stereo-linked with STIN1L."
         },
         {
           "id": "aux_1",
           "label": "Aux 1",
           "direction": "output",
-          "medium": "analog",
-          "protocol": "Analog Audio",
-          "channel": "AUX 1"
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "AUX 1",
+          "notes": "OMNI OUT 1 · SLOT 33 → Dante StageBox OUT 01."
         },
         {
           "id": "aux_2",
           "label": "Aux 2",
           "direction": "output",
-          "medium": "analog",
-          "protocol": "Analog Audio",
-          "channel": "AUX 2"
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "AUX 2",
+          "notes": "OMNI OUT 2 · SLOT 34 → Dante StageBox OUT 02."
         },
         {
           "id": "aux_3",
           "label": "Aux 3",
           "direction": "output",
-          "medium": "analog",
-          "protocol": "Analog Audio",
-          "channel": "AUX 3"
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "AUX 3",
+          "notes": "OMNI OUT 3 · SLOT 35 → Dante StageBox OUT 03."
         },
         {
           "id": "aux_4",
           "label": "Aux 4",
           "direction": "output",
-          "medium": "analog",
-          "protocol": "Analog Audio",
-          "channel": "AUX 4"
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "AUX 4",
+          "notes": "OMNI OUT 4 · SLOT 36 → Dante StageBox OUT 04."
         },
         {
           "id": "aux_5",
           "label": "Aux 5",
           "direction": "output",
-          "medium": "analog",
-          "protocol": "Analog Audio",
-          "channel": "AUX 5"
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "AUX 5",
+          "notes": "SLOT 37 → Dante StageBox OUT 05."
         },
         {
           "id": "aux_6",
@@ -628,7 +676,8 @@
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "AUX 6"
+          "channel": "AUX 6",
+          "notes": "SLOT 38."
         },
         {
           "id": "aux_7",
@@ -636,7 +685,8 @@
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "AUX 7"
+          "channel": "AUX 7",
+          "notes": "OMNI OUT 7 · SLOT 39 · Stereo-linked with AUX 8 · feeds MTRX 1/2 at 0.00 dB."
         },
         {
           "id": "aux_8",
@@ -644,7 +694,8 @@
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "AUX 8"
+          "channel": "AUX 8",
+          "notes": "OMNI OUT 8 · SLOT 40 · Stereo-linked with AUX 7 · feeds MTRX 1/2 at 0.00 dB."
         },
         {
           "id": "aux_9",
@@ -652,7 +703,8 @@
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "AUX 9"
+          "channel": "AUX 9",
+          "notes": "OMNI OUT 9 · SLOT 41."
         },
         {
           "id": "aux_10",
@@ -660,7 +712,8 @@
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "AUX 10"
+          "channel": "AUX 10",
+          "notes": "OMNI OUT 10 · SLOT 42."
         },
         {
           "id": "aux_11",
@@ -668,7 +721,8 @@
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "AUX 11"
+          "channel": "AUX 11",
+          "notes": "OMNI OUT 11 · SLOT 43."
         },
         {
           "id": "aux_12",
@@ -676,7 +730,8 @@
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "AUX 12"
+          "channel": "AUX 12",
+          "notes": "OMNI OUT 12 · SLOT 44."
         },
         {
           "id": "aux_13",
@@ -684,7 +739,8 @@
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "AUX 13"
+          "channel": "AUX 13",
+          "notes": "SLOT 45."
         },
         {
           "id": "aux_14",
@@ -692,23 +748,26 @@
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "AUX 14"
+          "channel": "AUX 14",
+          "notes": "SLOT 46."
         },
         {
           "id": "aux_15",
-          "label": "ST 3K/4K (L)",
+          "label": "ST DELAY (L)",
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "AUX 15"
+          "channel": "AUX 15",
+          "notes": "SLOT 47."
         },
         {
           "id": "aux_16",
-          "label": "ST 3K/4K (R)",
+          "label": "ST DELAY (R)",
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "AUX 16"
+          "channel": "AUX 16",
+          "notes": "SLOT 48."
         },
         {
           "id": "aux_17",
@@ -716,7 +775,8 @@
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "AUX 17"
+          "channel": "AUX 17",
+          "notes": "SLOT 49."
         },
         {
           "id": "aux_18",
@@ -724,7 +784,8 @@
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "AUX 18"
+          "channel": "AUX 18",
+          "notes": "SLOT 50."
         },
         {
           "id": "aux_19",
@@ -732,7 +793,8 @@
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "AUX 19"
+          "channel": "AUX 19",
+          "notes": "SLOT 51."
         },
         {
           "id": "aux_20",
@@ -740,7 +802,8 @@
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "AUX 20"
+          "channel": "AUX 20",
+          "notes": "SLOT 52."
         },
         {
           "id": "matrix_1",
@@ -748,7 +811,8 @@
           "direction": "output",
           "medium": "ip",
           "protocol": "IP (Dante Audio)",
-          "channel": "MTRX1"
+          "channel": "MTRX1",
+          "notes": "Stereo-paired with MTRX 2 · OMNI OUT 5 (0.3 m delay) · SLOT 53 → Dante OBS Studio:1 (fed by AUX 7/8 at 0.00 dB)."
         },
         {
           "id": "matrix_2",
@@ -756,15 +820,17 @@
           "direction": "output",
           "medium": "ip",
           "protocol": "IP (Dante Audio)",
-          "channel": "MTRX2"
+          "channel": "MTRX2",
+          "notes": "Stereo-paired with MTRX 1 · OMNI OUT 6 (0.3 m delay) · SLOT 54 → Dante OBS Studio:2 (fed by AUX 7/8 at 0.00 dB)."
         },
         {
           "id": "matrix_3",
-          "label": "Matrix 3",
+          "label": "Matrix 3 (Dante Tx)",
           "direction": "output",
-          "medium": "analog",
-          "protocol": "Analog Audio",
-          "channel": "MTRX3"
+          "medium": "ip",
+          "protocol": "IP (Dante Audio)",
+          "channel": "MTRX3",
+          "notes": "Mono · OMNI OUT 14, 15, 16 · SLOT 55 → Dante StageBox OUT 06, 07, 08."
         },
         {
           "id": "matrix_4",
@@ -772,7 +838,8 @@
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "MTRX4"
+          "channel": "MTRX4",
+          "notes": "Mono · SLOT 56."
         },
         {
           "id": "st_l",
@@ -780,7 +847,8 @@
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "ST L"
+          "channel": "ST L",
+          "notes": "SLOT 57 · Not currently patched to OMNI OUT or Dante Tx."
         },
         {
           "id": "st_r",
@@ -788,7 +856,8 @@
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "ST R"
+          "channel": "ST R",
+          "notes": "SLOT 58 · Not currently patched to OMNI OUT or Dante Tx."
         },
         {
           "id": "sub",
@@ -796,7 +865,8 @@
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "SUB"
+          "channel": "SUB",
+          "notes": "SLOT 59 · Not currently patched to OMNI OUT or Dante Tx."
         },
         {
           "id": "moni_l",
@@ -804,7 +874,8 @@
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "MONI L"
+          "channel": "MONI L",
+          "notes": "OMNI OUT 13 · SLOT 61."
         },
         {
           "id": "moni_r",
@@ -812,55 +883,130 @@
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "MONI R"
+          "channel": "MONI R",
+          "notes": "SLOT 62."
         }
       ]
     },
     {
-      "id": "stage_mics",
-      "name": "Stage Mics & Instruments",
+      "id": "dante_dynamic_mics",
+      "name": "Dynamic Mics (Dante)",
       "zone": "Stage",
       "category": "microphone",
+      "quantity": 4,
+      "notes": "Dynamic stage vocal microphones (Vox 1–4) plugged into Dante StageBox IN 01–04 → TF1 CH 17–20 (SLOT 17–20). Phantom power (+48V) OFF; HPF ON; DCA 1.",
       "ports": [
         {
-          "id": "out_ch5",
-          "label": "Guitar / Ac 1",
+          "id": "xlr_out",
+          "label": "XLR Out (Vox 1–4)",
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "CH 5"
+          "channel": "IN 01–04",
+          "notes": "Vox 1 (IN 01 / CH 17), Vox 2 (IN 02 / CH 18), Vox 3 (IN 03 / CH 19), Vox 4 (IN 04 / CH 20); +48V OFF."
+        }
+      ]
+    },
+    {
+      "id": "dante_condenser_mics",
+      "name": "Condenser Mics — Key L/R",
+      "zone": "Sanctuary",
+      "category": "microphone",
+      "quantity": 2,
+      "notes": "Grand Piano condenser microphones (Key L/R) plugged into Dante StageBox IN 07–08 → TF1 CH 23–24 (SLOT 23–24, stereo-linked). Requires +48V phantom power ON; HPF ON; DCA 3.",
+      "ports": [
+        {
+          "id": "xlr_out",
+          "label": "XLR Out (Key L/R, +48V)",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "IN 07–08",
+          "notes": "Stereo piano condenser pair (+48V required): Key L (IN 07 / CH 23) and Key R (IN 08 / CH 24)."
+        }
+      ]
+    },
+    {
+      "id": "dante_guitars",
+      "name": "Acoustic Guitars",
+      "zone": "Stage",
+      "category": "microphone",
+      "quantity": 2,
+      "notes": "Acoustic guitar inputs (Acc 1 & Acc 2) routed via Dante StageBox IN 05–06 → TF1 CH 21–22 (DCA 2). Acc 1 (CH 21 / SLOT 21) uses +48V ON (active DI). Note: Dante subscribes StageBox IN 06 → TF1 CH 22, while TF1 CH 22 Input Select currently points to local INPUT 6 (verify on console).",
+      "ports": [
+        {
+          "id": "xlr_out",
+          "label": "DI / XLR Out (Acc 1–2)",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "IN 05–06",
+          "notes": "Acc 1 (IN 05 / CH 21, +48V ON) and Acc 2 (IN 06 / CH 22 — verify SLOT 22 vs local INPUT 6)."
+        }
+      ]
+    },
+    {
+      "id": "direct_mics",
+      "name": "Dynamic Mics (Direct)",
+      "zone": "Stage",
+      "category": "microphone",
+      "quantity": 4,
+      "notes": "Wired analog stage microphones running directly into Yamaha TF1 local rear inputs (bypassing Dante StageBox): Vox 1 (INPUT 11 / CH 27), Stg 1 (INPUT 12 / CH 28), Stg 4 (INPUT 15 / CH 31), and Vox 2 (INPUT 16 / CH 32). +48V OFF; HPF ON.",
+      "ports": [
+        {
+          "id": "xlr_out",
+          "label": "Analog XLR Out (Direct)",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Analog Audio",
+          "channel": "INPUT 11–12, 15–16",
+          "notes": "Direct analog run to TF1 rear jacks (not via Dante): CH 27 Vox 1 (INPUT 11), CH 28 Stg 1 (INPUT 12), CH 31 Stg 4 (INPUT 15), CH 32 Vox 2 (INPUT 16)."
+        }
+      ]
+    },
+    {
+      "id": "wireless_mics",
+      "name": "Wireless Mics",
+      "zone": "Stage",
+      "category": "microphone",
+      "quantity": 4,
+      "notes": "Analog wireless microphones (WL 1, RX 1, Rx 2, Rx 3) transmitting over RF to Wireless Mic Receivers at the AV bench (not via Dante).",
+      "ports": [
+        {
+          "id": "rf_out",
+          "label": "RF Wireless (WL1 / RX1–3)",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "RF Wireless",
+          "channel": "WL1, RX1–3",
+          "notes": "4 wireless mic channels: WL 1 (CH 25), RX 1 (CH 26), Rx 2 (CH 29), Rx 3 (CH 30)."
+        }
+      ]
+    },
+    {
+      "id": "wireless_receivers",
+      "name": "Wireless Mic Receivers",
+      "zone": "Control Booth",
+      "category": "microphone",
+      "quantity": 4,
+      "notes": "Analog wireless microphone receivers at the AV bench / Control Booth, feeding Yamaha TF1 local rear analog INPUT 9, 10, 13, 14 directly (not via Dante): WL 1 (CH 25), RX 1 (CH 26), Rx 2 (CH 29), Rx 3 (CH 30).",
+      "ports": [
+        {
+          "id": "rf_in",
+          "label": "RF Antenna In",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "RF Wireless",
+          "channel": "WL1, RX1–3"
         },
         {
-          "id": "out_ch6",
-          "label": "Ac 2",
+          "id": "xlr_out",
+          "label": "Analog XLR Out (to TF1)",
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "CH 6"
-        },
-        {
-          "id": "out_ch17",
-          "label": "Vox 1",
-          "direction": "output",
-          "medium": "analog",
-          "protocol": "Analog Audio",
-          "channel": "CH 17"
-        },
-        {
-          "id": "out_ch18",
-          "label": "Vox 2",
-          "direction": "output",
-          "medium": "analog",
-          "protocol": "Analog Audio",
-          "channel": "CH 18"
-        },
-        {
-          "id": "out_ch23_24",
-          "label": "Key / Piano L/R",
-          "direction": "output",
-          "medium": "analog",
-          "protocol": "Analog Audio",
-          "channel": "CH 23/24"
+          "channel": "INPUT 9–10, 13–14",
+          "notes": "Direct analog XLR into TF1 local INPUT 9 (WL 1 / CH 25), INPUT 10 (RX 1 / CH 26), INPUT 13 (Rx 2 / CH 29), INPUT 14 (Rx 3 / CH 30)."
         }
       ]
     },
@@ -869,6 +1015,7 @@
       "name": "Main Amplifier (Front Rack)",
       "zone": "Front Rack",
       "category": "amplifier",
+      "notes": "Located in Front Rack alongside Dante StageBox and AUX 1 Amp. Fed by TF1 MTRX 3 via Dante StageBox OUT 06–08 and drives Main L/R, Backhall, and Entrance Hall speakers through the sanctuary Speakers Switch.",
       "ports": [
         {
           "id": "in",
@@ -879,7 +1026,7 @@
         },
         {
           "id": "spk_out",
-          "label": "Speaker Out",
+          "label": "Speaker Out (to Switch)",
           "direction": "output",
           "medium": "analog",
           "protocol": "Speaker/Amp"
@@ -888,20 +1035,58 @@
     },
     {
       "id": "monitor_amp",
-      "name": "Monitor Amplifier (Front Rack)",
+      "name": "Monitor Amp",
       "zone": "Front Rack",
       "category": "amplifier",
+      "notes": "Located in Front Rack. Fed by TF1 AUX 1 via Dante StageBox OUT 01 and drives the two Stage Floor Monitors.",
       "ports": [
         {
           "id": "in",
-          "label": "Input",
+          "label": "Input (AUX 1)",
           "direction": "input",
           "medium": "analog",
           "protocol": "Analog Audio"
         },
         {
           "id": "spk_out",
-          "label": "Speaker Out",
+          "label": "Speaker Out (Stage Floor)",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Speaker/Amp"
+        }
+      ]
+    },
+    {
+      "id": "speakers_switch",
+      "name": "Speakers Switch",
+      "zone": "Stage",
+      "category": "speaker",
+      "notes": "Wall speaker selector panel on audience-right side of the sanctuary routing Main Amplifier speaker-level output independently to Main Speakers (L/R), Backhall Speakers, and Entrance Hall Speakers.",
+      "ports": [
+        {
+          "id": "amp_in",
+          "label": "Main Amp In",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Speaker/Amp"
+        },
+        {
+          "id": "out_main",
+          "label": "Main L/R Out",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Speaker/Amp"
+        },
+        {
+          "id": "out_backhall",
+          "label": "Backhall Out",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Speaker/Amp"
+        },
+        {
+          "id": "out_entrance",
+          "label": "Entrance Hall Out",
           "direction": "output",
           "medium": "analog",
           "protocol": "Speaker/Amp"
@@ -910,13 +1095,15 @@
     },
     {
       "id": "main_speakers",
-      "name": "Main Speakers (Front & Back)",
+      "name": "Main Speakers (L/R)",
       "zone": "Sanctuary",
       "category": "speaker",
+      "quantity": 2,
+      "notes": "Primary front sanctuary left and right speakers fed via Speakers Switch (Main & Main R).",
       "ports": [
         {
           "id": "in",
-          "label": "Input",
+          "label": "Speaker In (L/R)",
           "direction": "input",
           "medium": "analog",
           "protocol": "Speaker/Amp"
@@ -924,17 +1111,99 @@
       ]
     },
     {
-      "id": "stage_speakers",
-      "name": "Stage / Foyer Speakers",
-      "zone": "Stage",
+      "id": "backhall_speakers",
+      "name": "Backhall Speakers",
+      "zone": "Sanctuary",
       "category": "speaker",
+      "notes": "Rear sanctuary / backhall fill speakers independently switched at the Speakers Switch.",
       "ports": [
         {
           "id": "in",
-          "label": "Input",
+          "label": "Speaker In",
           "direction": "input",
           "medium": "analog",
           "protocol": "Speaker/Amp"
+        }
+      ]
+    },
+    {
+      "id": "entrance_hall_speakers",
+      "name": "Entrance Hall Speakers",
+      "zone": "Entrance Hall",
+      "category": "speaker",
+      "notes": "Entrance hall speakers outside the audience-right sanctuary wall, independently switched at the Speakers Switch.",
+      "ports": [
+        {
+          "id": "in",
+          "label": "Speaker In",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Speaker/Amp"
+        }
+      ]
+    },
+    {
+      "id": "stage_monitors",
+      "name": "Stage Floor Monitors",
+      "zone": "Stage",
+      "category": "speaker",
+      "quantity": 2,
+      "notes": "Two stage floor monitor wedges driven directly by AUX 1 Amp (Front Rack).",
+      "ports": [
+        {
+          "id": "in",
+          "label": "Speaker In",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Speaker/Amp"
+        }
+      ]
+    },
+    {
+      "id": "sanctuary_cameras",
+      "name": "Sanctuary Cameras",
+      "zone": "Sanctuary",
+      "category": "camera",
+      "quantity": 2,
+      "notes": "Two IP-based sanctuary PTZ cameras (Camera 1 & Camera 2) feeding the 4-input Camera Switcher for livestreaming. Exact camera models, mounting locations, and video transport (HDMI/SDI vs IP/NDI over Sanctuary Network Switch) pending on-site verification.",
+      "ports": [
+        {
+          "id": "video_out",
+          "label": "Video Out (Cam 1–2)",
+          "direction": "output",
+          "medium": "digital",
+          "protocol": "HDMI",
+          "notes": "Provisional video transport — verify HDMI/SDI vs IP/NDI feed into Camera Switcher on site."
+        }
+      ]
+    },
+    {
+      "id": "camera_switcher",
+      "name": "Camera Switcher (4-Input)",
+      "zone": "Control Booth",
+      "category": "video_switcher",
+      "notes": "4-input camera switcher / controller on the AV bench selecting between Camera 1 and Camera 2 and sending a single switched program feed to the Magewell capture input on the Live Streaming PC. Exact switcher model and input medium pending on-site verification.",
+      "ports": [
+        {
+          "id": "in_cameras",
+          "label": "Inputs 1–2 (Cameras)",
+          "direction": "input",
+          "medium": "digital",
+          "protocol": "HDMI"
+        },
+        {
+          "id": "in_spare",
+          "label": "Inputs 3–4 (Spare)",
+          "direction": "input",
+          "medium": "digital",
+          "protocol": "HDMI"
+        },
+        {
+          "id": "pgm_out",
+          "label": "Program Out (to Magewell)",
+          "direction": "output",
+          "medium": "digital",
+          "protocol": "HDMI"
         }
       ]
     },
@@ -943,7 +1212,7 @@
       "name": "Live Streaming PC",
       "zone": "Control Booth",
       "category": "computer",
-      "notes": "Physical Streaming PC hosts OBS Studio (receiving NDI A/V and Dante audio over Ethernet) and sends PC/monitored Stage Laptop audio over USB to TF1 CH 1/2 (bidirectional audio path with TF1; candidate for future refactor so TF1 receives laptop/ProPresenter audio directly).",
+      "notes": "Physical Streaming PC hosts OBS Studio (receiving NDI A/V and Dante audio over Ethernet plus switched camera video via Magewell capture) and sends PC/monitored Stage Laptop audio over USB to TF1 CH 1/2 (bidirectional audio path with TF1; candidate for future refactor so TF1 receives laptop/ProPresenter audio directly). Verify whether Magewell capture is an internal PCIe card or an external USB HDMI capture dongle.",
       "ports": [
         {
           "id": "ethernet",
@@ -951,6 +1220,14 @@
           "direction": "bidirectional",
           "medium": "ip",
           "protocol": "Ethernet"
+        },
+        {
+          "id": "magewell_in",
+          "label": "Magewell Capture In (PCIe / USB)",
+          "direction": "input",
+          "medium": "digital",
+          "protocol": "HDMI",
+          "notes": "Provisional — verify whether Magewell is an internal PCIe capture card or external USB HDMI capture dongle."
         },
         {
           "id": "usb_audio_out",
@@ -980,11 +1257,19 @@
         },
         {
           "id": "sdi_out",
-          "label": "TV Video Output (SDI)",
+          "label": "Main TVs Video Out (SDI)",
           "direction": "output",
           "medium": "digital",
           "protocol": "SDI",
           "hostPortId": "sdi_out"
+        },
+        {
+          "id": "sdi_out_stage",
+          "label": "Stage Display Out (SDI)",
+          "direction": "output",
+          "medium": "digital",
+          "protocol": "SDI",
+          "hostPortId": "sdi_out_stage"
         },
         {
           "id": "ndi_out",
@@ -1009,6 +1294,14 @@
           "medium": "ip",
           "protocol": "IP (NDI A/V)",
           "hostPortId": "ethernet"
+        },
+        {
+          "id": "magewell_in",
+          "label": "Magewell Camera Source",
+          "direction": "input",
+          "medium": "digital",
+          "protocol": "HDMI",
+          "hostPortId": "magewell_in"
         },
         {
           "id": "dante_rx",
@@ -1048,22 +1341,11 @@
     {
       "id": "c1",
       "from": "stage_laptop.hdmi_out",
-      "to": "sdi_conv_front.hdmi_in",
-      "medium": "digital",
-      "protocol": "HDMI",
-      "notes": "Stage Laptop HDMI carries both video and embedded audio.",
-      "domains": [
-        "video",
-        "audio"
-      ]
-    },
-    {
-      "id": "c2",
-      "from": "sdi_conv_front.sdi_out",
       "to": "propresenter_app.sdi_in",
       "medium": "digital",
-      "protocol": "SDI",
-      "notes": "Long SDI run carrying Stage Laptop video and embedded audio into ProPresenter PC SDI card input; back SDI-to-HDMI decoder is bypassed.",
+      "protocol": "HDMI → SDI",
+      "viaDeviceId": "hdmi_to_sdi_converter",
+      "notes": "Stage Laptop HDMI video and embedded audio converted inline to long-run SDI directly into the ProPresenter PC SDI capture card.",
       "domains": [
         "video",
         "audio"
@@ -1075,7 +1357,18 @@
       "to": "blackmagic_switcher.in_slides",
       "medium": "digital",
       "protocol": "SDI",
-      "notes": "Video only by design — direct SDI output from ProPresenter PC SDI card to Blackmagic switcher for sanctuary TVs (embedded audio excluded/muted).",
+      "notes": "Video only by design — ProPresenter SDI output 1 (Main audience slides) to Blackmagic Switcher for the 5 Sanctuary TVs (embedded audio excluded/muted).",
+      "domains": [
+        "video"
+      ]
+    },
+    {
+      "id": "c4b",
+      "from": "propresenter_app.sdi_out_stage",
+      "to": "blackmagic_switcher.in_stage_display",
+      "medium": "digital",
+      "protocol": "SDI",
+      "notes": "Video only by design — independent ProPresenter Stage Display SDI output 2 to Blackmagic Switcher for the Center Front Stage Display / Confidence TV (TV3).",
       "domains": [
         "video"
       ]
@@ -1096,21 +1389,23 @@
     {
       "id": "c7",
       "from": "blackmagic_switcher.sdi_out",
-      "to": "sdi_hdmi_adapters_6tv.sdi_in",
+      "to": "sanctuary_tvs.hdmi_in",
       "medium": "digital",
-      "protocol": "SDI",
-      "notes": "Video only by design — grouped TV route; exact SDI output assignments and cable mapping to the six adapters are not specified.",
+      "protocol": "SDI → HDMI",
+      "viaDeviceId": "sdi_to_hdmi_converters",
+      "notes": "Video only by design — grouped SDI route converted inline at each of the 5 main Sanctuary TVs without TV audio; exact Blackmagic SDI port assignments are not specified.",
       "domains": [
         "video"
       ]
     },
     {
-      "id": "c8",
-      "from": "sdi_hdmi_adapters_6tv.hdmi_out",
-      "to": "sanctuary_tvs.hdmi_in",
+      "id": "c7b",
+      "from": "blackmagic_switcher.sdi_out_stage_display",
+      "to": "stage_display_tv.hdmi_in",
       "medium": "digital",
-      "protocol": "HDMI",
-      "notes": "Video only by design — sanctuary TVs display video only without TV audio.",
+      "protocol": "SDI → HDMI",
+      "viaDeviceId": "sdi_to_hdmi_converters",
+      "notes": "Video only by design — independent Blackmagic Switcher SDI output converted inline at the Center Front Stage Display / Confidence TV (TV3) for independent ProPresenter stage cues.",
       "domains": [
         "video"
       ]
@@ -1139,70 +1434,78 @@
     },
     {
       "id": "c11",
-      "from": "stage_mics.out_ch5",
-      "to": "stage_box.in_ch5",
+      "from": "dante_dynamic_mics.xlr_out",
+      "to": "yamaha_tio.in_vox",
       "medium": "analog",
       "protocol": "Analog Audio",
+      "notes": "Dynamic vocal mics (Vox 1–4, +48V OFF) → Dante StageBox IN 01–04 → TF1 CH 17–20.",
       "domains": [
         "audio"
       ]
     },
     {
       "id": "c12",
-      "from": "stage_mics.out_ch6",
-      "to": "stage_box.in_ch6",
+      "from": "dante_guitars.xlr_out",
+      "to": "yamaha_tio.in_acc",
       "medium": "analog",
       "protocol": "Analog Audio",
+      "notes": "Acoustic guitars (Acc 1–2) → Dante StageBox IN 05–06 → TF1 CH 21–22 (Acc 1 +48V ON; verify TF1 CH 22 SLOT 22 vs local INPUT 6).",
       "domains": [
         "audio"
       ]
     },
     {
       "id": "c13",
-      "from": "stage_mics.out_ch23_24",
-      "to": "stage_box.in_ch23",
+      "from": "dante_condenser_mics.xlr_out",
+      "to": "yamaha_tio.in_keys",
       "medium": "analog",
       "protocol": "Analog Audio",
+      "notes": "Grand Piano condenser mics (Key L/R, +48V ON required) → Dante StageBox IN 07–08 → TF1 CH 23–24.",
       "domains": [
         "audio"
       ]
     },
     {
       "id": "c14",
-      "from": "stage_mics.out_ch23_24",
-      "to": "stage_box.in_ch24",
+      "from": "direct_mics.xlr_out",
+      "to": "yamaha_tf1.direct_analog_in",
       "medium": "analog",
       "protocol": "Analog Audio",
+      "notes": "Direct wired stage mics bypassing Dante → TF1 local rear INPUT 11–12, 15–16 (CH 27 Vox 1, CH 28 Stg 1, CH 31 Stg 4, CH 32 Vox 2).",
       "domains": [
         "audio"
       ]
     },
     {
       "id": "c15",
-      "from": "stage_mics.out_ch17",
-      "to": "stage_box.in_ch17",
+      "from": "wireless_mics.rf_out",
+      "to": "wireless_receivers.rf_in",
       "medium": "analog",
-      "protocol": "Analog Audio",
+      "protocol": "RF Wireless",
+      "notes": "Analog wireless microphones (WL 1, RX 1, Rx 2, Rx 3) over RF to AV bench receivers.",
       "domains": [
         "audio"
       ]
     },
     {
       "id": "c16",
-      "from": "stage_mics.out_ch18",
-      "to": "stage_box.in_ch18",
+      "from": "wireless_receivers.xlr_out",
+      "to": "yamaha_tf1.wireless_analog_in",
       "medium": "analog",
       "protocol": "Analog Audio",
+      "notes": "Direct analog XLR from wireless receivers bypassing Dante → TF1 local rear INPUT 9–10, 13–14 (CH 25 WL 1, CH 26 RX 1, CH 29 Rx 2, CH 30 Rx 3).",
       "domains": [
         "audio"
       ]
     },
     {
       "id": "c17",
-      "from": "yamaha_tf1.st_l",
+      "from": "yamaha_tf1.matrix_3",
       "to": "main_amp.in",
-      "medium": "analog",
-      "protocol": "Analog Audio",
+      "medium": "ip",
+      "protocol": "IP (Dante Audio)",
+      "viaDeviceId": "yamaha_tio",
+      "notes": "TF1 MTRX 3 (Mono) returns over Dante to the same upstream Dante StageBox (OUT 06–08) in Front Rack to drive Main Amplifier (also mirrored on TF1 local OMNI OUT 14–16).",
       "domains": [
         "audio"
       ]
@@ -1210,9 +1513,43 @@
     {
       "id": "c18",
       "from": "main_amp.spk_out",
+      "to": "speakers_switch.amp_in",
+      "medium": "analog",
+      "protocol": "Speaker/Amp",
+      "notes": "Speaker-level feed from Front Rack Main Amplifier to the audience-right Speakers Switch panel.",
+      "domains": [
+        "audio"
+      ]
+    },
+    {
+      "id": "c18a",
+      "from": "speakers_switch.out_main",
       "to": "main_speakers.in",
       "medium": "analog",
       "protocol": "Speaker/Amp",
+      "notes": "Switched speaker feed to Main Sanctuary Left and Right speakers.",
+      "domains": [
+        "audio"
+      ]
+    },
+    {
+      "id": "c18b",
+      "from": "speakers_switch.out_backhall",
+      "to": "backhall_speakers.in",
+      "medium": "analog",
+      "protocol": "Speaker/Amp",
+      "notes": "Switched speaker feed to Backhall fill speakers.",
+      "domains": [
+        "audio"
+      ]
+    },
+    {
+      "id": "c18c",
+      "from": "speakers_switch.out_entrance",
+      "to": "entrance_hall_speakers.in",
+      "medium": "analog",
+      "protocol": "Speaker/Amp",
+      "notes": "Switched speaker feed to Entrance Hall / foyer speakers.",
       "domains": [
         "audio"
       ]
@@ -1221,8 +1558,10 @@
       "id": "c19",
       "from": "yamaha_tf1.aux_1",
       "to": "monitor_amp.in",
-      "medium": "analog",
-      "protocol": "Analog Audio",
+      "medium": "ip",
+      "protocol": "IP (Dante Audio)",
+      "viaDeviceId": "yamaha_tio",
+      "notes": "TF1 AUX 1 returns over Dante to the same upstream Dante StageBox (OUT 01) in Front Rack to drive AUX 1 Amp for Stage Floor Monitors.",
       "domains": [
         "audio"
       ]
@@ -1230,9 +1569,10 @@
     {
       "id": "c20",
       "from": "monitor_amp.spk_out",
-      "to": "stage_speakers.in",
+      "to": "stage_monitors.in",
       "medium": "analog",
       "protocol": "Speaker/Amp",
+      "notes": "Speaker-level feed from AUX 1 Amp to the two Stage Floor Monitors.",
       "domains": [
         "audio"
       ]
@@ -1244,7 +1584,7 @@
       "medium": "ip",
       "protocol": "IP (Dante Audio)",
       "viaDeviceId": "sanctuary_lan",
-      "notes": "Yamaha TF1 Matrix 1 Dante feed to OBS Studio over the Sanctuary Network Switch.",
+      "notes": "Yamaha TF1 Matrix 1 (stereo-paired with Matrix 2, fed by AUX 7/8 at 0.00 dB) Dante feed to OBS Studio:1 via Dante Via (x64) over the Sanctuary Network Switch.",
       "domains": [
         "audio"
       ]
@@ -1256,7 +1596,7 @@
       "medium": "ip",
       "protocol": "IP (Dante Audio)",
       "viaDeviceId": "sanctuary_lan",
-      "notes": "Yamaha TF1 Matrix 2 Dante feed to OBS Studio over the Sanctuary Network Switch.",
+      "notes": "Yamaha TF1 Matrix 2 (stereo-paired with Matrix 1, fed by AUX 7/8 at 0.00 dB) Dante feed to OBS Studio:2 via Dante Via (x64) over the Sanctuary Network Switch.",
       "domains": [
         "audio"
       ]
@@ -1269,13 +1609,12 @@
       "protocol": "RTMP",
       "domains": [
         "audio",
-        "video",
-        "stream"
+        "video"
       ]
     },
     {
       "id": "c24",
-      "from": "stage_box.dante_primary",
+      "from": "yamaha_tio.dante_primary",
       "to": "yamaha_tf1.dante_in",
       "medium": "ip",
       "protocol": "IP (Dante Audio)",
@@ -1283,6 +1622,28 @@
       "notes": "Yamaha Tio1608-D stage box Dante primary link to Yamaha TF1 over the Sanctuary Network Switch.",
       "domains": [
         "audio"
+      ]
+    },
+    {
+      "id": "c25",
+      "from": "sanctuary_cameras.video_out",
+      "to": "camera_switcher.in_cameras",
+      "medium": "digital",
+      "protocol": "HDMI",
+      "notes": "Provisional — two IP-based sanctuary PTZ cameras (Camera 1 & Camera 2) feeding Inputs 1–2 of the 4-input Camera Switcher (verify HDMI/SDI vs IP/NDI video transport on site).",
+      "domains": [
+        "video"
+      ]
+    },
+    {
+      "id": "c26",
+      "from": "camera_switcher.pgm_out",
+      "to": "obs_studio.magewell_in",
+      "medium": "digital",
+      "protocol": "HDMI",
+      "notes": "Provisional — switched camera program feed captured into OBS Studio via Magewell capture (verify internal PCIe capture card vs external USB HDMI capture dongle on site).",
+      "domains": [
+        "video"
       ]
     }
   ],
@@ -1292,9 +1653,7 @@
       "label": "All signals",
       "domains": [
         "audio",
-        "video",
-        "control",
-        "stream"
+        "video"
       ],
       "media": [
         "analog",
@@ -1343,9 +1702,7 @@
       "label": "Over IP (NDI + Dante)",
       "domains": [
         "audio",
-        "video",
-        "control",
-        "stream"
+        "video"
       ],
       "media": [
         "ip"
@@ -1361,18 +1718,19 @@
     ],
     "sourcesProcessed": [
       "CCIC-SV-Audio.drawio.pdf",
-      "Audio Layout (WIP) - Yong (text/placeholders only; images not rendered)",
+      "Audio Layout (WIP) - Yong (embedded TF1 Input/Output, Dante Controller Tx/Rx, Scene A07 Matrix 1/2, and OBS Dante Via screenshots)",
+      "Audio-Eq-Layout (sanctuary block diagram: Front Rack amps, Speakers Switch, Main L/R, Backhall, Entrance Hall, Wired & Wireless mics)",
+      "Streaming-Setup-OBS.png, CCIC-SV-Audio-Video.drawio, and OBSOverlay.png (Camera 1 & 2 -> Camera Controller + Switcher -> Magewell source in OBS)",
       "TF1 63-port JSON map (pasted)",
-      "User confirmations (Streaming PC USB audio to TF1 CH 1/2; Yamaha Tio1608-D stage box; Blackmagic Smart Videohub 12×12)"
+      "User confirmations (Streaming PC USB audio to TF1 CH 1/2; Yamaha Tio1608-D stage box; Blackmagic Smart Videohub 12×12; 5 audio input groups with 2-node wireless chain; Speakers Switch + AUX 1 Amp driving 2 Stage Floor Monitors; independent ProPresenter 2nd SDI Stage Display channel via Blackmagic to Center Front Stage Display / Confidence TV; 2 IP sanctuary cameras feeding OBS via 4-input switcher and Magewell PCIe or USB capture)"
     ],
-    "sourcesUnreadable": [
-      "Audio-Eq-Layout",
-      "Audio Layout (WIP) - Yong embedded screenshots"
-    ],
+    "sourcesUnreadable": [],
     "pendingConfirmations": [
-      "Verify stage_box exact channel patch list",
-      "Verify yamaha_tf1.aux_7 (Floor) vs aux_1 for monitor_amp",
-      "Verify Blackmagic SDI output assignments/fan-out to TVs"
+      "Verify TF1 CH 22 (Acc 2) Input Select (local INPUT 6 vs Dante StageBox IN 06 / SLOT 22)",
+      "Verify TF1 CH 3–16 (SLOT 3–16) Dante source (MC 1, TLK BK, Violin, bass, str egtr, KICK in/out)",
+      "Verify whether StageBox OUT 02–05 (AUX 2–5) or TF1 OMNI OUT 7 (Floor) have additional physical cables attached",
+      "Verify Blackmagic SDI output assignments/fan-out to TVs",
+      "Verify 2 IP sanctuary cameras (models, mounting positions, and HDMI/SDI vs IP/NDI video transport), 4-input Camera Switcher model, and whether Magewell capture into OBS is an internal PCIe card or external USB HDMI dongle"
     ]
   }
 }
