@@ -36,12 +36,13 @@ import {
   DEVICE_STARTER_TEMPLATES,
   getDeviceCategories,
   getDeviceCategoryLabel,
-  getDeviceCategoryShortLabel,
+  getLogicalCardSummary,
   getLogicalEntities,
   getPhysicalFloorPlanDevices,
   getPhysicalMarkerKind,
   isPhysicalFloorPlanDevice,
-  normalizeDeviceCategory
+  normalizeDeviceCategory,
+  wrapLogicalCardTitle
 } from "./configuration-model.js";
 
 const PHYSICAL_VIEWBOX_MARGIN = 4;
@@ -2243,6 +2244,17 @@ function renderLogicalScene(workspace) {
       .map((connection) => connection.viaDeviceId)
   );
 
+  const renderQuantityBadge = (qty, baselineY) => {
+    if (!(qty > 1)) return "";
+    const text = `×${qty}`;
+    const pillW = qty >= 10 ? 28 : 24;
+    const rightX = 85;
+    return `<g class="svg-quantity-pill">
+      <rect x="${rightX - pillW}" y="${(baselineY - 11.5).toFixed(1)}" width="${pillW}" height="16" rx="8"></rect>
+      <text x="${(rightX - pillW / 2).toFixed(1)}" y="${baselineY}">${escapeHtml(text)}</text>
+    </g>`;
+  };
+
   const nodes = topLevelEntities.map((device) => {
     const position = state.logicalPositions[device.id];
     const hostedApps = hostedAppsByHost.get(device.id) ?? [];
@@ -2255,9 +2267,7 @@ function renderLogicalScene(workspace) {
     );
     const related = isEntityRelated(device.id) || hostedApps.some((app) => isEntityRelated(app.id));
     const faded = state.traceConnectionIds.size && !related && !selected && !viaRelated && !anyAppSelected;
-    const ports = device.ports.slice(0, 3).map((port) => port.label).join(" · ");
-    const quantity = device.quantity > 1 ? `<text class="svg-quantity" x="78" y="-25">×${device.quantity}</text>` : "";
-    const nodeType = device.entityType === "device" ? getDeviceCategoryShortLabel(device.category) : titleCase(device.entityType);
+    const categoryLabel = device.entityType === "device" ? getDeviceCategoryLabel(device.category) : titleCase(device.entityType);
     const inlineConverter = device.entityType === "device" && device.category === "converter";
     if (inlineConverter) {
       const tag = converterConversionTag(device);
@@ -2272,37 +2282,66 @@ function renderLogicalScene(workspace) {
     if (hostedApps.length > 0) {
       const box = getLogicalNodeBox(device, hostedApps.length);
       const topY = -box.height / 2;
+      const hostSummary = getLogicalCardSummary(device, visibleConnections);
+      const hostRightBadge = device.quantity > 1
+        ? renderQuantityBadge(device.quantity, topY + 21)
+        : hostSummary
+          ? (() => {
+            const label = truncate(hostSummary, 14);
+            const pillW = Math.min(82, Math.max(44, Math.round(label.length * 5.2 + 12)));
+            const rightX = 85;
+            return `<g class="host-signal-pill">
+              <rect x="${rightX - pillW}" y="${topY + 10}" width="${pillW}" height="15" rx="7.5"></rect>
+              <text x="${(rightX - pillW / 2).toFixed(1)}" y="${topY + 20.5}">${escapeHtml(label)}</text>
+            </g>`;
+          })()
+          : "";
       const appBands = hostedApps.map((app, index) => {
         const appTop = topY + 57 + index * 54;
         const appSelected = isCanvasObjectSelected("device", app.id) || state.selectedDeviceId === app.id;
         const appFaded = state.traceConnectionIds.size && !isEntityRelated(app.id) && !appSelected;
-        const appPorts = app.ports.slice(0, 3).map((port) => port.label).join(" · ");
+        const appSummary = getLogicalCardSummary(app, visibleConnections);
         return `<g class="hosted-app-band ${appSelected ? "selected-app" : ""} ${appFaded ? "faded" : ""}" data-device-id="${escapeHtml(app.id)}" data-host-device-id="${escapeHtml(device.id)}" transform="translate(0 ${appTop})" tabindex="-1" role="button" aria-label="${escapeHtml(`${app.name} · application on ${device.name}`)}">
           <rect class="hosted-app-rect" x="-86" y="0" width="172" height="50" rx="9"></rect>
           <rect class="hosted-app-tag-bg" x="-78" y="9" width="28" height="14" rx="4"></rect>
           <text class="hosted-app-tag" x="-64" y="19">APP</text>
           <text class="hosted-app-name" x="-44" y="21">${escapeHtml(truncate(app.name, 19))}</text>
-          <text class="hosted-app-ports" x="-78" y="39">${escapeHtml(truncate(appPorts || "No ports configured", 27))}</text>
+          <text class="hosted-app-ports" x="-78" y="39">${escapeHtml(truncate(appSummary || `${app.ports.length} ports`, 28))}</text>
           <title>${escapeHtml(`${app.name} · Application · hosted on ${device.name} · ${app.ports.length} ports`)}${app.notes ? ` · ${escapeHtml(app.notes)}` : ""}</title>
         </g>`;
       }).join("");
-      return `<g class="device-node host-card lane-${nodeLane} ${selected ? "selected-node" : ""} ${faded ? "faded" : ""}" data-device-id="${escapeHtml(device.id)}" data-compound-host="true" transform="translate(${position.x} ${position.y})" tabindex="-1" role="button" aria-label="${escapeHtml(`${device.name} · hosts ${hostedApps.map((app) => app.name).join(", ")}`)}">
+      return `<g class="device-node host-card lane-${nodeLane} ${selected ? "selected-node" : ""} ${faded ? "faded" : ""}" data-device-id="${escapeHtml(device.id)}" data-compound-host="true" transform="translate(${position.x} ${position.y})" tabindex="-1" role="button" aria-label="${escapeHtml(`${device.name} · ${categoryLabel} · hosts ${hostedApps.map((app) => app.name).join(", ")}`)}">
         <rect class="node-card host-card-shell" x="-96" y="${topY}" width="${box.width}" height="${box.height}" rx="13"></rect>
-        <circle class="node-category" cx="-78" cy="${topY + 20}" r="5"></circle>
-        <text class="node-category-label" x="-67" y="${topY + 24}">${escapeHtml(truncate(`${nodeType} · ${device.logicalLocation}`, 26))}</text>
-        <text class="node-name" x="-83" y="${topY + 44}">${escapeHtml(truncate(device.name, 24))}</text>
-        <title>${escapeHtml(`${device.name} · ${device.zone} · ${device.ports.length} ports · hosts ${hostedApps.map((app) => app.name).join(", ")}`)}${device.notes ? ` · ${escapeHtml(device.notes)}` : ""}</title>
+        <rect class="node-accent-bar" x="-89" y="${topY + 10}" width="3.5" height="36" rx="1.75"></rect>
+        <text class="node-zone-label" x="-78" y="${topY + 21}">${escapeHtml(truncate(device.logicalLocation, hostSummary ? 15 : 22))}</text>
+        ${hostRightBadge}
+        <text class="node-name" x="-78" y="${topY + 42}">${escapeHtml(truncate(device.name, 23))}</text>
+        <title>${escapeHtml(`${device.name} · ${categoryLabel} · ${device.zone}${device.model ? ` · ${device.model}` : ""} · ${device.ports.length} ports · hosts ${hostedApps.map((app) => app.name).join(", ")}`)}${device.notes ? ` · ${escapeHtml(device.notes)}` : ""}</title>
         ${appBands}
       </g>`;
     }
-    return `<g class="device-node lane-${nodeLane} ${device.entityType === "device" ? "" : "software-node"} ${selected ? "selected-node" : ""} ${viaRelated ? "via-related-node" : ""} ${faded ? "faded" : ""}" data-device-id="${escapeHtml(device.id)}" transform="translate(${position.x} ${position.y})" tabindex="-1" role="button" aria-label="${escapeHtml(device.name)}">
+    const summary = getLogicalCardSummary(device, visibleConnections);
+    const titleLines = wrapLogicalCardTitle(device.name, 23, 2);
+    const twoLineTitle = titleLines.length > 1;
+    const zoneY = summary ? (twoLineTitle ? -24 : -21) : (twoLineTitle ? -17 : -11);
+    const titleY1 = summary ? (twoLineTitle ? -6 : 3) : (twoLineTitle ? 5 : 14);
+    const titleY2 = summary ? 10 : 22;
+    const summaryY = twoLineTitle ? 29 : 26;
+    const titleMarkup = twoLineTitle
+      ? `<text class="node-name node-name-compact" x="-78" y="${titleY1}">${escapeHtml(titleLines[0])}</text>
+      <text class="node-name node-name-compact" x="-78" y="${titleY2}">${escapeHtml(titleLines[1])}</text>`
+      : `<text class="node-name" x="-78" y="${titleY1}">${escapeHtml(titleLines[0])}</text>`;
+    const summaryMarkup = summary
+      ? `<text class="node-summary" x="-78" y="${summaryY}">${escapeHtml(truncate(summary, 28))}</text>`
+      : "";
+    return `<g class="device-node lane-${nodeLane} ${device.entityType === "device" ? "" : "software-node"} ${selected ? "selected-node" : ""} ${viaRelated ? "via-related-node" : ""} ${faded ? "faded" : ""}" data-device-id="${escapeHtml(device.id)}" transform="translate(${position.x} ${position.y})" tabindex="-1" role="button" aria-label="${escapeHtml(`${device.name} · ${categoryLabel}`)}">
       <rect class="node-card" x="-96" y="-43" width="192" height="86" rx="13"></rect>
-      <circle class="node-category" cx="-78" cy="-19" r="5"></circle>
-      <text class="node-category-label" x="-67" y="-15">${escapeHtml(truncate(`${nodeType} · ${device.logicalLocation}`, 26))}</text>
-      ${quantity}
-      <text class="node-name" x="-83" y="7">${escapeHtml(truncate(device.name, 24))}</text>
-      <text class="node-ports" x="-83" y="27">${escapeHtml(truncate(ports || "No ports configured", 29))}</text>
-      <title>${escapeHtml(`${device.name} · ${device.zone} · ${device.ports.length} ports`)}${device.notes ? ` · ${escapeHtml(device.notes)}` : ""}</title>
+      <rect class="node-accent-bar" x="-89" y="-33" width="3.5" height="66" rx="1.75"></rect>
+      <text class="node-zone-label" x="-78" y="${zoneY}">${escapeHtml(truncate(device.logicalLocation, device.quantity > 1 ? 18 : 24))}</text>
+      ${renderQuantityBadge(device.quantity, zoneY)}
+      ${titleMarkup}
+      ${summaryMarkup}
+      <title>${escapeHtml(`${device.name} · ${categoryLabel} · ${device.zone}${device.model ? ` · ${device.model}` : ""}${device.quantity > 1 ? ` · Qty ${device.quantity}` : ""} · ${device.ports.length} ports`)}${device.notes ? ` · ${escapeHtml(device.notes)}` : ""}</title>
     </g>`;
   }).join("");
 

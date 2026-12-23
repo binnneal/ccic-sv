@@ -30,7 +30,7 @@ Defined structurally by [setup.schema.json](../configuration/setup.schema.json) 
 
 ### 2.2 Physical Device Groups (`devices[]`)
 - Required fields: `id` (globally unique), `name`, `zone` (must exist in `site.zones`), `category` (valid non-empty slug `^[a-z0-9][a-z0-9_-]*$`, and present in `site.deviceTypes` when configured), `ports[]`.
-- Optional fields: `model`, `quantity` (positive integer ≥ 1 for interchangeable grouped units; omitted when unrecorded; never expand into per-unit IDs), `notes`.
+- Optional fields: `model`, `quantity` (positive integer ≥ 1 for interchangeable grouped units; omitted when unrecorded; never expand into per-unit IDs), `logicalOnly`, `summary` (optional concise operational callout overriding the auto-derived Logical card footer), `notes`.
 - Starter default `category` values (paired with volunteer-friendly UI labels): `computer` (**Computer / PC**), `microphone` (**Mic / Audio Input**), `camera` (**Camera**), `stage_box` (**Stage Box (I/O)**), `mixer` (**Audio Mixer**), `amplifier` (**Amplifier**), `speaker` (**Speaker**), `video_switcher` (**Video Switcher**), `display` (**Display / TV**), `converter` (**Signal Converter**), `network` (**Network Switch**). Maintainers can define new types or rename existing types in single-device or batch edit; renaming an existing type updates `site.deviceTypes` and every device using that type atomically.
 - **Device duplication rule:** Replicating an existing device copies its metadata (`category`, `zone`, `model`, `quantity`, `logicalOnly`, `notes`) and deep-copies its `ports[]` into an editable new-device draft with a unique `id` and incremented `name`; it must never copy `connections[]` or hosted `softwareEndpoints[]`.
 - **Converter rule:** Inline `converter` devices use `"Inline"` directly as their canonical `zone` in the data model (with `"Inline"` included in `site.zones`), while retaining optional floor-plan placement coordinates in `physical-layout.json`.
@@ -38,7 +38,7 @@ Defined structurally by [setup.schema.json](../configuration/setup.schema.json) 
 ### 2.3 Software & Service Endpoints (`softwareEndpoints[]`)
 Stored separately from physical inventory so inventory counts, physical floor plans, and batch edits apply only to physical devices.
 - Required fields: `id` (globally unique across both `devices` and `softwareEndpoints`), `name`, `kind` (`application` | `service`), `ports[]`.
-- Optional: `notes`.
+- Optional: `summary` (optional concise operational callout for the Logical card), `notes`.
 - **Application (`kind: "application"`):**
   - Must specify `hostDeviceId` referencing an existing physical device.
   - Every application port must specify `hostPortId` referencing an existing port on that host device.

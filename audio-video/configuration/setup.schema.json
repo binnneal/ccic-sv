@@ -86,6 +86,10 @@
             "type": "boolean",
             "description": "When true, this device record is logical-only and omitted from the Physical floor plan."
           },
+          "summary": {
+            "type": "string",
+            "description": "Optional concise operational callout displayed on the Logical diagram card."
+          },
           "notes": {
             "type": "string"
           },
@@ -167,6 +171,10 @@
           },
           "zone": {
             "type": "string"
+          },
+          "summary": {
+            "type": "string",
+            "description": "Optional concise operational callout displayed on the Logical diagram card."
           },
           "notes": {
             "type": "string"

@@ -1012,7 +1012,7 @@
     },
     {
       "id": "main_amp",
-      "name": "Main Amplifier (Front Rack)",
+      "name": "Main Amplifier",
       "zone": "Front Rack",
       "category": "amplifier",
       "notes": "Located in Front Rack alongside Dante StageBox and AUX 1 Amp. Fed by TF1 MTRX 3 via Dante StageBox OUT 06–08 and drives Main L/R, Backhall, and Entrance Hall speakers through the sanctuary Speakers Switch.",

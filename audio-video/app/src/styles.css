@@ -465,9 +465,9 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: none;
 .lane-audio .swimlane-header-divider { stroke: #d1c3eb; }
 .lane-audio .swimlane-header-label circle { fill: #7c58a6; }
 .lane-audio .swimlane-header-label text { fill: #4a356e; }
-.device-node.lane-video .node-category { fill: #3f6ea6; }
-.device-node.lane-stream .node-category { fill: #2c8374; }
-.device-node.lane-audio .node-category { fill: #7c58a6; }
+.device-node.lane-video .node-accent-bar { fill: #3f6ea6; }
+.device-node.lane-stream .node-accent-bar { fill: #2c8374; }
+.device-node.lane-audio .node-accent-bar { fill: #7c58a6; }
 .wire-hit { fill: none; stroke: transparent; stroke-width: 14; cursor: pointer; }
 .wire-group { cursor: pointer; }
 .wire-group.faded, .device-node.faded { opacity: 0.16; }
@@ -529,11 +529,19 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: none;
 .converter-node-glyph { fill: #696352; font: 700 16px var(--font-ui); text-anchor: middle; }
 .converter-node-label { fill: #46534c; font: 700 10px var(--font-ui); text-anchor: middle; }
 .converter-node.selected-node .converter-node-disc { fill: #f4edda; stroke: #8a784c; stroke-width: 2.2; }
-.node-category { fill: #46866f; }
-.node-category-label { fill: #57665e; font: 600 10.5px var(--font-ui); }
-.node-name { fill: #22332b; font: 700 13.5px var(--font-heading); }
-.node-ports { fill: #5c6a62; font: 11px var(--font-ui); }
-.svg-quantity { fill: #3f6a50; font: 700 11px var(--font-ui); text-anchor: end; }
+.node-accent-bar { fill: #46866f; }
+.node-zone-label { fill: #627169; font: 600 10px var(--font-ui); letter-spacing: 0.15px; }
+.node-name { fill: #1f3028; font: 700 13.5px var(--font-heading); }
+.node-name-compact { font: 700 12.5px var(--font-heading); }
+.node-summary { fill: #4c5c54; font: 500 10.5px var(--font-ui); }
+.svg-quantity-pill rect { fill: #eaf3ef; stroke: #c5ddd3; stroke-width: 1; }
+.svg-quantity-pill text { fill: #255a49; font: 700 9.5px var(--font-ui); text-anchor: middle; }
+.device-node.lane-video .svg-quantity-pill rect { fill: #edf3fa; stroke: #c6d8ec; }
+.device-node.lane-video .svg-quantity-pill text { fill: #29527e; }
+.device-node.lane-audio .svg-quantity-pill rect { fill: #f3effa; stroke: #d7c9eb; }
+.device-node.lane-audio .svg-quantity-pill text { fill: #523978; }
+.host-signal-pill rect { fill: #edf5ea; stroke: #c5dcc0; stroke-width: 1; }
+.host-signal-pill text { fill: #356025; font: 700 8.5px var(--font-ui); text-anchor: middle; }
 .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 14px; border-top: 1px solid #eaece6; }
 .legend-item { display: inline-flex; align-items: center; gap: 6px; color: #4a5951; font-size: 11.5px; font-weight: 500; }
 .legend-transport { margin-left: auto; padding: 2px 8px; border: 1px solid #d4e4de; border-radius: 12px; background: #f2f8f6; color: #245348; }

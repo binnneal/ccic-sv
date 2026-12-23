@@ -206,6 +206,7 @@ export function createDuplicateDeviceDraft(setup, sourceDeviceId) {
   if (source.model) draft.model = source.model;
   if (source.quantity !== undefined) draft.quantity = source.quantity;
   if (source.logicalOnly === true) draft.logicalOnly = true;
+  if (source.summary) draft.summary = source.summary;
   if (source.notes) draft.notes = source.notes;
   return draft;
 }

@@ -37,10 +37,12 @@ import {
   DEVICE_STARTER_TEMPLATES,
   getDeviceCategories,
   getDeviceCategoryLabel,
+  getLogicalCardSummary,
   getLogicalEntities,
   getPhysicalFloorPlanDevices,
   getPhysicalMarkerKind,
-  isPhysicalFloorPlanDevice
+  isPhysicalFloorPlanDevice,
+  wrapLogicalCardTitle
 } from "../src/configuration-model.js";
 
 const [setupText, schemaText, logicalText, physicalText] = await Promise.all([
@@ -1108,7 +1110,7 @@ test("device duplication copies metadata and ports with smart numbering without 
   // Copy existing unnumbered device -> "(Copy)" suffix and unique ID
   const dupAmp = createDuplicateDeviceDraft(setup, "main_amp");
   assert.equal(dupAmp.id, "main_amp_2");
-  assert.equal(dupAmp.name, "Main Amplifier (Front Rack) (Copy)");
+  assert.equal(dupAmp.name, "Main Amplifier (Copy)");
   assert.equal(dupAmp.category, "amplifier");
   assert.equal(dupAmp.zone, "Front Rack");
   assert.deepEqual(dupAmp.ports, setup.devices.find((d) => d.id === "main_amp").ports);
@@ -1127,7 +1129,7 @@ test("device duplication copies metadata and ports with smart numbering without 
   // Duplicating a "(Copy)" increments to "(Copy 2)" and unique ID
   const dupAmpAgain = createDuplicateDeviceDraft(withDup, "main_amp_2");
   assert.equal(dupAmpAgain.id, "main_amp_3");
-  assert.equal(dupAmpAgain.name, "Main Amplifier (Front Rack) (Copy 2)");
+  assert.equal(dupAmpAgain.name, "Main Amplifier (Copy 2)");
 
   // Smart trailing number increment (e.g., Wireless Mic 1 -> Wireless Mic 2 -> skips taken 2 -> Wireless Mic 3)
   const micSetup = structuredClone(setup);
@@ -1164,4 +1166,59 @@ test("device duplication copies metadata and ports with smart numbering without 
     });
     assert.deepEqual(validateSetupData(candidateSetup, schema), []);
   }
+});
+
+test("logical card summaries surface channels, +48V, model, active I/O, optional override, and clean 2-line titles", () => {
+  const entities = new Map(getLogicalEntities(setup).map((entity) => [entity.id, entity]));
+  const summaryOf = (id) => getLogicalCardSummary(entities.get(id), setup.connections);
+
+  assert.equal(summaryOf("stage_laptop"), "HDMI (A/V)");
+  assert.equal(summaryOf("propresenter_app"), "SDI → SDI ×2, NDI");
+  assert.equal(summaryOf("blackmagic_switcher"), "SDI ×2 → SDI ×2");
+  assert.equal(summaryOf("sanctuary_cameras"), "HDMI out");
+  assert.equal(summaryOf("camera_switcher"), "HDMI → HDMI");
+  assert.equal(summaryOf("obs_pc"), "CH 1/2 · USB");
+  assert.equal(summaryOf("obs_studio"), "NDI, Dante, HDMI → RTMP");
+  assert.equal(summaryOf("youtube_studio"), "RTMP ingest");
+  assert.equal(summaryOf("dante_dynamic_mics"), "IN 01–04 · Analog");
+  assert.equal(summaryOf("dante_condenser_mics"), "IN 07–08 · +48V");
+  assert.equal(summaryOf("dante_guitars"), "IN 05–06 · Analog");
+  assert.equal(summaryOf("direct_mics"), "INPUT 11–12, 15–16");
+  assert.equal(summaryOf("wireless_mics"), "WL1, RX1–3 · RF");
+  assert.equal(summaryOf("wireless_receivers"), "RF → Analog");
+  assert.equal(summaryOf("yamaha_tio"), "Tio1608-D · Analog → Dante");
+  assert.equal(summaryOf("yamaha_tf1"), "USB, Analog, Dante → Dante");
+  assert.equal(summaryOf("main_amp"), "Analog → Speaker");
+  assert.equal(summaryOf("speakers_switch"), "Speaker · 1 → 3 out");
+
+  // Single-input leaf sinks suppress redundant "HDMI In" / "Speaker In" noise
+  assert.equal(summaryOf("sanctuary_tvs"), "");
+  assert.equal(summaryOf("stage_display_tv"), "");
+  assert.equal(summaryOf("main_speakers"), "");
+  assert.equal(summaryOf("stage_monitors"), "");
+
+  // Optional summary override takes priority and validates against setup.schema.json
+  const customSetup = structuredClone(setup);
+  customSetup.devices.find((d) => d.id === "blackmagic_switcher").summary = "Smart Videohub 12×12 · 2 SDI";
+  customSetup.softwareEndpoints.find((s) => s.id === "obs_studio").summary = "Main Stream Mixer";
+  assert.deepEqual(validateSetupData(customSetup, schema), []);
+  assert.equal(
+    getLogicalCardSummary(customSetup.devices.find((d) => d.id === "blackmagic_switcher"), customSetup.connections),
+    "Smart Videohub 12×12 · 2 SDI"
+  );
+
+  // Long titles wrap cleanly across 2 lines without mid-word clipping
+  assert.deepEqual(wrapLogicalCardTitle("Stage Display / Confidence TV", 23, 2), [
+    "Stage Display /",
+    "Confidence TV"
+  ]);
+  assert.deepEqual(wrapLogicalCardTitle("Yamaha TF1 Digital Mixing Console", 23, 2), [
+    "Yamaha TF1 Digital",
+    "Mixing Console"
+  ]);
+  assert.deepEqual(wrapLogicalCardTitle("Camera Switcher (4-Input)", 23, 2), [
+    "Camera Switcher",
+    "(4-Input)"
+  ]);
+  assert.deepEqual(wrapLogicalCardTitle("Blackmagic Switcher", 23, 2), ["Blackmagic Switcher"]);
 });
