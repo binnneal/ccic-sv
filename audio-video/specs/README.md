@@ -21,12 +21,35 @@ The application runs in two distinct modes from the same codebase (`audio-video/
 | **Public Static Viewer** | **GitHub Pages** (<https://binnneal.github.io/ccic-sv/>) | Browse Physical, Logical, and Device views; filter, search, trace signals, drag temporarily to inspect, export layout JSON, reset defaults. | Read-only static bundle built from `main` via `.github/workflows/deploy-pages.yml` (runs tests, config validation, Vite build, and Pages deploy). No backend service required. |
 | **Local Editor** | Maintainer's local machine (`127.0.0.1` via `npm run dev`) | All viewer features plus CRUD for devices/ports, batch inventory edits, physical zone, passive-object & placement editing, logical DAG persistence, local diff inspection, and explicit config-only PR creation. | Reads and writes only the repository's three configuration JSON files over loopback. Never commits, pushes, or discards changes automatically. |
 
+### System Architecture & Dual-Mode Data Flow
+
+```mermaid
+flowchart TD
+  repo["Git Repo (JSON Configs + App)"]
+
+  subgraph publicPath["Public Viewer (Read-Only)"]
+    ci["GitHub Actions (test · validate · build)"]
+    pages["GitHub Pages Viewer"]
+    ci --> pages
+  end
+
+  subgraph localPath["Local Editor (127.0.0.1)"]
+    editor["Local Editor + API"]
+    pr["Config-Only PR Helper"]
+    editor -- "submit" --> pr
+  end
+
+  repo -- "push main" --> ci
+  repo <--> editor
+  pr -- "PR" --> repo
+```
+
 ## 3. Personas & Core Use Cases
 
 | Persona | Primary Mode | Core Use Cases | Related CUJs |
 | --- | --- | --- | --- |
-| **AV Volunteer / Operator** | Public Viewer (GitHub Pages) | Trace audio/video/control/stream signal paths during service setup or troubleshooting; locate equipment on the sanctuary floor plan; inspect channel patches and notes; follow Sunday service runbooks, scene transitions, and setup/shutdown/troubleshooting SOPs (Phase 2). | [CUJ-1](cujs.md#cuj-1-trace-and-inspect-signal-paths), [CUJ-2](cujs.md#cuj-2-locate-equipment-on-the-floor-plan), [CUJ-8](cujs.md#cuj-8-execute-a-sunday-service-runbook-and-scene-transitions), [CUJ-9](cujs.md#cuj-9-run-a-setup-shutdown-or-troubleshooting-sop) |
-| **AV System Maintainer** | Local Editor | Maintain physical inventory and ports (individually or in batch); update physical zones, passive room/stage objects (e.g., Piano, Drum Set), and device placements; adjust logical DAG layout; author validated Roles, Scenes, Transitions, SOPs, and Runbooks (Phase 2); save locally and submit validated config-only PRs. | [CUJ-3](cujs.md#cuj-3-browse-filter-and-batch-edit-device-inventory), [CUJ-4](cujs.md#cuj-4-create-edit-rename-or-remove-devices-and-ports), [CUJ-5](cujs.md#cuj-5-maintain-physical-zones-passive-objects-and-placements), [CUJ-6](cujs.md#cuj-6-arrange-and-persist-logical-signal-flow-layout), [CUJ-7](cujs.md#cuj-7-save-locally-review-diff-and-submit-a-config-only-pr), [CUJ-10](cujs.md#cuj-10-author-validate-and-submit-sops-scenes-and-runbooks) |
+| **AV Volunteer / Operator** | Public Viewer (GitHub Pages) | Trace audio and video signal paths during service setup or troubleshooting; locate equipment on the sanctuary floor plan (with on-demand immediate wiring); inspect channel patches and notes; follow Sunday service runbooks, scene transitions, and setup/shutdown/troubleshooting SOPs (Phase 2). | [CUJ-1](cujs.md#cuj-1-trace-and-inspect-signal-paths), [CUJ-2](cujs.md#cuj-2-locate-equipment-on-the-floor-plan), [CUJ-8](cujs.md#cuj-8-execute-a-sunday-service-runbook-and-scene-transitions), [CUJ-9](cujs.md#cuj-9-run-a-setup-shutdown-or-troubleshooting-sop) |
+| **AV System Maintainer** | Local Editor | Maintain physical inventory and ports (individually or in opt-in batch edit); update physical zones (including exterior zones), passive room/stage objects (e.g., Piano, Drum Set), and device placements; adjust logical DAG layout; author validated Roles, Scenes, Transitions, SOPs, and Runbooks (Phase 2); save locally and submit validated config-only PRs. | [CUJ-3](cujs.md#cuj-3-browse-filter-and-batch-edit-device-inventory), [CUJ-4](cujs.md#cuj-4-create-duplicate-edit-rename-or-remove-devices-and-ports), [CUJ-5](cujs.md#cuj-5-maintain-physical-zones-passive-objects-and-placements), [CUJ-6](cujs.md#cuj-6-arrange-and-persist-logical-signal-flow-layout), [CUJ-7](cujs.md#cuj-7-save-locally-review-diff-and-submit-a-config-only-pr), [CUJ-10](cujs.md#cuj-10-author-validate-and-submit-sops-scenes-and-runbooks) |
 | **PR Reviewer / CI** | GitHub Actions & PRs | Automatically validate JSON Schema, cross-references, layout containment, and DAG flow on every pull request; review clean, config-only JSON diffs before merging to `main` and deploying to GitHub Pages. | [Data Model & Validation](data-model.md#6-validation-atomicity-and-ci-contract), [CUJ-7](cujs.md#cuj-7-save-locally-review-diff-and-submit-a-config-only-pr) |
 
 ## 4. Design & Security Principles
@@ -51,6 +74,18 @@ The application runs in two distinct modes from the same codebase (`audio-video/
 | Operational SOPs, Sunday Service Scenarios, Scene Transitions & Runbooks (`operations.json`) | Phase 2 | Domain requirements specified in [Operations Specification](operations-spec.md); zero-backend static viewer + local authoring & config-only PRs. |
 | Read-only live equipment/software audit & GitHub PR sync | Phase 3A | Queries local gear/software (TF1, OBS, ProPresenter, Blackmagic) read-only to detect drift against committed JSON and propose validated config-only PRs; never writes to live hardware. |
 | Optional live show control / cue recall | Phase 3B | Future opt-in local control built on audited Phase 3A bindings; never exposed on GitHub Pages. |
+
+### Overall Program Plan
+
+```mermaid
+flowchart TD
+  p1["Phase 1 (Done): Wiring Viewer, Local Editor & PRs"]
+  p2["Phase 2 (Next): SOPs, Scenes, Transitions & Runbooks"]
+  p3a["Phase 3A (Future): Read-Only Gear Audit & Drift PRs"]
+  p3b["Phase 3B (Future): Opt-In Local Cue Control"]
+
+  p1 --> p2 --> p3a --> p3b
+```
 
 ## 6. Specification Index
 

@@ -17,6 +17,24 @@ All maintained configuration lives in `audio-video/configuration/` and separates
 | `setup.schema.json` | JSON Schema 2020-12 structural definition for `ccic-sv-setup.json`. | No (schema change is a code/spec PR) |
 | `operations.schema.json` *(Phase 2)* | JSON Schema 2020-12 structural definition for `operations.json`. | No (schema change is a code/spec PR) |
 
+### Configuration & Cross-Reference Architecture
+
+```mermaid
+flowchart TD
+  setupSchema["setup.schema.json"]
+  setup["ccic-sv-setup.json (Topology)"]
+  logical["logical-layout.json"]
+  physical["physical-layout.json"]
+  ops["operations.json (Phase 2)"]
+  opsSchema["operations.schema.json"]
+
+  setupSchema -. "validates" .-> setup
+  logical -- "entity IDs" --> setup
+  physical -- "physical IDs" --> setup
+  ops -- "entity/port/conn IDs" --> setup
+  opsSchema -. "validates" .-> ops
+```
+
 ---
 
 ## 2. Canonical Topology Model (`ccic-sv-setup.json`)
@@ -32,8 +50,8 @@ Defined structurally by [setup.schema.json](../configuration/setup.schema.json) 
 - Required fields: `id` (globally unique), `name`, `zone` (must exist in `site.zones`), `category` (valid non-empty slug `^[a-z0-9][a-z0-9_-]*$`, and present in `site.deviceTypes` when configured), `ports[]`.
 - Optional fields: `model`, `quantity` (positive integer ≥ 1 for interchangeable grouped units; omitted when unrecorded; never expand into per-unit IDs), `logicalOnly`, `summary` (optional concise operational callout overriding the auto-derived Logical card footer), `notes`.
 - Starter default `category` values (paired with volunteer-friendly UI labels): `computer` (**Computer / PC**), `microphone` (**Mic / Audio Input**), `camera` (**Camera**), `stage_box` (**Stage Box (I/O)**), `mixer` (**Audio Mixer**), `amplifier` (**Amplifier**), `speaker` (**Speaker**), `video_switcher` (**Video Switcher**), `display` (**Display / TV**), `converter` (**Signal Converter**), `network` (**Network Switch**). Maintainers can define new types or rename existing types in single-device or batch edit; renaming an existing type updates `site.deviceTypes` and every device using that type atomically.
-- **Device duplication rule:** Replicating an existing device copies its metadata (`category`, `zone`, `model`, `quantity`, `logicalOnly`, `notes`) and deep-copies its `ports[]` into an editable new-device draft with a unique `id` and incremented `name`; it must never copy `connections[]` or hosted `softwareEndpoints[]`.
-- **Converter rule:** Inline `converter` devices use `"Inline"` directly as their canonical `zone` in the data model (with `"Inline"` included in `site.zones`), while retaining optional floor-plan placement coordinates in `physical-layout.json`.
+- **Device duplication rule:** Replicating an existing device copies its metadata (`category`, `zone`, `model`, `quantity`, `logicalOnly`, `summary`, `notes`) and deep-copies its `ports[]` into an editable new-device draft with a unique `id` and incremented `name`; it must never copy `connections[]` or hosted `softwareEndpoints[]`.
+- **Converter rule:** Inline `converter` devices use `"Inline"` directly as their canonical `zone` in the data model (with `"Inline"` included in `site.zones`), are referenced via `viaDeviceId` on logical connections to render clickable wire medallions (`↔`), and are excluded from `physical-layout.json` floor-plan placements.
 
 ### 2.3 Software & Service Endpoints (`softwareEndpoints[]`)
 Stored separately from physical inventory so inventory counts, physical floor plans, and batch edits apply only to physical devices.
@@ -58,7 +76,7 @@ Explicitly defined on each physical device and software endpoint:
   - Required: `id` (unique), `from` (`<entityId>.<portId>`), `to` (`<entityId>.<portId>`), `domains[]` (non-empty unique subset of `audio`, `video`), `medium` (`analog` | `digital` | `ip`), `protocol`.
   - Optional: `viaDeviceId` (existing physical transport device such as an L2 network switch carrying the logical signal without appearing as an inline logical hop), `status` (`active` default, `muted`, `spare`, `planned`), `notes`.
   - Connections may terminate at either physical devices or software endpoints and may carry multiple domains (e.g., HDMI, NDI A/V, or RTMP tagged `audio`, `video`).
-- **View presets (`views[]`):** Named filter presets (`id`, `label`, `domains[]`, `media[]`, optional `highlightDeviceIds[]`) stored with the configuration separately from layout metadata. Default starter presets include **All signals**, **Audio + Video**, **Audio only**, and **Video only**.
+- **View presets (`views[]`):** Optional named filter presets (`id`, `label`, `domains[]`, `media[]`, optional `highlightDeviceIds[]`) stored with the configuration separately from layout metadata (e.g., **All signals**, **Audio + Video**, **Video Only**, **Audio Only**, **Over IP (NDI + Dante)**). The simplified UI toolbars expose **Domains** checkboxes (`Audio`, `Video`) rather than a separate preset dropdown.
 
 ### 2.6 Provenance Metadata (`ingestionMetadata`)
 - Optional top-level metadata recording `sourceOfTruthPrecedence`, `sourcesProcessed`, `sourcesUnreadable`, and `pendingConfirmations`.
@@ -70,6 +88,7 @@ Explicitly defined on each physical device and software endpoint:
 
 - Fields: `layoutVersion`, `siteId`, `layoutType` (`"logical"`), `flowDirection` (`"left-to-right"` | `"top-to-bottom"`), `coordinateSystem` (`units: "diagram"`, `origin: "top-left"`, `xAxis: "right"`, `yAxis: "down"`), `canvas` (`{ width, height }`), `positions` (map of `<entityId>` → `{ x, y }`).
 - **Entity coverage:** Positions may reference both physical `devices` and `softwareEndpoints`.
+- **Swimlane & auto-layout placement:** Default logical auto-layout groups connected units into `Video`, `Stream`, and `Audio` swimlanes (assigning video-only sources whose outgoing paths exclusively feed `Stream` units to the `Stream` lane) and places off-diagram/disconnected units (e.g., `viaDeviceId` network switches and inline converters) in ranks with zero same-lane active cards so off-diagram records never shift active cards off-rail.
 - **DAG flow invariant:** For every connection that does **not** participate in a directed cycle, the destination entity's position along the active flow axis (`x` for `left-to-right`, `y` for `top-to-bottom`) must advance strictly forward relative to the source entity. Backward edges are permitted solely for connections inside a directed cycle.
 
 ---
@@ -82,7 +101,7 @@ Explicitly defined on each physical device and software endpoint:
   - Anchor & origin: Every zone, passive object, and placement uses its **center** as the anchor, expressed relative to its **parent zone's center** (`origin: "parent-center"`).
   - Axes: `+x` is right (audience-right while facing stage), `+y` is up (toward stage/front edge at top of diagram). Example: `(x: +2, y: -2)` is 2 ft right and 2 ft toward the rear/bottom of the parent.
 - **Physical zone hierarchy (`zones[]`):**
-  - Each zone defines `id`, `label`, `parentId` (`"canvas"` for root or another zone's `id`), `x`, `y`, `width`, `height`, and optional mapped site `zone`.
+  - Each zone defines `id`, `label`, `parentId` (`"canvas"` for root/top-level zones or another zone's `id`), `x`, `y`, `width`, `height`, and optional mapped site `zone`. Multiple top-level zones (such as `auditorium` and an exterior `entrance_hall`) may sit directly under `parentId: "canvas"` so sanctuary walls and seating stay decoupled from the full canvas rectangle.
   - Dimensions (`width`, `height`) must be strictly positive.
   - Non-root zones must reference a valid parent with no cycles, and their full bounding rectangle must stay completely contained within their parent's rectangle.
 - **Passive physical objects (`passiveObjects[]`, optional):**
@@ -92,10 +111,10 @@ Explicitly defined on each physical device and software endpoint:
   - Optional fields: `preset` (starter template identifier such as `"grand_piano"`, `"upright_piano"`, `"drum_set"`, `"pulpit"`, `"choir"`, `"custom"`), `rotation` (degrees, finite number, defaults to `0`), and `notes`.
   - Each passive object's bounding box (accounting for `rotation` when set) must stay completely contained within its `parentId` zone.
 - **Device placements (`placements[]`):**
-  - Stored as a flat array so a grouped physical device in `ccic-sv-setup.json` (such as `Sanctuary TVs ×6`, `Main Speakers`, or `Stage Mics & Instruments`) stays one grouped record in topology/Logical view while supporting either a single representative marker or multiple individual floor-plan markers across one or more zones.
+  - Stored as a flat array so a grouped physical device in `ccic-sv-setup.json` (such as `Sanctuary TVs ×5`, `Main Speakers ×2`, or `Sanctuary Cameras ×2`) stays one grouped record in topology/Logical view while supporting either a single representative marker or multiple individual floor-plan markers across one or more zones.
   - Required fields per entry: `id` (unique across `placements[]`), `deviceId` (references a physical floor-plan device in `ccic-sv-setup.json` — never `softwareEndpoints`, `passiveObjects`, `Inline`/`Cloud`-zone entries, or devices with `logicalOnly: true`), `parentId` (valid physical zone `id`), and `x`, `y` (finite parent-center-relative coordinates contained inside `parentId`).
   - Optional fields: `label` (short per-marker label such as `"Front Left"`, `"Piano"`, `"Foyer"`), `note` (optional mounting/floor-plan note).
-  - `device.quantity` acts as a soft progress guide in the UI (e.g., `2 of 6 placed`) rather than a hard placement-count constraint, so teams can place partial or individual units gradually—including on uncounted groups.
+  - `device.quantity` acts as a soft progress guide in the UI (e.g., `2 of 5 placed`) rather than a hard placement-count constraint, so teams can place partial or individual units gradually—including on uncounted groups.
   - Physical placement never mutates wiring topology.
 
 ---

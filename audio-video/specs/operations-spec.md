@@ -33,13 +33,34 @@ Operational capabilities are explicitly phased so each milestone delivers immedi
 
 All operational artifacts live in a dedicated configuration file (`audio-video/configuration/operations.json`) and reference canonical IDs (`entityId`, `portId`, `connectionId`) from `ccic-sv-setup.json`.
 
+### Operational Building Blocks
+
+```mermaid
+flowchart TD
+  topo["ccic-sv-setup.json"]
+  roles["Roles (3 Stations)"]
+  scenes["Scenes & Guardrails"]
+  sops["Standalone SOPs"]
+  trans["Scene Transitions"]
+  runbook["Sunday Service Runbook"]
+
+  topo --> scenes
+  topo --> sops
+  roles --> scenes
+  roles --> sops
+  scenes --> trans
+  scenes --> runbook
+  trans --> runbook
+  sops --> runbook
+```
+
 ### 3.1 Operator Roles (`roles[]`)
 Defines the AV booth stations so both a service lead (all roles) and individual volunteers (filtered to one seat) can work from the same source of truth.
 
 Starter CCIC-SV roles:
 1. **`sound` — Sound:** Yamaha TF1 Digital Mixing Console, Dante StageBox, stage mics/instruments, amplifiers, and speakers.
-2. **`slides` — Video / Slides:** ProPresenter PC & ProPresenter app, Blackmagic Switcher, Stage Laptop, and Sanctuary TVs.
-3. **`stream` — Livestream:** Live Streaming PC, OBS Studio, and YouTube Studio.
+2. **`slides` — Video / Slides:** ProPresenter PC & ProPresenter app, Blackmagic Switcher, Stage Laptop, Sanctuary TVs, and Stage Display / Confidence TV.
+3. **`stream` — Livestream:** Sanctuary Cameras, Camera Switcher (4-Input), Live Streaming PC, OBS Studio (NDI + Magewell camera + Dante), and YouTube Studio.
 
 Roles are configurable per site and optionally linked to primary `entityIds[]` they operate.
 
@@ -55,7 +76,7 @@ A **Scene** represents a named target operational state during a service (e.g., 
     - `preset` / `sceneName` (optional target preset on that gear, e.g., TF1 scene name or OBS scene name—kept draft/provisional until verified on site)
     - `summary` (plain-language operator target, e.g., *"Unmute vocal/band Dante channels; mute Stage Laptop USB CH 1/2"*)
     - `keyPorts[]` (optional focused list of `{ portId, state: "active" | "muted" | "monitor" | "standby", note? }` referencing real ports on `entityId`)
-    - `route` (optional active switcher/input-to-output mapping referencing real `fromPortId` → `toPortId` on `entityId`, e.g., Blackmagic `in_slides → sdi_out`)
+    - `route` (optional active switcher/input-to-output mapping referencing real `fromPortId` → `toPortId` on `entityId`, e.g., Blackmagic `in_slides → sdi_out` or `in_stage_display → sdi_out_stage_display`)
     - `externalRef` (optional Phase 3A hook identifying the vendor scene/route key for future read-only audit)
   - **Guardrails / Warnings (`warnings[]`):** High-visibility operator pitfalls for this scenario (e.g., mix-minus protection on the bidirectional Streaming PC ↔ TF1 audio path).
 
@@ -104,6 +125,19 @@ Uses one clean procedure model with two distinct `kind` values:
 ---
 
 ## 5. Starter CCIC-SV Operational Scope (Phase 2 Seed)
+
+### Starter Sunday Service Flow
+
+```mermaid
+flowchart TD
+  s0["Pre-Service Setup SOP"] --> s1["Pre-Service / Countdown"]
+  s1 --> s2["Worship / Praise"]
+  s2 --> s3["Welcome & Announcements"]
+  s3 --> s4["Sermon (ProPresenter Slides)"]
+  s4 <--> s4b["Stage Laptop A/V (Mix-Minus Guardrail)"]
+  s4 --> s5["Closing / Post-Service"]
+  s5 --> s6["Post-Service Shutdown SOP"]
+```
 
 The initial CCIC-SV seed dataset (captured as provisional baseline in [site-baseline.md](../configuration/site-baseline.md) and later populated into `operations.json`) will cover:
 
