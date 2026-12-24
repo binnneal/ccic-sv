@@ -1188,6 +1188,20 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: none;
   color: #184a3c;
   font-size: 12px;
 }
+.feedback-sticky-notice {
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 0;
+  border-left: 0;
+  border-right: 0;
+  border-top: 0;
+  border-bottom: 1px solid #a9d5c5;
+  flex-shrink: 0;
+}
+.feedback-scroll-tail {
+  flex-shrink: 0;
+  pointer-events: none;
+}
 .feedback-drift-banner {
   display: flex;
   flex-direction: column;
@@ -1237,6 +1251,19 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: none;
 .feedback-item-card.is-focused {
   border-color: #2b6a59;
   box-shadow: 0 0 0 2px rgba(43, 106, 89, 0.16);
+}
+@keyframes feedbackCardPulse {
+  0% {
+    background-color: #e8f5ef;
+    box-shadow: 0 0 0 3px rgba(43, 106, 89, 0.34);
+  }
+  100% {
+    background-color: #ffffff;
+    box-shadow: 0 0 0 2px rgba(43, 106, 89, 0.16);
+  }
+}
+.feedback-item-card.is-just-focused {
+  animation: feedbackCardPulse 1.1s ease-out;
 }
 .feedback-item-card.is-resolved {
   opacity: 0.78;
@@ -1470,6 +1497,11 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: none;
   stroke: #ffffff;
   stroke-width: 2;
   vector-effect: non-scaling-stroke;
+  transition: stroke-width 120ms ease, filter 120ms ease;
+}
+.feedback-pin:hover .feedback-pin-disc {
+  stroke-width: 2.8;
+  filter: drop-shadow(0 1.5px 3px rgba(24, 34, 28, 0.28));
 }
 .feedback-pin.is-issue .feedback-pin-disc {
   fill: #c27803;
@@ -1524,6 +1556,15 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: none;
 .feedback-inline-pin.is-resolved {
   background: #ecefed;
   color: #5b6760;
+}
+.feedback-inline-pin.is-focused {
+  background: #c27803;
+  color: #ffffff;
+  box-shadow: 0 0 0 2px rgba(194, 120, 3, 0.24);
+}
+.feedback-inline-pin.is-resolved.is-focused {
+  background: #5b6760;
+  color: #ffffff;
 }
 
 @media (max-width: 1023px) {

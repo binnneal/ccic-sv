@@ -90,6 +90,7 @@ export function createCommentsController(host) {
 
     // Active thread & inline editors
     activeThreadId: null,
+    pendingScroll: null, // { type: "thread", threadId, align: "top" | "ensure", pulse, instant?, focusSelector? } | { type: "top", instant?, focusSelector? }
     composer: null, // { anchor, text, hint, duplicateThreadId, submitting }
     editingThreadId: null,
     editingThreadText: "",
@@ -102,6 +103,116 @@ export function createCommentsController(host) {
     historicalLoading: false,
     historicalError: ""
   };
+
+  let pendingScrollRaf = null;
+  let pulseTimeoutId = null;
+
+  function requestDrawerScroll(spec) {
+    cState.pendingScroll = spec;
+  }
+
+  function schedulePendingDrawerScroll() {
+    if (pendingScrollRaf !== null) {
+      window.cancelAnimationFrame(pendingScrollRaf);
+      pendingScrollRaf = null;
+    }
+    if (!cState.pendingScroll) return;
+    pendingScrollRaf = window.requestAnimationFrame(() => {
+      pendingScrollRaf = null;
+      const spec = cState.pendingScroll;
+      cState.pendingScroll = null;
+      if (!spec) return;
+      const body = document.querySelector("#feedback-drawer .feedback-drawer-body");
+      if (!body) return;
+
+      if (spec.type === "top") {
+        body.scrollTo({ top: 0, behavior: spec.instant ? "auto" : "smooth" });
+        if (spec.focusSelector) {
+          const focusEl = body.querySelector(spec.focusSelector);
+          if (focusEl) {
+            focusEl.focus({ preventScroll: true });
+            if (focusEl.tagName === "TEXTAREA") autoSizeTextarea(focusEl);
+          }
+        }
+        return;
+      }
+
+      if (spec.type === "thread" && spec.threadId !== null && spec.threadId !== undefined) {
+        const card = body.querySelector(`[data-thread-card-id="${CSS.escape(String(spec.threadId))}"]`);
+        if (!card) return;
+        const bodyRect = body.getBoundingClientRect();
+        const cardRect = card.getBoundingClientRect();
+        const topMargin = 8;
+        const bottomMargin = 10;
+
+        if (spec.align === "top") {
+          const targetTop = Math.max(0, body.scrollTop + (cardRect.top - bodyRect.top) - topMargin);
+          body.scrollTo({ top: targetTop, behavior: spec.instant ? "auto" : "smooth" });
+        } else {
+          const relTop = cardRect.top - bodyRect.top;
+          const relBottom = cardRect.bottom - bodyRect.top;
+          if (relTop < topMargin) {
+            const targetTop = Math.max(0, body.scrollTop + relTop - topMargin);
+            body.scrollTo({ top: targetTop, behavior: "smooth" });
+          } else if (relBottom > bodyRect.height - bottomMargin) {
+            const overflow = relBottom - (bodyRect.height - bottomMargin);
+            const maxUpward = Math.max(0, relTop - topMargin);
+            const delta = Math.min(overflow, maxUpward);
+            if (delta > 1) {
+              body.scrollTo({ top: body.scrollTop + delta, behavior: "smooth" });
+            }
+          }
+        }
+
+        if (spec.pulse) {
+          card.classList.remove("is-just-focused");
+          void card.offsetWidth;
+          card.classList.add("is-just-focused");
+          if (pulseTimeoutId !== null) window.clearTimeout(pulseTimeoutId);
+          pulseTimeoutId = window.setTimeout(() => {
+            pulseTimeoutId = null;
+            card.classList.remove("is-just-focused");
+          }, 1150);
+        }
+
+        if (spec.focusSelector) {
+          const focusEl = card.querySelector(spec.focusSelector);
+          if (focusEl) {
+            focusEl.focus({ preventScroll: true });
+          }
+        }
+      }
+    });
+  }
+
+  function selectThreadFromView(thread, resolved) {
+    cState.activeThreadId = thread.id;
+    cState.confirmDeleteThreadId = null;
+    cState.confirmDeleteReplyId = null;
+    cState.drawerOpen = true;
+    if (
+      (cState.filter === "open" && thread.status === "resolved") ||
+      (cState.filter === "resolved" && thread.status === "open")
+    ) {
+      cState.filter = "all";
+    }
+    setUrlThreadParam(thread.id);
+    requestDrawerScroll({ type: "thread", threadId: thread.id, align: "top", pulse: true });
+    host.onPinSelected(thread, resolved);
+  }
+
+  function selectThreadFromDrawer(thread, resolution, { refocusMap = true } = {}) {
+    cState.activeThreadId = thread.id;
+    cState.confirmDeleteThreadId = null;
+    cState.confirmDeleteReplyId = null;
+    setUrlThreadParam(thread.id);
+    requestDrawerScroll({ type: "thread", threadId: thread.id, align: "ensure", pulse: false });
+    if (refocusMap && resolution.resolved && resolution.view !== "general") {
+      host.focusResolvedFeedback(thread, resolution);
+    } else {
+      renderDrawer();
+    }
+  }
 
   try {
     cState.drawerExpanded = window.localStorage.getItem(DRAWER_WIDE_KEY) === "1";
@@ -233,17 +344,16 @@ export function createCommentsController(host) {
     if (isGitHubPagesOrigin()) return;
     if (!silent) cState.threadsLoading = true;
     cState.threadsError = "";
-    renderDrawer();
+    if (!silent) renderDrawer();
     try {
       const data = await apiFetch("/api/comments/threads?status=all");
       cState.threads = Array.isArray(data.threads) ? data.threads : [];
       cState.threadsLoaded = true;
+      cState.threadsLoading = false;
       host.onFeedbackChanged();
     } catch (err) {
-      cState.threadsError = err?.message || "Could not load comments.";
-      renderDrawer();
-    } finally {
       cState.threadsLoading = false;
+      cState.threadsError = err?.message || "Could not load comments.";
       renderDrawer();
     }
   }
@@ -273,19 +383,20 @@ export function createCommentsController(host) {
     cState.unlockPendingAction = actionFn;
     cState.unlockError = "";
     cState.drawerOpen = true;
+    requestDrawerScroll({
+      type: "top",
+      focusSelector: cState.unlockAuthorDraft ? "#comments-unlock-passcode" : "#comments-unlock-name"
+    });
     renderDrawer();
     host.onHeaderRefresh();
-    const nameInput = document.querySelector("#comments-unlock-name");
-    const passInput = document.querySelector("#comments-unlock-passcode");
-    (cState.unlockAuthorDraft ? passInput : nameInput)?.focus();
   }
 
   function focusComposerTextarea() {
-    const ta = document.querySelector("#comments-composer-textarea");
-    if (!ta) return;
-    autoSizeTextarea(ta);
-    ta.focus();
-    ta.closest(".feedback-composer-card")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    requestDrawerScroll({
+      type: "top",
+      focusSelector: "#comments-composer-textarea"
+    });
+    schedulePendingDrawerScroll();
   }
 
   function openCommentComposer(anchor) {
@@ -365,10 +476,11 @@ export function createCommentsController(host) {
         cState.activeThreadId = data.thread.id;
         cState.filter = cState.filter === "resolved" ? "open" : cState.filter;
         setUrlThreadParam(data.thread.id);
+        requestDrawerScroll({ type: "thread", threadId: data.thread.id, align: "top", pulse: true });
       }
       cState.composer = null;
       cState.commentMode = false;
-      showNotice(`Posted comment #${data.thread?.id ?? ""}.`);
+      cState.notice = `Posted comment #${data.thread?.id ?? ""}.`;
       host.onFeedbackChanged();
     } catch (err) {
       if (cState.composer) {
@@ -397,13 +509,13 @@ export function createCommentsController(host) {
         target.replies = [...(target.replies ?? []), data.reply];
       }
       delete cState.replyDrafts[threadId];
+      cState.replySubmittingId = null;
+      requestDrawerScroll({ type: "thread", threadId, align: "ensure", pulse: false });
       renderDrawer();
     } catch (err) {
+      cState.replySubmittingId = null;
       cState.threadsError = err?.message || "Could not post reply.";
       if (err?.status === 401) cState.unlockPromptOpen = true;
-      renderDrawer();
-    } finally {
-      cState.replySubmittingId = null;
       renderDrawer();
     }
   }
@@ -420,6 +532,14 @@ export function createCommentsController(host) {
       }
       cState.editingThreadId = null;
       cState.editingThreadText = "";
+      if (patch.status === "resolved") {
+        cState.notice = `Resolved comment #${threadId}.`;
+      } else if (patch.status === "open") {
+        cState.notice = `Reopened comment #${threadId}.`;
+      } else if (patch.body !== undefined) {
+        cState.notice = `Updated comment #${threadId}.`;
+        requestDrawerScroll({ type: "thread", threadId, align: "ensure", pulse: false });
+      }
       host.onFeedbackChanged();
     } catch (err) {
       cState.threadsError = err?.message || "Could not update comment.";
@@ -668,6 +788,9 @@ export function createCommentsController(host) {
       cState.unlockPromptOpen = false;
       cState.unlockPendingAction = null;
       cState.unlockError = "";
+      if (cState.activeThreadId) {
+        requestDrawerScroll({ type: "thread", threadId: cState.activeThreadId, align: "ensure", pulse: false });
+      }
       renderDrawer();
     });
     actions.append(submitBtn, cancelBtn);
@@ -692,14 +815,21 @@ export function createCommentsController(host) {
         cState.csrfToken = data.csrfToken || null;
         cState.unlockPromptOpen = false;
         cState.unlockError = "";
+        cState.unlockSubmitting = false;
+        cState.notice = `Posting unlocked as ${cState.authorName}.`;
         const pending = cState.unlockPendingAction;
         cState.unlockPendingAction = null;
-        showNotice(`Posting unlocked as ${cState.authorName}.`);
-        if (pending) pending();
+        if (pending) {
+          pending();
+        } else {
+          if (cState.activeThreadId) {
+            requestDrawerScroll({ type: "thread", threadId: cState.activeThreadId, align: "ensure", pulse: false });
+          }
+          renderDrawer();
+        }
       } catch (err) {
-        cState.unlockError = err?.message || "Could not verify passcode.";
-      } finally {
         cState.unlockSubmitting = false;
+        cState.unlockError = err?.message || "Could not verify passcode.";
         renderDrawer();
       }
     });
@@ -759,7 +889,17 @@ export function createCommentsController(host) {
           cState.composer = null;
           cState.commentMode = false;
           cState.activeThreadId = duplicateThreadId;
+          if (cState.filter === "resolved") cState.filter = "open";
           setUrlThreadParam(duplicateThreadId);
+          requestDrawerScroll({ type: "thread", threadId: duplicateThreadId, align: "top", pulse: true });
+          const targetThread = cState.threads.find((t) => t.id === duplicateThreadId);
+          if (targetThread) {
+            const resolved = resolveCommentAnchor(targetThread, host.getResolutionContext());
+            if (resolved.resolved && resolved.view !== "general") {
+              host.focusResolvedFeedback(targetThread, resolved);
+              return;
+            }
+          }
           host.onFeedbackChanged();
         });
         hintRow.append(jumpBtn);
@@ -880,10 +1020,7 @@ export function createCommentsController(host) {
       focusBtn.type = "button";
       focusBtn.addEventListener("click", (e) => {
         e.stopPropagation();
-        cState.activeThreadId = thread.id;
-        setUrlThreadParam(thread.id);
-        host.focusResolvedFeedback(thread, resolution);
-        renderDrawer();
+        selectThreadFromDrawer(thread, resolution, { refocusMap: true });
       });
       rowActions.append(focusBtn);
     }
@@ -916,8 +1053,16 @@ export function createCommentsController(host) {
       editBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         requireUnlocked(() => {
+          cState.activeThreadId = thread.id;
           cState.editingThreadId = thread.id;
           cState.editingThreadText = thread.body;
+          requestDrawerScroll({
+            type: "thread",
+            threadId: thread.id,
+            align: "ensure",
+            pulse: false,
+            focusSelector: ".comments-inline-edit-form textarea"
+          });
           renderDrawer();
         });
       });
@@ -1023,6 +1168,13 @@ export function createCommentsController(host) {
         unlockReplyBtn.addEventListener("click", () => {
           requireUnlocked(() => {
             cState.activeThreadId = thread.id;
+            requestDrawerScroll({
+              type: "thread",
+              threadId: thread.id,
+              align: "ensure",
+              pulse: false,
+              focusSelector: ".comments-reply-form textarea"
+            });
             renderDrawer();
           });
         });
@@ -1032,13 +1184,8 @@ export function createCommentsController(host) {
     }
 
     card.addEventListener("click", () => {
-      cState.activeThreadId = thread.id;
-      cState.confirmDeleteThreadId = null;
-      setUrlThreadParam(thread.id);
-      if (resolution.resolved && resolution.view !== "general") {
-        host.focusResolvedFeedback(thread, resolution);
-      }
-      renderDrawer();
+      if (window.getSelection?.()?.toString()) return;
+      selectThreadFromDrawer(thread, resolution, { refocusMap: true });
     });
 
     return card;
@@ -1057,6 +1204,7 @@ export function createCommentsController(host) {
       drawer.setAttribute("aria-label", "Collaborative map comments");
       document.body.append(drawer);
     }
+    const prevScrollTop = drawer.querySelector(".feedback-drawer-body")?.scrollTop ?? 0;
     drawer.classList.toggle("is-expanded", cState.drawerExpanded);
     drawer.replaceChildren();
 
@@ -1130,26 +1278,30 @@ export function createCommentsController(host) {
         cState.unlockPromptOpen = !cState.unlockPromptOpen;
         cState.unlockPendingAction = null;
         cState.unlockError = "";
-        renderDrawer();
         if (cState.unlockPromptOpen) {
-          document.querySelector("#comments-unlock-name")?.focus();
+          requestDrawerScroll({
+            type: "top",
+            focusSelector: cState.unlockAuthorDraft ? "#comments-unlock-passcode" : "#comments-unlock-name"
+          });
         }
+        renderDrawer();
       });
       authBar.append(unlockBtn);
     }
     body.append(authBar);
 
+    let stickyNotice = null;
     if (cState.notice) {
-      const notice = el("div", "feedback-notice");
-      notice.append(el("span", "", cState.notice));
+      stickyNotice = el("div", "feedback-notice feedback-sticky-notice");
+      stickyNotice.append(el("span", "", cState.notice));
       const dismiss = el("button", "text-button", "×");
       dismiss.type = "button";
+      dismiss.setAttribute("aria-label", "Dismiss notice");
       dismiss.addEventListener("click", () => {
         cState.notice = "";
         renderDrawer();
       });
-      notice.append(dismiss);
-      body.append(notice);
+      stickyNotice.append(dismiss);
     }
 
     if (cState.threadsError) {
@@ -1215,6 +1367,7 @@ export function createCommentsController(host) {
       fBtn.type = "button";
       fBtn.addEventListener("click", () => {
         cState.filter = id;
+        requestDrawerScroll({ type: "top" });
         host.onFeedbackChanged();
       });
       pills.append(fBtn);
@@ -1277,20 +1430,62 @@ export function createCommentsController(host) {
       footer.append(backPages);
     }
 
-    drawer.append(header, body, footer);
+    if (stickyNotice) {
+      drawer.append(header, stickyNotice, body, footer);
+    } else {
+      drawer.append(header, body, footer);
+    }
+
+    // Add bottom breathing room only when the list overflows so even the final card can scroll right to the top
+    if (resolvedEntries.length > 0 && body.scrollHeight > body.clientHeight + 2) {
+      const cards = body.querySelectorAll(".feedback-item-card");
+      const lastCard = cards[cards.length - 1];
+      if (lastCard) {
+        const tailHeight = Math.max(0, Math.round(body.clientHeight - lastCard.offsetHeight - 20));
+        if (tailHeight > 0) {
+          const tail = el("div", "feedback-scroll-tail");
+          tail.setAttribute("aria-hidden", "true");
+          tail.style.height = `${tailHeight}px`;
+          body.append(tail);
+        }
+      }
+    }
+
+    body.scrollTop = prevScrollTop;
+    schedulePendingDrawerScroll();
   }
 
-  function appendPinsToSvg(viewport, view) {
+  function appendPinsToSvg(viewport, view, visibility = null) {
     if (!viewport || isGitHubPagesOrigin()) return;
     viewport.querySelector(".feedback-pin-layer")?.remove();
     if (!cState.drawerOpen && !cState.commentMode) return;
 
+    const ctx = host.getResolutionContext();
     const entries = resolveVisibleThreads()
-      .filter((entry) => entry.resolved.resolved && entry.resolved.view === view && entry.resolved.point)
+      .filter((entry) => {
+        if (!entry.resolved.resolved || entry.resolved.view !== view || !entry.resolved.point) return false;
+        if (!visibility) return true;
+        if (view === "logical") {
+          if (entry.thread.targetType === "connection") {
+            return !visibility.connectionIds || visibility.connectionIds.has(entry.resolved.connectionId);
+          }
+          if (entry.resolved.deviceId && visibility.entityIds) {
+            return visibility.entityIds.has(entry.resolved.deviceId);
+          }
+        } else if (view === "physical") {
+          if (
+            (entry.thread.targetType === "placement" || entry.thread.targetType === "device") &&
+            entry.resolved.deviceId &&
+            visibility.deviceIds
+          ) {
+            return visibility.deviceIds.has(entry.resolved.deviceId);
+          }
+        }
+        return true;
+      })
       .map((entry) => ({ kind: "thread", thread: entry.thread, resolved: entry.resolved }));
 
     if (cState.composer) {
-      const ctx = host.getResolutionContext();
       const pendingResolved = resolveCommentAnchor(cState.composer.anchor, ctx);
       if (pendingResolved.resolved && pendingResolved.view === view && pendingResolved.point) {
         entries.push({
@@ -1299,6 +1494,7 @@ export function createCommentsController(host) {
             id: "__pending__",
             status: "open",
             targetType: cState.composer.anchor.targetType,
+            targetId: cState.composer.anchor.targetId ?? null,
             snapshot: cState.composer.anchor.snapshot,
             body: cState.composer.text || "Drafting new comment…"
           },
@@ -1308,6 +1504,12 @@ export function createCommentsController(host) {
     }
 
     if (!entries.length) return;
+
+    // Render inactive pins first, focused pin above them, and pending composer pin on top
+    entries.sort((a, b) => {
+      const rank = (entry) => (entry.kind === "pending" ? 2 : cState.activeThreadId === entry.thread.id ? 1 : 0);
+      return rank(a) - rank(b);
+    });
 
     const layer = svgEl("g", { class: "feedback-pin-layer" });
     const slotCounts = new Map();
@@ -1330,11 +1532,17 @@ export function createCommentsController(host) {
         radius = kind === "pending" ? 1.2 : 1.05;
         fontSize = 1.1;
       } else {
-        const isCard = thread.targetType === "device" || thread.targetType === "software";
-        const baseX = resolved.point.x + (isCard ? 88 : 0);
-        const baseY = resolved.point.y + (isCard ? -38 : -16);
-        px = baseX + dupIdx * 24;
-        py = baseY;
+        const anchorInfo = ctx.getLogicalPinAnchor?.(thread, resolved);
+        if (anchorInfo) {
+          px = anchorInfo.x + dupIdx * (anchorInfo.stepX ?? -26);
+          py = anchorInfo.y;
+        } else {
+          const isCard = thread.targetType === "device" || thread.targetType === "software";
+          const baseX = resolved.point.x + (isCard ? 112 : 0);
+          const baseY = resolved.point.y + (isCard ? -48 : -18);
+          px = baseX + dupIdx * (isCard ? -26 : 24);
+          py = baseY;
+        }
         radius = kind === "pending" ? 13.5 : 12;
         fontSize = 11.5;
       }
@@ -1381,13 +1589,10 @@ export function createCommentsController(host) {
 
       if (kind !== "pending") {
         g.addEventListener("pointerdown", (event) => {
+          if (event.button !== 0) return;
           event.stopPropagation();
           event.preventDefault();
-          cState.activeThreadId = thread.id;
-          cState.drawerOpen = true;
-          setUrlThreadParam(thread.id);
-          renderDrawer();
-          host.onPinSelected(thread, resolved);
+          selectThreadFromView(thread, resolved);
         });
       }
       layer.append(g);
@@ -1398,13 +1603,19 @@ export function createCommentsController(host) {
 
   function decorateInventoryRows(tbody) {
     if (!tbody || isGitHubPagesOrigin() || (!cState.drawerOpen && !cState.commentMode)) return;
+    const { setup } = host.getConfig();
+    const hostByAppId = new Map(
+      (setup?.softwareEndpoints ?? [])
+        .filter((ep) => ep.hostDeviceId)
+        .map((ep) => [ep.id, ep.hostDeviceId])
+    );
     const entries = resolveVisibleThreads().filter((e) => e.resolved.resolved && e.resolved.deviceId);
     if (!entries.length) return;
     const byDevice = new Map();
     for (const entry of entries) {
-      const id = entry.resolved.deviceId;
-      if (!byDevice.has(id)) byDevice.set(id, []);
-      byDevice.get(id).push(entry);
+      const targetDeviceId = hostByAppId.get(entry.resolved.deviceId) ?? entry.resolved.deviceId;
+      if (!byDevice.has(targetDeviceId)) byDevice.set(targetDeviceId, []);
+      byDevice.get(targetDeviceId).push(entry);
     }
     for (const row of tbody.querySelectorAll("tr[data-device-row]")) {
       const deviceId = row.dataset.deviceRow;
@@ -1414,20 +1625,18 @@ export function createCommentsController(host) {
       if (!cell) continue;
       for (const { thread, resolved } of matches) {
         const isResolved = thread.status === "resolved";
+        const isActive = cState.activeThreadId === thread.id;
         const pill = el(
           "button",
-          `feedback-inline-pin ${isResolved ? "is-resolved" : "is-issue"}`,
+          `feedback-inline-pin ${isResolved ? "is-resolved" : "is-issue"} ${isActive ? "is-focused" : ""}`,
           isResolved ? `✓ #${thread.id}` : `💬 #${thread.id}`
         );
         pill.type = "button";
+        pill.dataset.feedbackInlinePinId = String(thread.id);
         pill.title = `${thread.author}: ${thread.body}`;
         pill.addEventListener("click", (event) => {
           event.stopPropagation();
-          cState.activeThreadId = thread.id;
-          cState.drawerOpen = true;
-          setUrlThreadParam(thread.id);
-          renderDrawer();
-          host.onPinSelected(thread, resolved);
+          selectThreadFromView(thread, resolved);
         });
         cell.append(pill);
       }
@@ -1489,6 +1698,7 @@ export function createCommentsController(host) {
         if (found) {
           cState.activeThreadId = targetId;
           if (found.status === "resolved") cState.filter = "all";
+          requestDrawerScroll({ type: "thread", threadId: targetId, align: "top", pulse: true, instant: true });
           const resolved = resolveCommentAnchor(found, host.getResolutionContext());
           if (resolved.resolved && resolved.view !== "general") {
             host.focusResolvedFeedback(found, resolved);

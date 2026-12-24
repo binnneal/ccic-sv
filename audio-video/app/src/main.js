@@ -48,6 +48,7 @@ import {
   wrapLogicalCardTitle
 } from "./configuration-model.js";
 import { createCommentsController } from "./comments-ui.js";
+import { resolveCommentAnchor } from "./comments-model.js";
 
 const PHYSICAL_VIEWBOX_MARGIN = 4;
 const LOGICAL_LANE_HEADER_MARGIN = 48;
@@ -444,6 +445,149 @@ function validateExternalConfiguration(candidateSetup, candidateLogical, candida
   return errors;
 }
 
+function getLogicalPinAnchorForComment(comment, resolved) {
+  if (!resolved?.point) return null;
+  if (comment?.targetType === "connection") {
+    return { x: resolved.point.x, y: resolved.point.y - 18, stepX: 24 };
+  }
+  const targetId = resolved.deviceId ?? comment?.targetId;
+  const entity = targetId ? entityById.get(targetId) : null;
+  if (!entity) return null;
+  if (entity.entityType === "device" && entity.category === "converter") {
+    return { x: resolved.point.x + 16, y: resolved.point.y - 16, stepX: 24 };
+  }
+  const visibleConnections = getVisibleConnections();
+  const visibleIds = new Set();
+  for (const connection of visibleConnections) {
+    visibleIds.add(endpointDeviceId(connection.from));
+    visibleIds.add(endpointDeviceId(connection.to));
+  }
+  for (const endpoint of setup.softwareEndpoints ?? []) {
+    if (visibleIds.has(endpoint.id) && endpoint.hostDeviceId) visibleIds.add(endpoint.hostDeviceId);
+  }
+  const hostedAppsByHost = getLogicalHostedAppsMap(visibleIds);
+  const unitId = getLogicalHostUnitId(entity.id);
+  const pos = state.logicalPositions[unitId] ?? state.logicalPositions[entity.id];
+  if (!pos) return null;
+  const frame = getLogicalEntityFrame(entity.id, hostedAppsByHost);
+  if (frame.isInsetApp) {
+    return { x: frame.rightEdge - 2, y: frame.topEdge + 2, stepX: -26 };
+  }
+  return {
+    x: frame.rightEdge - 2,
+    y: frame.unitTopEdge + 1,
+    stepX: -26
+  };
+}
+
+function getLogicalPinVisibility() {
+  const visibleConnections = getVisibleConnections();
+  const entityIds = new Set();
+  const connectionIds = new Set();
+  for (const connection of visibleConnections) {
+    connectionIds.add(connection.id);
+    entityIds.add(endpointDeviceId(connection.from));
+    entityIds.add(endpointDeviceId(connection.to));
+    if (connection.viaDeviceId) entityIds.add(connection.viaDeviceId);
+  }
+  for (const endpoint of setup.softwareEndpoints ?? []) {
+    if (entityIds.has(endpoint.id) && endpoint.hostDeviceId) entityIds.add(endpoint.hostDeviceId);
+  }
+  return { entityIds, connectionIds };
+}
+
+function getResolutionContext() {
+  return {
+    setup,
+    physicalResolved: resolvePhysicalLayout(state.physicalLayout),
+    logicalPositions: state.logicalPositions,
+    edgeMidpoints: lastLogicalEdgeMidpoints,
+    getLogicalPinAnchor: getLogicalPinAnchorForComment
+  };
+}
+
+function ensureCommentTargetVisible(targetPage, comment, resolved) {
+  if (targetPage === "logical") {
+    if (resolved.connectionId) {
+      const conn = setup.connections.find((c) => c.id === resolved.connectionId);
+      if (conn && !conn.domains.some((d) => state.activeDomains.has(d))) {
+        for (const d of conn.domains) state.activeDomains.add(d);
+      }
+      if (state.traceConnectionIds.size > 0 && !state.traceConnectionIds.has(resolved.connectionId)) {
+        clearSignalTrace({ refit: false });
+      }
+      return;
+    }
+    if (resolved.deviceId) {
+      const hostedIds = (setup.softwareEndpoints ?? [])
+        .filter((ep) => ep.hostDeviceId === resolved.deviceId)
+        .map((ep) => ep.id);
+      const targetIds = new Set([resolved.deviceId, ...hostedIds]);
+      const matchingConns = setup.connections.filter((c) =>
+        targetIds.has(endpointDeviceId(c.from)) ||
+        targetIds.has(endpointDeviceId(c.to)) ||
+        (c.viaDeviceId && targetIds.has(c.viaDeviceId))
+      );
+      if (
+        matchingConns.length > 0 &&
+        !matchingConns.some((c) => c.domains.some((d) => state.activeDomains.has(d)))
+      ) {
+        for (const c of matchingConns) {
+          for (const d of c.domains ?? []) state.activeDomains.add(d);
+        }
+      }
+      if (state.traceConnectionIds.size > 0 && !isEntityInActiveTrace(resolved.deviceId)) {
+        clearSignalTrace({ refit: false });
+      }
+    }
+    return;
+  }
+
+  if ((targetPage === "physical" || targetPage === "inventory") && resolved.deviceId) {
+    const visibleList = getVisibleDevices({ physicalOnly: targetPage === "physical" });
+    if (!visibleList.some((d) => d.id === resolved.deviceId)) {
+      state.deviceSearch = "";
+      state.deviceZone = "all";
+      const domains = deviceDomainsById.get(resolved.deviceId);
+      if (domains?.size) {
+        for (const d of domains) state.activeDomains.add(d);
+      } else {
+        state.activeDomains = new Set(SIGNAL_DOMAINS);
+      }
+    }
+  }
+}
+
+function applySelectionForComment(comment, resolved) {
+  if (comment?.targetType === "spot") {
+    setCanvasSelection([]);
+  } else if (resolved.placementId) {
+    setCanvasSelection([{ type: "placement", id: resolved.placementId }]);
+  } else if (resolved.deviceId) {
+    setCanvasSelection([{ type: "device", id: resolved.deviceId }]);
+  } else if (resolved.connectionId) {
+    setCanvasSelection([{ type: "connection", id: resolved.connectionId }]);
+  } else if (resolved.zoneId && comment?.targetType === "zone") {
+    setCanvasSelection([{ type: "zone", id: resolved.zoneId }]);
+  } else if (resolved.passiveId) {
+    setCanvasSelection([{ type: "passive", id: resolved.passiveId }]);
+  }
+}
+
+function scrollInventoryRowIntoContainer(deviceId) {
+  if (!deviceId) return;
+  const tableScroll = app.querySelector(".table-scroll");
+  const row = tableScroll?.querySelector(`tr[data-device-row="${CSS.escape(deviceId)}"]`);
+  if (!tableScroll || !row) return;
+  const scrollRect = tableScroll.getBoundingClientRect();
+  const rowRect = row.getBoundingClientRect();
+  const targetTop = Math.max(
+    0,
+    tableScroll.scrollTop + (rowRect.top - scrollRect.top) - (scrollRect.height - rowRect.height) / 2
+  );
+  tableScroll.scrollTo({ top: targetTop, behavior: "smooth" });
+}
+
 const commentsUi = createCommentsController({
   getCurrentPage: () => state.page,
   getConfig: () => ({
@@ -455,12 +599,7 @@ const commentsUi = createCommentsController({
     },
     physicalLayout: state.physicalLayout
   }),
-  getResolutionContext: () => ({
-    setup,
-    physicalResolved: resolvePhysicalLayout(state.physicalLayout),
-    logicalPositions: state.logicalPositions,
-    edgeMidpoints: lastLogicalEdgeMidpoints
-  }),
+  getResolutionContext,
   onFeedbackChanged: () => {
     renderApp();
   },
@@ -470,24 +609,24 @@ const commentsUi = createCommentsController({
   },
   refreshFeedbackPins: () => {
     if (state.page === "physical") {
-      commentsUi.appendPinsToSvg(app.querySelector("#physical-svg g[id$='viewport']"), "physical");
+      const visibleDeviceIds = new Set(getVisibleDevices({ physicalOnly: true }).map((d) => d.id));
+      commentsUi.appendPinsToSvg(app.querySelector("#physical-svg g[id$='viewport']"), "physical", {
+        deviceIds: visibleDeviceIds
+      });
     } else if (state.page === "logical") {
-      commentsUi.appendPinsToSvg(app.querySelector("#logical-svg g[id$='viewport']"), "logical");
+      commentsUi.appendPinsToSvg(
+        app.querySelector("#logical-svg g[id$='viewport']"),
+        "logical",
+        getLogicalPinVisibility()
+      );
     }
   },
   onPinSelected: (comment, resolved) => {
-    if (resolved.placementId) {
-      setCanvasSelection([{ type: "placement", id: resolved.placementId }]);
-    } else if (resolved.deviceId) {
-      setCanvasSelection([{ type: "device", id: resolved.deviceId }]);
-    } else if (resolved.connectionId) {
-      setCanvasSelection([{ type: "connection", id: resolved.connectionId }]);
-    } else if (resolved.zoneId && comment.targetType === "zone") {
-      setCanvasSelection([{ type: "zone", id: resolved.zoneId }]);
-    } else if (resolved.passiveId) {
-      setCanvasSelection([{ type: "passive", id: resolved.passiveId }]);
-    }
+    applySelectionForComment(comment, resolved);
     renderApp();
+    if ((state.page === "physical" || state.page === "logical") && resolved.point) {
+      ensureCanvasPointVisible(state.page, resolved.point);
+    }
   },
   focusResolvedFeedback: (comment, resolved) => {
     const targetPage = resolved.view === "device" ? "inventory" : resolved.view;
@@ -498,26 +637,21 @@ const commentsUi = createCommentsController({
     if (targetPage === "physical" || targetPage === "inventory") {
       state.showSidePanel = true;
     }
-    if (resolved.placementId) {
-      setCanvasSelection([{ type: "placement", id: resolved.placementId }]);
-    } else if (resolved.deviceId) {
-      setCanvasSelection([{ type: "device", id: resolved.deviceId }]);
-    } else if (resolved.connectionId) {
-      setCanvasSelection([{ type: "connection", id: resolved.connectionId }]);
-    } else if (resolved.zoneId && comment.targetType === "zone") {
-      setCanvasSelection([{ type: "zone", id: resolved.zoneId }]);
-    } else if (resolved.passiveId) {
-      setCanvasSelection([{ type: "passive", id: resolved.passiveId }]);
-    }
+    ensureCommentTargetVisible(targetPage, comment, resolved);
+    applySelectionForComment(comment, resolved);
     renderApp();
     if (targetPage === "physical" || targetPage === "logical") {
-      const targetScale = targetPage === "physical" ? 2.1 : 1.75;
-      if (resolved.point) {
-        focusCanvasOnPoint(targetPage, resolved.point, targetScale);
+      const targetScale = targetPage === "physical" ? 2.1 : 1.45;
+      const liveResolved = targetPage === "logical" || !resolved.point
+        ? resolveCommentAnchor(comment, getResolutionContext())
+        : resolved;
+      const focusPoint = liveResolved?.point ?? resolved.point;
+      if (focusPoint) {
+        focusCanvasOnPoint(targetPage, focusPoint, targetScale);
       }
     } else if (targetPage === "inventory" && resolved.deviceId) {
-      const row = app.querySelector(`tr[data-device-row="${CSS.escape(resolved.deviceId)}"]`);
-      row?.scrollIntoView({ block: "center", behavior: "smooth" });
+      const hostDeviceId = (setup.softwareEndpoints ?? []).find((ep) => ep.id === resolved.deviceId)?.hostDeviceId;
+      scrollInventoryRowIntoContainer(hostDeviceId ?? resolved.deviceId);
     }
   },
   getHistoricalSnapshot: () => historicalSnapshot,
@@ -593,6 +727,9 @@ function renderFatal(title, errors) {
 }
 
 function renderApp() {
+  const prevTableScrollTop = state.page === "inventory"
+    ? (app.querySelector(".table-scroll")?.scrollTop ?? 0)
+    : 0;
   app.innerHTML = `
     <div class="app-shell">
       <header class="topbar">
@@ -657,7 +794,13 @@ function renderApp() {
   }
 
   const workspace = app.querySelector("#workspace");
-  if (state.page === "inventory") renderInventory(workspace);
+  if (state.page === "inventory") {
+    renderInventory(workspace);
+    if (prevTableScrollTop > 0) {
+      const tableScroll = workspace.querySelector(".table-scroll");
+      if (tableScroll) tableScroll.scrollTop = prevTableScrollTop;
+    }
+  }
   if (state.page === "logical") renderLogical(workspace);
   if (state.page === "physical") renderPhysical(workspace);
   workspace.querySelector("[data-action='toggle-side-panel']")?.addEventListener("click", () => {
@@ -2732,7 +2875,16 @@ function renderLogicalScene(workspace) {
     <g class="node-layer">${nodes}</g>
     <g class="wire-label-layer">${wireLabels.join("")}</g>
   `;
-  commentsUi.appendPinsToSvg(viewport, "logical");
+  const visiblePinEntityIds = new Set(visibleIds);
+  const visibleConnectionIds = new Set();
+  for (const connection of visibleConnections) {
+    visibleConnectionIds.add(connection.id);
+    if (connection.viaDeviceId) visiblePinEntityIds.add(connection.viaDeviceId);
+  }
+  commentsUi.appendPinsToSvg(viewport, "logical", {
+    entityIds: visiblePinEntityIds,
+    connectionIds: visibleConnectionIds
+  });
   viewport.setAttribute("transform", cameraTransform(state.logicalCamera));
 }
 
@@ -3436,7 +3588,7 @@ function renderPhysicalScene(workspace) {
     <g class="marker-layer">${markers}</g>
     <g class="physical-wiring-pills">${wiringPillPieces.join("")}</g>
   `;
-  commentsUi.appendPinsToSvg(viewport, "physical");
+  commentsUi.appendPinsToSvg(viewport, "physical", { deviceIds: visibleDeviceIds });
   viewport.setAttribute("transform", cameraTransform(state.physicalCamera));
 }
 
@@ -5847,7 +5999,7 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
           };
         }
 
-        const connEl = event.target.closest("[data-connection-id], [data-payload-connection-id]");
+        const connEl = event.target.closest("[data-connection-id], [data-payload-connection-id], [data-badge-connection-id]");
         const appEl = event.target.closest(".hosted-app-band[data-device-id]");
         const nodeEl = event.target.closest(".device-node[data-device-id]");
         if (nodeEl?.classList.contains("inline-wire-converter")) {
@@ -5860,7 +6012,7 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
           };
         }
         if (connEl) {
-          const cid = connEl.dataset.connectionId || connEl.dataset.payloadConnectionId;
+          const cid = connEl.dataset.connectionId || connEl.dataset.payloadConnectionId || connEl.dataset.badgeConnectionId;
           const conn = setup.connections.find((c) => c.id === cid);
           return {
             view: "logical",

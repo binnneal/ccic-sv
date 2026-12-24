@@ -146,7 +146,7 @@
       "parentId": "av_bench",
       "x": -0.8,
       "y": 0.1,
-      "note": "Provisional AV bench position for 4-input Camera Switcher / Controller feeding Magewell capture into OBS."
+      "note": "4-input Camera Switcher / Controller on the AV bench feeding Magewell capture into OBS."
     },
     {
       "id": "yamaha_tf1",
@@ -168,7 +168,7 @@
       "parentId": "av_bench",
       "x": 4,
       "y": 0.1,
-      "note": "Provisional AV bench position for analog wireless mic receivers feeding TF1 local INPUT 9–10, 13–14."
+      "note": "Analog wireless mic receivers on the AV bench feeding TF1 local INPUT 9–10, 13–14."
     },
     {
       "id": "sanctuary_lan",
@@ -183,8 +183,7 @@
       "label": "Front Left",
       "parentId": "stage",
       "x": -12,
-      "y": 7.5,
-      "note": "Provisional TV placement — verify exact mounting location on site."
+      "y": 7.5
     },
     {
       "id": "sanctuary_tvs_2",
@@ -192,8 +191,7 @@
       "label": "Front Right",
       "parentId": "stage",
       "x": 12,
-      "y": 7.5,
-      "note": "Provisional TV placement — verify exact mounting location on site."
+      "y": 7.5
     },
     {
       "id": "stage_display_tv",
@@ -210,8 +208,7 @@
       "label": "Center Top",
       "parentId": "seating",
       "x": 0,
-      "y": 19,
-      "note": "Provisional TV placement — verify exact mounting location on site."
+      "y": 19
     },
     {
       "id": "sanctuary_tvs_4",
@@ -219,8 +216,7 @@
       "label": "Rear Left",
       "parentId": "seating",
       "x": -18,
-      "y": 5,
-      "note": "Provisional TV placement — verify exact mounting location on site."
+      "y": 5
     },
     {
       "id": "sanctuary_tvs_5",
@@ -228,8 +224,7 @@
       "label": "Rear Right",
       "parentId": "seating",
       "x": 18,
-      "y": 5,
-      "note": "Provisional TV placement — verify exact mounting location on site."
+      "y": 5
     },
     {
       "id": "sanctuary_cameras_1",
@@ -238,7 +233,7 @@
       "parentId": "seating",
       "x": 0,
       "y": -26,
-      "note": "Provisional rear-center IP PTZ camera placement — verify mounting location on site."
+      "note": "Rear-center sanctuary PTZ camera."
     },
     {
       "id": "sanctuary_cameras_2",
@@ -247,7 +242,7 @@
       "parentId": "seating",
       "x": 21,
       "y": 23,
-      "note": "Provisional audience-right IP PTZ camera placement — verify mounting location on site."
+      "note": "Audience-right sanctuary PTZ camera."
     },
     {
       "id": "dante_dynamic_mics",
@@ -315,7 +310,7 @@
       "parentId": "stage",
       "x": 20,
       "y": -3.5,
-      "note": "Provisional wall Speakers Switch on audience-right side feeding Main L/R, Backhall, and Entrance Hall."
+      "note": "Wall Speakers Switch on audience-right side feeding Main L/R, Backhall, and Entrance Hall."
     },
     {
       "id": "main_speakers_1",
@@ -324,7 +319,7 @@
       "parentId": "stage",
       "x": -20.1,
       "y": -7,
-      "note": "Provisional front-left main sanctuary speaker."
+      "note": "Front-left main sanctuary speaker."
     },
     {
       "id": "main_speakers_2",
@@ -333,7 +328,7 @@
       "parentId": "stage",
       "x": 20,
       "y": -7,
-      "note": "Provisional front-right main sanctuary speaker."
+      "note": "Front-right main sanctuary speaker."
     },
     {
       "id": "backhall_speakers",
@@ -342,7 +337,7 @@
       "parentId": "rear_foyer",
       "x": 0,
       "y": 3,
-      "note": "Provisional rear sanctuary / backhall fill speaker placement."
+      "note": "Rear sanctuary / backhall fill speaker."
     },
     {
       "id": "entrance_hall_speakers",
@@ -350,7 +345,7 @@
       "parentId": "entrance_hall",
       "x": 0,
       "y": 0,
-      "note": "Provisional entrance hall speaker right outside the audience-right sanctuary wall."
+      "note": "Entrance hall speaker outside the audience-right sanctuary wall."
     },
     {
       "id": "stage_monitors_1",
@@ -359,7 +354,7 @@
       "parentId": "stage",
       "x": -7.5,
       "y": -4,
-      "note": "Provisional stage-left floor monitor wedge driven by AUX 1 Amp."
+      "note": "Stage-left floor monitor wedge driven by Monitor Amp."
     },
     {
       "id": "stage_monitors_2",
@@ -368,7 +363,7 @@
       "parentId": "stage",
       "x": 7.5,
       "y": -4,
-      "note": "Provisional stage-right floor monitor wedge driven by AUX 1 Amp."
+      "note": "Stage-right floor monitor wedge driven by Monitor Amp."
     },
     {
       "id": "stage_laptop",

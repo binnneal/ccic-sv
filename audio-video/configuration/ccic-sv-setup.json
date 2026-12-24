@@ -97,7 +97,7 @@
       "name": "Blackmagic Switcher",
       "zone": "Control Booth",
       "category": "video_switcher",
-      "notes": "Identified as the Blackmagic Smart Videohub 12×12. It has SDI inputs/outputs and Ethernet control only; it does not encode NDI. Routes ProPresenter Main TV SDI output to the 5 Sanctuary TVs and ProPresenter's independent Stage Display SDI output to the Center Front Stage Display / Confidence TV (video only); exact physical SDI port numbers are not yet recorded.",
+      "notes": "Blackmagic Smart Videohub 12×12 (SDI inputs/outputs and Ethernet control only; does not encode NDI). Routes ProPresenter Main TV SDI output to the 5 Sanctuary TVs and ProPresenter's independent Stage Display SDI output to the Center Front Stage Display / Confidence TV (video only).",
       "ports": [
         {
           "id": "in_stage",
@@ -172,7 +172,7 @@
       "zone": "Inline",
       "category": "converter",
       "quantity": 6,
-      "notes": "Six individual inline SDI-to-HDMI converters (one behind each of the 5 Sanctuary TVs plus 1 at the independent Center Front Stage Display / Confidence TV). Individual Blackmagic SDI output port numbers are not yet recorded.",
+      "notes": "Six individual inline SDI-to-HDMI converters (one behind each of the 5 Sanctuary TVs plus 1 at the independent Center Front Stage Display / Confidence TV).",
       "ports": [
         {
           "id": "sdi_in",
@@ -247,7 +247,7 @@
           "medium": "analog",
           "protocol": "Analog Audio",
           "channel": "IN 05–06",
-          "notes": "IN 05 Acc 1 → CH 21 (+48V ON), IN 06 Acc 2 → CH 22 (verify TF1 CH 22 SLOT 22 vs local INPUT 6)."
+          "notes": "IN 05 Acc 1 → CH 21 (+48V ON), IN 06 Acc 2 → CH 22."
         },
         {
           "id": "in_keys",
@@ -292,7 +292,7 @@
       "zone": "Control Booth",
       "category": "mixer",
       "model": "Yamaha TF1",
-      "notes": "Dante Primary Leader Clock: Y000-aTF1 (Scene A07 chinese s). USB 1–2 carries PC L/R from Streaming PC; Dante SLOT 17–24 carries StageBox IN 01–08 (CH 22 Acc 2 currently switched to local INPUT 6); local rear INPUT 9–16 carries Wireless Receivers (INPUT 9–10, 13–14) and Direct Mics (INPUT 11–12, 15–16). Outputs: MTRX 1/2 (stereo, fed by AUX 7/8) → Dante OBS Studio 1–2 (and OMNI 5–6); MTRX 3 → Dante StageBox OUT 06–08 (and OMNI 14–16); AUX 1–5 → Dante StageBox OUT 01–05.",
+      "notes": "Dante Primary Leader Clock: Y000-aTF1 (Scene A07 chinese s). USB 1–2 carries PC L/R from Streaming PC; Dante SLOT 17–24 carries StageBox IN 01–08; local rear INPUT 9–16 carries Wireless Receivers (INPUT 9–10, 13–14) and Direct Mics (INPUT 11–12, 15–16). Outputs: MTRX 1/2 (stereo, fed by AUX 7/8) → Dante OBS Studio 1–2 (and OMNI 5–6); MTRX 3 → Dante StageBox OUT 06–08 (and OMNI 14–16); AUX 1–5 → Dante StageBox OUT 01–05.",
       "ports": [
         {
           "id": "dante_in",
@@ -515,7 +515,7 @@
           "medium": "analog",
           "protocol": "Analog Audio",
           "channel": "CH 22",
-          "notes": "Currently switched to local INPUT 6 (HPF ON · DCA 2); Dante also subscribes StageBox IN 06 → CH 22 (verify on console)."
+          "notes": "SLOT 22 / local INPUT 6 · HPF ON · DCA 2."
         },
         {
           "id": "ch_23",
@@ -932,7 +932,7 @@
       "zone": "Stage",
       "category": "microphone",
       "quantity": 2,
-      "notes": "Acoustic guitar inputs (Acc 1 & Acc 2) routed via Dante StageBox IN 05–06 → TF1 CH 21–22 (DCA 2). Acc 1 (CH 21 / SLOT 21) uses +48V ON (active DI). Note: Dante subscribes StageBox IN 06 → TF1 CH 22, while TF1 CH 22 Input Select currently points to local INPUT 6 (verify on console).",
+      "notes": "Acoustic guitar inputs (Acc 1 & Acc 2) routed via Dante StageBox IN 05–06 → TF1 CH 21–22 (DCA 2). Acc 1 (CH 21 / SLOT 21) uses +48V ON (active DI).",
       "ports": [
         {
           "id": "xlr_out",
@@ -941,7 +941,7 @@
           "medium": "analog",
           "protocol": "Analog Audio",
           "channel": "IN 05–06",
-          "notes": "Acc 1 (IN 05 / CH 21, +48V ON) and Acc 2 (IN 06 / CH 22 — verify SLOT 22 vs local INPUT 6)."
+          "notes": "Acc 1 (IN 05 / CH 21, +48V ON) and Acc 2 (IN 06 / CH 22)."
         }
       ]
     },
@@ -1015,7 +1015,7 @@
       "name": "Main Amplifier",
       "zone": "Front Rack",
       "category": "amplifier",
-      "notes": "Located in Front Rack alongside Dante StageBox and AUX 1 Amp. Fed by TF1 MTRX 3 via Dante StageBox OUT 06–08 and drives Main L/R, Backhall, and Entrance Hall speakers through the sanctuary Speakers Switch.",
+      "notes": "Located in Front Rack alongside Dante StageBox and Monitor Amp. Fed by TF1 MTRX 3 via Dante StageBox OUT 06–08 and drives Main L/R, Backhall, and Entrance Hall speakers through the sanctuary Speakers Switch.",
       "ports": [
         {
           "id": "in",
@@ -1148,7 +1148,7 @@
       "zone": "Stage",
       "category": "speaker",
       "quantity": 2,
-      "notes": "Two stage floor monitor wedges driven directly by AUX 1 Amp (Front Rack).",
+      "notes": "Two stage floor monitor wedges driven directly by Monitor Amp (Front Rack).",
       "ports": [
         {
           "id": "in",
@@ -1165,7 +1165,7 @@
       "zone": "Sanctuary",
       "category": "camera",
       "quantity": 2,
-      "notes": "Two IP-based sanctuary PTZ cameras (Camera 1 & Camera 2) feeding the 4-input Camera Switcher for livestreaming. Exact camera models, mounting locations, and video transport (HDMI/SDI vs IP/NDI over Sanctuary Network Switch) pending on-site verification.",
+      "notes": "Two IP-based sanctuary PTZ cameras (Camera 1 & Camera 2) feeding the 4-input Camera Switcher for livestreaming.",
       "ports": [
         {
           "id": "video_out",
@@ -1173,7 +1173,7 @@
           "direction": "output",
           "medium": "digital",
           "protocol": "HDMI",
-          "notes": "Provisional video transport — verify HDMI/SDI vs IP/NDI feed into Camera Switcher on site."
+          "notes": "Camera 1 & Camera 2 video feeds to Camera Switcher."
         }
       ]
     },
@@ -1182,7 +1182,7 @@
       "name": "Camera Switcher (4-Input)",
       "zone": "Control Booth",
       "category": "video_switcher",
-      "notes": "4-input camera switcher / controller on the AV bench selecting between Camera 1 and Camera 2 and sending a single switched program feed to the Magewell capture input on the Live Streaming PC. Exact switcher model and input medium pending on-site verification.",
+      "notes": "4-input camera switcher / controller on the AV bench selecting between Camera 1 and Camera 2 and sending a single switched program feed to the Magewell capture input on the Live Streaming PC.",
       "ports": [
         {
           "id": "in_cameras",
@@ -1212,7 +1212,7 @@
       "name": "Live Streaming PC",
       "zone": "Control Booth",
       "category": "computer",
-      "notes": "Physical Streaming PC hosts OBS Studio (receiving NDI A/V and Dante audio over Ethernet plus switched camera video via Magewell capture) and sends PC/monitored Stage Laptop audio over USB to TF1 CH 1/2 (bidirectional audio path with TF1; candidate for future refactor so TF1 receives laptop/ProPresenter audio directly). Verify whether Magewell capture is an internal PCIe card or an external USB HDMI capture dongle.",
+      "notes": "Physical Streaming PC hosting OBS Studio (receiving NDI A/V and Dante audio over Ethernet plus switched camera video via Magewell capture) and sending PC/monitored Stage Laptop audio over USB to TF1 CH 1/2.",
       "ports": [
         {
           "id": "ethernet",
@@ -1227,7 +1227,7 @@
           "direction": "input",
           "medium": "digital",
           "protocol": "HDMI",
-          "notes": "Provisional — verify whether Magewell is an internal PCIe capture card or external USB HDMI capture dongle."
+          "notes": "Switched camera program capture input for OBS Studio."
         },
         {
           "id": "usb_audio_out",
@@ -1393,7 +1393,7 @@
       "medium": "digital",
       "protocol": "SDI → HDMI",
       "viaDeviceId": "sdi_to_hdmi_converters",
-      "notes": "Video only by design — grouped SDI route converted inline at each of the 5 main Sanctuary TVs without TV audio; exact Blackmagic SDI port assignments are not specified.",
+      "notes": "Video only by design — grouped SDI route converted inline at each of the 5 main Sanctuary TVs without TV audio.",
       "domains": [
         "video"
       ]
@@ -1449,7 +1449,7 @@
       "to": "yamaha_tio.in_acc",
       "medium": "analog",
       "protocol": "Analog Audio",
-      "notes": "Acoustic guitars (Acc 1–2) → Dante StageBox IN 05–06 → TF1 CH 21–22 (Acc 1 +48V ON; verify TF1 CH 22 SLOT 22 vs local INPUT 6).",
+      "notes": "Acoustic guitars (Acc 1–2) → Dante StageBox IN 05–06 → TF1 CH 21–22 (Acc 1 +48V ON).",
       "domains": [
         "audio"
       ]
@@ -1561,7 +1561,7 @@
       "medium": "ip",
       "protocol": "IP (Dante Audio)",
       "viaDeviceId": "yamaha_tio",
-      "notes": "TF1 AUX 1 returns over Dante to the same upstream Dante StageBox (OUT 01) in Front Rack to drive AUX 1 Amp for Stage Floor Monitors.",
+      "notes": "TF1 AUX 1 returns over Dante to the same upstream Dante StageBox (OUT 01) in Front Rack to drive Monitor Amp for Stage Floor Monitors.",
       "domains": [
         "audio"
       ]
@@ -1572,7 +1572,7 @@
       "to": "stage_monitors.in",
       "medium": "analog",
       "protocol": "Speaker/Amp",
-      "notes": "Speaker-level feed from AUX 1 Amp to the two Stage Floor Monitors.",
+      "notes": "Speaker-level feed from Monitor Amp to the two Stage Floor Monitors.",
       "domains": [
         "audio"
       ]
@@ -1630,7 +1630,7 @@
       "to": "camera_switcher.in_cameras",
       "medium": "digital",
       "protocol": "HDMI",
-      "notes": "Provisional — two IP-based sanctuary PTZ cameras (Camera 1 & Camera 2) feeding Inputs 1–2 of the 4-input Camera Switcher (verify HDMI/SDI vs IP/NDI video transport on site).",
+      "notes": "Two sanctuary PTZ cameras (Camera 1 & Camera 2) feeding Inputs 1–2 of the 4-input Camera Switcher.",
       "domains": [
         "video"
       ]
@@ -1641,7 +1641,7 @@
       "to": "obs_studio.magewell_in",
       "medium": "digital",
       "protocol": "HDMI",
-      "notes": "Provisional — switched camera program feed captured into OBS Studio via Magewell capture (verify internal PCIe capture card vs external USB HDMI capture dongle on site).",
+      "notes": "Switched camera program feed captured into OBS Studio via Magewell capture.",
       "domains": [
         "video"
       ]
