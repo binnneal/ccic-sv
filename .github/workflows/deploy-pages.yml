@@ -56,6 +56,10 @@ jobs:
       - name: Build static site
         run: npm run build
         working-directory: audio-video/app
+        env:
+          VITE_HOST_ROLE: auto
+          VITE_GITHUB_PAGES_URL: https://binnneal.github.io/ccic-sv/
+          VITE_COMMENTS_HOST_URL: ${{ vars.VITE_COMMENTS_HOST_URL || 'https://ccic-sv-comments.ccic-sv.workers.dev' }}
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

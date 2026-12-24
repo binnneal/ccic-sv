@@ -8,9 +8,13 @@ function formatAjvErrors(errors = []) {
 }
 
 export function validateSetupData(data, schema) {
-  const errors = [];
   const ajv = new Ajv2020({ allErrors: true, strict: false });
   const validateSchema = ajv.compile(schema);
+  return validateSetupWithCompiledSchema(data, validateSchema);
+}
+
+export function validateSetupWithCompiledSchema(data, validateSchema) {
+  const errors = [];
 
   if (!validateSchema(data)) {
     errors.push(...formatAjvErrors(validateSchema.errors));

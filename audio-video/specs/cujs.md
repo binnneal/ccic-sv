@@ -161,6 +161,27 @@ This document defines the core end-to-end journeys supported by the CCIC-SV Wiri
 
 ---
 
+## CUJ-7B: View, Pin, Reply, and Resolve Collaborative Map Comments
+
+- **Persona & Mode:** AV Volunteer / Technical Coworker / Maintainer · GitHub Pages (entry) → Cloudflare Workers + D1 (Comment & Comment-Viewing Host) or Local Dev
+- **Goal:** Fact-check physical placements, wiring routes, and port details asynchronously across the team by reading and posting live pinned comment threads directly on the map—with zero GitHub account requirement, zero copy/paste handoffs, and no duplicate-issue friction.
+- **Flow:**
+  1. For normal browsing, users stay on **GitHub Pages** (`https://binnneal.github.io/ccic-sv/`) with a clean pin-free map. Clicking **Comments** in the top header (or following a shared `?thread=<id>` link) transitions into the same-origin **Cloudflare Workers + D1** comments host (`?comments=open&page=<view>` or `?thread=<id>`). Clicking **Comments** again (or the pane's **×** close button) exits comment mode and returns directly to the clean GitHub Pages view on the same tab.
+  2. **Viewing requires no passcode:** The non-blocking right pane (expandable `392px` ↔ `552px`) immediately displays all open and resolved comment threads and numbered SVG pins (`1`, `2`, `3`…) across Physical markers/zone-relative floor spots, Logical cards/hosted apps/converters/wires, and Device rows, with **Open / Resolved / All** filtering, **Show on map**, **Copy link (`?thread=<id>`)**, and read-only **View map as filed (`<sha>`)** historical replay.
+  3. **Posting requires the CCIC-SV team passcode once:** Clicking **＋ Add comment**, **Reply**, **Edit**, **Delete**, or **Resolve / Reopen** prompts inline for Display Name + Team Passcode (verified constant-time on the Worker → `HttpOnly; Secure; SameSite=Lax` signed session cookie + in-memory CSRF token; never stored in `localStorage`).
+  4. Once unlocked, clicking any Physical marker/zone/passive fixture/empty zone floor spot (zone-relative `(x, y)` in `ft`), Logical card/hosted app/converter/wire, or Device row opens an inline composer in the right pane with a live `+` pending pin and duplicate-target nudge while keeping map drag-pan and scroll/pinch zoom fully active; clicking **Post** immediately writes to D1 and updates the live pin overlay for everyone.
+  5. Clicking any existing pin lets coworkers post threaded replies directly on that thread or mark it **Resolved / Reopen**—no duplicate threads or separate draft handoffs.
+- **Guardrails:**
+  - Normal map browsing stays on GitHub Pages; the Cloudflare Worker host is used strictly for comment viewing and posting.
+  - Viewing comments requires no authentication; every state-changing write (`POST` / `PATCH` / `DELETE`) enforces the server-verified `HttpOnly` session cookie, Synchronizer CSRF token (`X-CSRF-Token`), parameterized D1 SQL, and D1-backed IP-hash rate limiting.
+  - Arbitrary `(x, y)` coordinates are permitted **only** as zone-relative `(zoneId, x, y)` spots on the Physical floor plan—never raw canvas coordinates and never arbitrary coordinates in the Logical view.
+- **Acceptance Criteria:**
+  - **AC-7B.1:** On GitHub Pages, clicking **Comments** opens the configured Cloudflare comments host preserving the active view; exiting offers returning to GitHub Pages.
+  - **AC-7B.2:** Viewing threads, pins, replies, `?thread=<id>` deep links, and **View map as filed (`<sha>`)** works immediately without entering a passcode.
+  - **AC-7B.3:** Posting, replying, editing, deleting, and resolving require unlocking once with the team passcode, enforce CSRF + rate limiting, keep map pan/zoom usable while typing, and persist immediately in D1 without duplicate-submission traps.
+
+---
+
 ## CUJ-8: Execute a Sunday Service Runbook and Scene Transitions
 
 - **Persona & Mode:** AV Volunteer / Operator · Public Viewer (GitHub Pages) or Local Editor *(Phase 2)*

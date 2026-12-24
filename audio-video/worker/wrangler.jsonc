@@ -1,0 +1,34 @@
+{
+  "name": "ccic-sv-comments",
+  "main": "./src/worker.js",
+  "compatibility_date": "2026-12-23",
+  "compatibility_flags": ["nodejs_compat"],
+  "upload_source_maps": true,
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.05
+    }
+  },
+  "assets": {
+    "directory": "../app/dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ccic-sv-comments",
+      "database_id": "f0f09f43-8e88-4bb4-8783-7a66c2d68ab8"
+    }
+  ],
+  "vars": {
+    "GITHUB_PAGES_URL": "https://binnneal.github.io/ccic-sv/",
+    "ALLOWED_READ_ORIGINS": "https://binnneal.github.io,http://127.0.0.1:4173"
+  }
+}

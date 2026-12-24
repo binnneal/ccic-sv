@@ -1,0 +1,61 @@
+name: Deploy CCIC-SV comments host (Cloudflare Workers + D1)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/deploy-comments-worker.yml"
+      - "audio-video/app/**"
+      - "audio-video/configuration/**"
+      - "audio-video/worker/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-comments-worker
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build viewer and deploy Comments Worker
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: audio-video/app/package-lock.json
+
+      - name: Install app dependencies
+        run: npm ci --no-audit --no-fund
+        working-directory: audio-video/app
+
+      - name: Run tests and validate configuration
+        run: npm test && npm run validate
+        working-directory: audio-video/app
+
+      - name: Build static assets for Worker
+        run: npm run build
+        working-directory: audio-video/app
+        env:
+          VITE_HOST_ROLE: comments-worker
+          VITE_GITHUB_PAGES_URL: https://binnneal.github.io/ccic-sv/
+          VITE_COMMENTS_HOST_URL: ${{ vars.VITE_COMMENTS_HOST_URL || 'https://ccic-sv-comments.ccic-sv.workers.dev' }}
+
+      - name: Deploy Worker & Static Assets to Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID not configured; skipping Worker redeploy (live Worker syncs static assets from GitHub Pages automatically)."
+            exit 0
+          fi
+          npx --yes wrangler@4 deploy --config audio-video/worker/wrangler.jsonc

@@ -168,3 +168,14 @@ Both the **Physical** and **Logical** canvases share one consistent gesture, key
   - Explicit user action (**Review config-only PR** / **Create configuration PR**).
   - Displays the exact changed contents/diff of the allowlisted files only (`ccic-sv-setup.json`, `logical-layout.json`, `physical-layout.json`), lets the maintainer confirm or edit PR title and description, and checks that neither local files nor GitHub's base branch changed since preview.
   - Reports submission progress, the confirmed GitHub pull-request URL on success, or actionable authentication, validation, network, or Git errors without falsely claiming success.
+
+---
+
+## 8. Collaborative Map Comments (Cloudflare Workers + D1)
+
+- **Dual-host toggle routing:** Normal browsing stays on **GitHub Pages** (`https://binnneal.github.io/ccic-sv/`) with a clean pin-free map. A single click on the header **Comments** button (or opening `?thread=<id>`) enters the same-origin **Cloudflare Workers + D1** comments host (serving both the static viewer and `/api/comments/*` so `HttpOnly; SameSite=Lax` cookies work reliably on Chrome, Safari, iOS, and WeChat). Clicking **Comments** again—or clicking the pane's **×** close button—returns directly to the clean **GitHub Pages** view preserving the active tab (while guarding against unsaved composer text).
+- **Non-blocking expandable right pane:** On desktop (`>= 1024px`), opening the Comments pane reflows the main workspace side-by-side so the map, banners, and floating zoom controls are never covered. A header **↔ Expand / → Narrow** button widens the pane (`392px` ↔ `552px`, remembered locally) for long technical threads.
+- **Read without passcode, write with team passcode:**
+  - **View mode (default, zero login):** Immediately loads threads & replies (`GET /api/comments/threads`), renders high-contrast numbered pins (`#1`, `#2`… amber for open, slate `✓` for resolved) on Physical, Logical, and Device views, filters by **Open / Resolved / All**, syncs `?thread=<id>` deep links, and supports **Copy link** + **View map as filed (`<sha>`)** read-only historical preview.
+  - **Posting mode (passcode-gated):** Clicking **💬 Add comment**, **Reply**, **Edit**, **Delete**, or **Resolve / Reopen** prompts inline for Display Name + CCIC-SV Team Passcode once (`POST /api/comments/auth/unlock`), setting a finite 7-day `HttpOnly` session cookie + in-memory CSRF token (with a 1-click **Lock** / sign-out action).
+- **Live map pan/zoom while composing & duplicate-target guard:** Comment mode distinguishes clicks (`< 3px`) from drags (`>= 3px`), so wheel/pinch zoom and click-drag panning stay active while writing or editing comments in the right pane. A live teal `+` pending pin tracks the target, and clicking a target that already has an open thread displays an inline link to reply on that existing thread instead of creating a duplicate.

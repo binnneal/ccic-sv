@@ -44,6 +44,7 @@ import {
   normalizeDeviceCategory,
   wrapLogicalCardTitle
 } from "./configuration-model.js";
+import { createCommentsController } from "./comments-ui.js";
 
 const PHYSICAL_VIEWBOX_MARGIN = 4;
 const LOGICAL_LANE_HEADER_MARGIN = 54;
@@ -122,6 +123,10 @@ const state = {
   logicalNeedsFit: true
 };
 
+let lastLogicalEdgeMidpoints = new Map();
+let historicalSnapshot = null;
+let liveSnapshotBackup = null;
+
 rebuildDeviceIndexes();
 
 window.addEventListener("keyup", (event) => {
@@ -143,7 +148,6 @@ document.addEventListener("pointerdown", (event) => {
 });
 
 app.innerHTML = `<main class="boot-screen"><span class="brand-mark" aria-hidden="true">AV</span><p>Loading configuration…</p></main>`;
-initializeApp();
 
 function inferPortDomains(ports = []) {
   const inferred = new Set();
@@ -194,25 +198,32 @@ function rebuildDeviceIndexes() {
 }
 
 async function initializeApp() {
-  try {
-    const response = await fetch("/api/config", { cache: "no-store" });
-    if (response.ok && response.headers.get("content-type")?.includes("application/json")) {
-      const config = await response.json();
-      setup = config.setup;
-      logicalLayout = config.logicalLayout;
-      physicalLayout = config.physicalLayout;
-      fileVersions = config.versions;
-      state.logicalFlowDirection = logicalLayout.flowDirection ?? "left-to-right";
-      state.logicalPositions = structuredClone(logicalLayout.positions);
-      state.physicalLayout = structuredClone(physicalLayout);
-      state.activeDomains = new Set(SIGNAL_DOMAINS);
-      editorState.available = true;
-      editorState.message = "Local editor connected · changes save to this checkout.";
-    } else {
-      editorState.message = "Read-only preview · local configuration editing is unavailable.";
+  const isLoopbackHost = ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname);
+  if (isLoopbackHost) {
+    try {
+      const response = await fetch("/api/config", { cache: "no-store" });
+      if (response.ok && response.headers.get("content-type")?.includes("application/json")) {
+        const config = await response.json();
+        setup = config.setup;
+        logicalLayout = config.logicalLayout;
+        physicalLayout = config.physicalLayout;
+        fileVersions = config.versions;
+        state.logicalFlowDirection = logicalLayout.flowDirection ?? "left-to-right";
+        state.logicalPositions = structuredClone(logicalLayout.positions);
+        state.physicalLayout = structuredClone(physicalLayout);
+        state.activeDomains = new Set(SIGNAL_DOMAINS);
+        editorState.available = true;
+        editorState.message = "Local editor connected · changes save to this checkout.";
+      } else {
+        editorState.message = "Read-only preview · local configuration editing is unavailable.";
+      }
+    } catch (error) {
+      editorState.message = `Read-only preview · local editor unavailable: ${error.message}`;
     }
-  } catch (error) {
-    editorState.message = `Read-only preview · local editor unavailable: ${error.message}`;
+  } else {
+    editorState.message = window.location.hostname.endsWith("workers.dev")
+      ? "Comments host · map is read-only"
+      : "Read-only preview";
   }
 
   rebuildDeviceIndexes();
@@ -239,10 +250,199 @@ async function initializeApp() {
     return;
   }
 
+  const initialPage = new URLSearchParams(window.location.search).get("page");
+  if (["physical", "logical", "inventory"].includes(initialPage)) {
+    state.page = initialPage;
+    state.logicalNeedsFit = initialPage === "logical";
+  }
+
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      commentsUi.handleEscape();
+    }
+  });
+
   renderApp();
   await refreshRepositoryStatus();
+  await commentsUi.initOnStartup();
   window.setInterval(refreshRepositoryStatus, 5000);
 }
+
+function focusCanvasOnPoint(view, point, targetScale = 1.9) {
+  const svg = document.querySelector(view === "logical" ? "#logical-svg" : "#physical-svg");
+  if (!svg || !point) return;
+  const camera = state[view === "logical" ? "logicalCamera" : "physicalCamera"];
+  const dimensions = view === "logical"
+    ? getLogicalDimensions(state.logicalFlowDirection)
+    : getPhysicalDimensions();
+  const cx = point.x;
+  const cy = view === "physical" ? -point.y : point.y;
+  camera.scale = Math.min(3.2, Math.max(camera.scale, targetScale));
+  camera.x = dimensions.minX + dimensions.width / 2 - cx * camera.scale;
+  camera.y = dimensions.minY + dimensions.height / 2 - cy * camera.scale;
+  updateCamera(svg, view);
+}
+
+function validateExternalConfiguration(candidateSetup, candidateLogical, candidatePhysical) {
+  const errors = [
+    ...validateSetup(candidateSetup),
+    ...validateLogicalLayout(
+      candidateLogical,
+      getLogicalEntities(candidateSetup),
+      candidateSetup?.site?.id,
+      candidateSetup?.connections
+    )
+  ];
+  try {
+    const resolved = resolvePhysicalLayout(candidatePhysical);
+    const devMap = new Map((candidateSetup?.devices ?? []).map((d) => [d.id, d]));
+    for (const zone of resolved.zones) {
+      if (zone.zone && !candidateSetup?.site?.zones?.includes(zone.zone)) {
+        errors.push(`/zones/${zone.id}/zone: unknown site zone "${zone.zone}"`);
+      }
+    }
+    for (const placement of resolved.resolvedPlacements) {
+      const dev = devMap.get(placement.deviceId);
+      if (!dev) errors.push(`/placements/${placement.id}: unknown device ID "${placement.deviceId}"`);
+      else if (!isPhysicalFloorPlanDevice(dev)) {
+        errors.push(`/placements/${placement.id}: non-physical device "${placement.deviceId}"`);
+      }
+    }
+  } catch (err) {
+    errors.push(`/physical-layout: ${err?.message || "Invalid physical layout"}`);
+  }
+  return errors;
+}
+
+const commentsUi = createCommentsController({
+  getCurrentPage: () => state.page,
+  getConfig: () => ({
+    setup,
+    logicalLayout: {
+      ...logicalLayout,
+      flowDirection: state.logicalFlowDirection,
+      positions: state.logicalPositions
+    },
+    physicalLayout: state.physicalLayout
+  }),
+  getResolutionContext: () => ({
+    setup,
+    physicalResolved: resolvePhysicalLayout(state.physicalLayout),
+    logicalPositions: state.logicalPositions,
+    edgeMidpoints: lastLogicalEdgeMidpoints
+  }),
+  onFeedbackChanged: () => {
+    renderApp();
+  },
+  onHeaderRefresh: () => {
+    commentsUi.renderHeaderButton(app.querySelector("#comments-header-slot"));
+    commentsUi.renderTopBanners(app.querySelector("#comments-banners"));
+  },
+  refreshFeedbackPins: () => {
+    if (state.page === "physical") {
+      commentsUi.appendPinsToSvg(app.querySelector("#physical-svg g[id$='viewport']"), "physical");
+    } else if (state.page === "logical") {
+      commentsUi.appendPinsToSvg(app.querySelector("#logical-svg g[id$='viewport']"), "logical");
+    }
+  },
+  onPinSelected: (comment, resolved) => {
+    if (resolved.placementId) {
+      setCanvasSelection([{ type: "placement", id: resolved.placementId }]);
+    } else if (resolved.deviceId) {
+      setCanvasSelection([{ type: "device", id: resolved.deviceId }]);
+    } else if (resolved.connectionId) {
+      setCanvasSelection([{ type: "connection", id: resolved.connectionId }]);
+    } else if (resolved.zoneId && comment.targetType === "zone") {
+      setCanvasSelection([{ type: "zone", id: resolved.zoneId }]);
+    } else if (resolved.passiveId) {
+      setCanvasSelection([{ type: "passive", id: resolved.passiveId }]);
+    }
+    renderApp();
+  },
+  focusResolvedFeedback: (comment, resolved) => {
+    const targetPage = resolved.view === "device" ? "inventory" : resolved.view;
+    if (["physical", "logical", "inventory"].includes(targetPage) && state.page !== targetPage) {
+      state.page = targetPage;
+      state.logicalNeedsFit = targetPage === "logical";
+    }
+    if (resolved.placementId) {
+      setCanvasSelection([{ type: "placement", id: resolved.placementId }]);
+    } else if (resolved.deviceId) {
+      setCanvasSelection([{ type: "device", id: resolved.deviceId }]);
+    } else if (resolved.connectionId) {
+      setCanvasSelection([{ type: "connection", id: resolved.connectionId }]);
+    } else if (resolved.zoneId && comment.targetType === "zone") {
+      setCanvasSelection([{ type: "zone", id: resolved.zoneId }]);
+    } else if (resolved.passiveId) {
+      setCanvasSelection([{ type: "passive", id: resolved.passiveId }]);
+    }
+    renderApp();
+    if (targetPage === "physical" || targetPage === "logical") {
+      const targetScale = targetPage === "physical" ? 2.1 : 1.75;
+      if (resolved.point) {
+        focusCanvasOnPoint(targetPage, resolved.point, targetScale);
+      }
+    } else if (targetPage === "inventory" && resolved.deviceId) {
+      const row = app.querySelector(`tr[data-device-row="${CSS.escape(resolved.deviceId)}"]`);
+      row?.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+  },
+  getHistoricalSnapshot: () => historicalSnapshot,
+  enterHistoricalSnapshot: ({ sha, sourceLabel, setup: histSetup, logicalLayout: histLogical, physicalLayout: histPhysical }) => {
+    const errors = validateExternalConfiguration(histSetup, histLogical, histPhysical);
+    if (errors.length) return false;
+    if (!liveSnapshotBackup) {
+      liveSnapshotBackup = {
+        setup: structuredClone(setup),
+        logicalLayout: structuredClone(logicalLayout),
+        physicalLayout: structuredClone(physicalLayout),
+        logicalFlowDirection: state.logicalFlowDirection,
+        logicalPositions: structuredClone(state.logicalPositions),
+        physicalLayoutState: structuredClone(state.physicalLayout),
+        editorAvailable: editorState.available,
+        editorMessage: editorState.message
+      };
+    }
+    setup = structuredClone(histSetup);
+    logicalLayout = structuredClone(histLogical);
+    physicalLayout = structuredClone(histPhysical);
+    state.logicalFlowDirection = logicalLayout.flowDirection ?? "left-to-right";
+    state.logicalPositions = structuredClone(logicalLayout.positions);
+    state.physicalLayout = structuredClone(physicalLayout);
+    state.physicalMoveUnlocked = false;
+    state.moveNode = false;
+    state.placingTarget = null;
+    state.logicalNeedsFit = true;
+    editorState.available = false;
+    editorState.message = `Read-only historical snapshot (${sha})`;
+    historicalSnapshot = { sha, sourceLabel };
+    rebuildDeviceIndexes();
+    renderApp();
+    return true;
+  },
+  exitHistoricalSnapshot: () => {
+    if (!liveSnapshotBackup) {
+      historicalSnapshot = null;
+      renderApp();
+      return;
+    }
+    setup = liveSnapshotBackup.setup;
+    logicalLayout = liveSnapshotBackup.logicalLayout;
+    physicalLayout = liveSnapshotBackup.physicalLayout;
+    state.logicalFlowDirection = liveSnapshotBackup.logicalFlowDirection;
+    state.logicalPositions = liveSnapshotBackup.logicalPositions;
+    state.physicalLayout = liveSnapshotBackup.physicalLayoutState;
+    editorState.available = liveSnapshotBackup.editorAvailable;
+    editorState.message = liveSnapshotBackup.editorMessage;
+    liveSnapshotBackup = null;
+    historicalSnapshot = null;
+    state.logicalNeedsFit = true;
+    rebuildDeviceIndexes();
+    renderApp();
+  }
+});
+
+initializeApp();
 
 function renderFatal(title, errors) {
   app.innerHTML = `
@@ -267,11 +467,13 @@ function renderApp() {
         </a>
         <div class="header-meta">
           <div class="repo-status" id="repo-status" role="status" aria-live="polite"></div>
+          <div id="comments-header-slot"></div>
           <a class="source-link" href="https://github.com/binnneal/ccic-sv/tree/main/audio-video/configuration">Configuration source <span aria-hidden="true">↗</span></a>
         </div>
       </header>
 
       <main class="main-content">
+        <div id="comments-banners"></div>
         <nav class="mode-tabs" aria-label="System map views">
           ${[
             ["physical", "01", "Physical"],
@@ -322,6 +524,9 @@ function renderApp() {
     renderApp();
   });
   renderRepositoryStatus();
+  commentsUi.renderHeaderButton(app.querySelector("#comments-header-slot"));
+  commentsUi.renderTopBanners(app.querySelector("#comments-banners"));
+  commentsUi.renderDrawer();
 }
 
 async function refreshRepositoryStatus() {
@@ -1389,7 +1594,11 @@ async function persistConfiguration(nextSetup, nextLogical, nextPhysical, form =
       state.physicalLayout = structuredClone(physicalLayout);
       editorState.pendingChanges = false;
     }
-    rebuildDeviceIndexes();
+    let lastLogicalEdgeMidpoints = new Map();
+let historicalSnapshot = null;
+let liveSnapshotBackup = null;
+
+rebuildDeviceIndexes();
     if (form) form.dataset.dirty = "false";
     if (rerender) renderApp();
     await refreshRepositoryStatus();
@@ -1637,7 +1846,20 @@ function renderInventoryTable(workspace) {
     : `<tr><td class="empty-cell" colspan="${selectionColumn ? 6 : 5}"><strong>No matching equipment</strong><span>Try another name or clear the filters.</span></td></tr>`;
 
   body.querySelectorAll("[data-device-row]").forEach((row) => {
-    const select = () => selectDevice(row.dataset.deviceRow);
+    const select = () => {
+      const id = row.dataset.deviceRow;
+      if (commentsUi.isCommentMode()) {
+        const device = deviceById.get(id);
+        commentsUi.openCommentComposer({
+          view: "device",
+          targetType: "device",
+          targetId: id,
+          snapshot: device ? `${device.name} (${device.zone})` : id
+        });
+        return;
+      }
+      selectDevice(id);
+    };
     row.addEventListener("click", select);
     row.addEventListener("keydown", (event) => {
       if (event.target.matches("[data-select-device]")) {
@@ -1654,6 +1876,7 @@ function renderInventoryTable(workspace) {
       toggleDeviceSelection(row.dataset.deviceRow, event.currentTarget.checked, event.shiftKey);
     });
   });
+  commentsUi.decorateInventoryRows(body);
   renderInventorySelection(workspace, visible);
 }
 
@@ -2080,6 +2303,7 @@ function renderLogicalScene(workspace) {
   }
 
   let hasBackwardLoop = false;
+  lastLogicalEdgeMidpoints = new Map();
   const wireLabels = [];
   const routingContext = { hostedAppsByHost, topLevelEntities };
   const unitsWithAudio = new Set();
@@ -2118,6 +2342,7 @@ function renderLogicalScene(workspace) {
       routingContext
     );
     if (routed.isBackwardLoop) hasBackwardLoop = true;
+    lastLogicalEdgeMidpoints.set(connection.id, { x: routed.labelX, y: routed.labelY });
     const selected = isCanvasObjectSelected("connection", connection.id) || state.selectedConnectionId === connection.id;
     const viaDevice = connection.viaDeviceId ? deviceById.get(connection.viaDeviceId) : null;
     const viaConverter = Boolean(viaDevice && viaDevice.category === "converter");
@@ -2356,6 +2581,7 @@ function renderLogicalScene(workspace) {
     <g class="node-layer">${nodes}</g>
     <g class="wire-label-layer">${wireLabels.join("")}</g>
   `;
+  commentsUi.appendPinsToSvg(viewport, "logical");
   viewport.setAttribute("transform", cameraTransform(state.logicalCamera));
 }
 
@@ -2443,7 +2669,7 @@ function physicalMarkerShapeMarkup(kind, radius, label) {
         <line class="marker-detail" x1="0" y1="${bottom.toFixed(3)}" x2="0" y2="${footY.toFixed(3)}"></line>
         <line class="marker-detail marker-stand-foot" x1="${(-r * 0.44).toFixed(3)}" y1="${footY.toFixed(3)}" x2="${(r * 0.44).toFixed(3)}" y2="${footY.toFixed(3)}"></line>
       `,
-      labelMarkup: label ? `<text class="marker-label" x="0" y="${labelY}" style="font-size:${fontSize}px">${escapeHtml(label)}</text>` : "",
+      labelMarkup: label ? `<text class="marker-label" x="0" y="${labelY}" font-size="${fontSize}px">${escapeHtml(label)}</text>` : "",
       sublabelY: (footY + r * 0.54).toFixed(2)
     };
   }
@@ -2460,7 +2686,7 @@ function physicalMarkerShapeMarkup(kind, radius, label) {
         <polygon class="marker-body" points="${(-topHalf).toFixed(3)},${yTop.toFixed(3)} ${topHalf.toFixed(3)},${yTop.toFixed(3)} ${botHalf.toFixed(3)},${yBot.toFixed(3)} ${(-botHalf).toFixed(3)},${yBot.toFixed(3)}" stroke-linejoin="round"></polygon>
         <line class="marker-accent-line" x1="${(-botHalf + r * 0.22).toFixed(3)}" y1="${grilleY.toFixed(3)}" x2="${(botHalf - r * 0.22).toFixed(3)}" y2="${grilleY.toFixed(3)}"></line>
       `,
-      labelMarkup: label ? `<text class="marker-label" x="0" y="${labelY}" style="font-size:${fontSize}px">${escapeHtml(label)}</text>` : "",
+      labelMarkup: label ? `<text class="marker-label" x="0" y="${labelY}" font-size="${fontSize}px">${escapeHtml(label)}</text>` : "",
       sublabelY: (yBot + r * 0.58).toFixed(2)
     };
   }
@@ -2475,7 +2701,7 @@ function physicalMarkerShapeMarkup(kind, radius, label) {
         <line class="marker-detail" x1="0" y1="${bodyR.toFixed(3)}" x2="0" y2="${footY.toFixed(3)}"></line>
         <line class="marker-detail marker-stand-foot" x1="${(-r * 0.3).toFixed(3)}" y1="${footY.toFixed(3)}" x2="${(r * 0.3).toFixed(3)}" y2="${footY.toFixed(3)}"></line>
       `,
-      labelMarkup: label ? `<text class="marker-label" x="0" y="${labelY}" style="font-size:${fontSize}px">${escapeHtml(label)}</text>` : "",
+      labelMarkup: label ? `<text class="marker-label" x="0" y="${labelY}" font-size="${fontSize}px">${escapeHtml(label)}</text>` : "",
       sublabelY: (footY + r * 0.52).toFixed(2)
     };
   }
@@ -2494,7 +2720,7 @@ function physicalMarkerShapeMarkup(kind, radius, label) {
       <rect class="marker-body" x="${x.toFixed(3)}" y="${top.toFixed(3)}" width="${w.toFixed(3)}" height="${h.toFixed(3)}" rx="${rx.toFixed(3)}"></rect>
       <path class="marker-accent-bar" d="${barPath}"></path>
     `,
-    labelMarkup: label ? `<text class="marker-label" x="0" y="${labelY}" style="font-size:${fontSize}px">${escapeHtml(label)}</text>` : "",
+    labelMarkup: label ? `<text class="marker-label" x="0" y="${labelY}" font-size="${fontSize}px">${escapeHtml(label)}</text>` : "",
     sublabelY: (bottom + r * 0.56).toFixed(2)
   };
 }
@@ -3055,6 +3281,7 @@ function renderPhysicalScene(workspace) {
     <g class="marker-layer">${markers}</g>
     <g class="physical-wiring-pills">${wiringPillPieces.join("")}</g>
   `;
+  commentsUi.appendPinsToSvg(viewport, "physical");
   viewport.setAttribute("transform", cameraTransform(state.physicalCamera));
 }
 
@@ -3445,7 +3672,7 @@ function openZoneDevicePicker(initialZoneId = null, { preferredPoint = null } = 
       `);
     }
 
-    list.innerHTML = sections.join("") || `<p class="muted-copy" style="padding: 12px;">No matching physical devices.</p>`;
+    list.innerHTML = sections.join("") || `<p class="muted-copy padded-empty">No matching physical devices.</p>`;
     list.querySelectorAll("[data-pick-device]").forEach((input) => {
       input.addEventListener("change", () => {
         const id = input.dataset.pickDevice;
@@ -3617,7 +3844,7 @@ function openObjectOrZoneMovePicker(placement) {
         <span class="placement-choice-head"><strong>${escapeHtml(entry.label)}</strong><span class="placement-kind-badge kind-${escapeHtml(entry.type)}">${escapeHtml(entry.kindLabel)}</span></span>
         <small>${escapeHtml(entry.meta)}</small>
       </button>
-    `).join("") || `<p class="muted-copy" style="padding: 12px;">No matching objects or zones.</p>`;
+    `).join("") || `<p class="muted-copy padded-empty">No matching objects or zones.</p>`;
     list.querySelectorAll("[data-placement-id]").forEach((button) => {
       button.addEventListener("click", () => selectCandidate({
         type: button.dataset.placementType,
@@ -5039,6 +5266,7 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
     if (!gesture) return;
     if (gesture.type === "pan" || gesture.type === "zone") {
       if (!gesture.moved && Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) < 3) return;
+      if (!gesture.moved && gesture.type === "pan") svg.classList.add("is-panning");
       gesture.moved = true;
       camera.x = gesture.cameraX + (event.clientX - gesture.startX) * gesture.unitsPerPx;
       camera.y = gesture.cameraY + (event.clientY - gesture.startY) * gesture.unitsPerPx;
@@ -5310,6 +5538,138 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
       }
       return;
     }
+    if (commentsUi.isCommentMode() && !state.spaceDown) {
+      if (event.target.closest("[data-feedback-pin-id]")) return;
+
+      const resolveCommentAnchor = () => {
+        if (view === "physical") {
+          const marker = event.target.closest("[data-placement-id], [data-device-id]");
+          const passive = !marker ? event.target.closest("[data-passive-id]") : null;
+          const zoneLabelTrigger = !marker && !passive ? event.target.closest(".special-zone-trigger[data-zone-id]") : null;
+          const physical = resolvePhysicalLayout(state.physicalLayout);
+          if (marker?.dataset.placementId) {
+            const p = physical.placementsById.get(marker.dataset.placementId);
+            const dev = p ? deviceById.get(p.deviceId) : null;
+            const parentZone = p ? physical.zones.find((z) => z.id === p.parentId) : null;
+            return {
+              view: "physical",
+              targetType: "placement",
+              targetId: marker.dataset.placementId,
+              fallbackDeviceId: p?.deviceId ?? marker.dataset.deviceId ?? null,
+              snapshot: `${dev?.name ?? p?.deviceId ?? "Device"}${p?.label ? ` · ${p.label}` : ""}${parentZone ? ` @ ${parentZone.label}` : ""}`
+            };
+          }
+          if (passive?.dataset.passiveId) {
+            const item = (physical.passiveObjects ?? []).find((o) => o.id === passive.dataset.passiveId);
+            return {
+              view: "physical",
+              targetType: "passive",
+              targetId: passive.dataset.passiveId,
+              snapshot: item ? `${item.label} (fixture)` : passive.dataset.passiveId
+            };
+          }
+          if (zoneLabelTrigger?.dataset.zoneId) {
+            const zone = physical.zones.find((z) => z.id === zoneLabelTrigger.dataset.zoneId);
+            return {
+              view: "physical",
+              targetType: "zone",
+              targetId: zoneLabelTrigger.dataset.zoneId,
+              snapshot: zone ? `${zone.label} zone` : zoneLabelTrigger.dataset.zoneId
+            };
+          }
+          const pt = pointerToViewBox(event, svg, dimensions);
+          const worldX = (pt.x - camera.x) / camera.scale;
+          const worldY = -(pt.y - camera.y) / camera.scale;
+          const parentZone = findContainingPhysicalZone(physical, worldX, worldY);
+          if (parentZone) {
+            const rx = roundToTenth(worldX - parentZone.center.x);
+            const ry = roundToTenth(worldY - parentZone.center.y);
+            return {
+              view: "physical",
+              targetType: "spot",
+              targetId: parentZone.id,
+              zoneId: parentZone.id,
+              x: rx,
+              y: ry,
+              snapshot: `${parentZone.label} (${rx}, ${ry} ft)`
+            };
+          }
+          return {
+            view: "general",
+            targetType: "general",
+            targetId: "site",
+            snapshot: "Physical floor plan (general)"
+          };
+        }
+
+        const connEl = event.target.closest("[data-connection-id], [data-payload-connection-id]");
+        const appEl = event.target.closest(".hosted-app-band[data-device-id]");
+        const nodeEl = event.target.closest(".device-node[data-device-id]");
+        if (nodeEl?.classList.contains("inline-wire-converter")) {
+          const dev = deviceById.get(nodeEl.dataset.deviceId);
+          return {
+            view: "logical",
+            targetType: "device",
+            targetId: nodeEl.dataset.deviceId,
+            snapshot: dev ? `${dev.name} (inline)` : nodeEl.dataset.deviceId
+          };
+        }
+        if (connEl) {
+          const cid = connEl.dataset.connectionId || connEl.dataset.payloadConnectionId;
+          const conn = setup.connections.find((c) => c.id === cid);
+          return {
+            view: "logical",
+            targetType: "connection",
+            targetId: cid,
+            snapshot: conn ? `${conn.id}: ${conn.from} → ${conn.to} (${conn.protocol})` : cid
+          };
+        }
+        if (appEl) {
+          const appEntity = entityById.get(appEl.dataset.deviceId);
+          return {
+            view: "logical",
+            targetType: "software",
+            targetId: appEl.dataset.deviceId,
+            snapshot: appEntity ? `${appEntity.name} (app)` : appEl.dataset.deviceId
+          };
+        }
+        if (nodeEl) {
+          const entity = entityById.get(nodeEl.dataset.deviceId);
+          const isSw = entity && entity.entityType !== "device";
+          return {
+            view: "logical",
+            targetType: isSw ? "software" : "device",
+            targetId: nodeEl.dataset.deviceId,
+            snapshot: entity ? entity.name : nodeEl.dataset.deviceId
+          };
+        }
+        return {
+          view: "general",
+          targetType: "general",
+          targetId: "site",
+          snapshot: "Logical diagram (general)"
+        };
+      };
+
+      const unitsPerPx = svgUnitsPerPixel(svg, dimensions);
+      gesture = {
+        type: "pan",
+        commentAnchorOnClick: resolveCommentAnchor(),
+        startX: event.clientX,
+        startY: event.clientY,
+        cameraX: camera.x,
+        cameraY: camera.y,
+        unitsPerPx,
+        moved: false
+      };
+      event.preventDefault();
+      try {
+        svg.setPointerCapture(event.pointerId);
+      } catch {
+        // Synthetic pointer events in tests may not have an active pointer ID
+      }
+      return;
+    }
     const deviceNode = event.target.closest("[data-placement-id], [data-device-id]");
     const connectionNode = event.target.closest("[data-connection-id]");
     const passiveNode = view === "physical" && !deviceNode ? event.target.closest("[data-passive-id]") : null;
@@ -5543,6 +5903,8 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
         renderInspector(workspace.querySelector("#inspector"));
         void saveCurrentLayouts({ rerender: false });
       }
+    } else if (gesture.type === "pan" && !gesture.moved && gesture.commentAnchorOnClick) {
+      commentsUi.openCommentComposer(gesture.commentAnchorOnClick);
     } else if (gesture.type === "pan" && !gesture.moved && gesture.selectOnClick) {
       setCanvasSelection([gesture.selectOnClick]);
       if (gesture.selectOnClick.type === "device") state.traceConnectionIds.clear();
@@ -5800,6 +6162,7 @@ function handleCanvasKeydown(event, view, svg, workspace, dimensions) {
       updateCamera(svg, view);
     }
   } else if (event.key === "Escape") {
+    if (commentsUi.handleEscape()) return;
     if (state.placingTarget) {
       state.placingTarget = null;
       if (view === "physical") renderPhysical(workspace);

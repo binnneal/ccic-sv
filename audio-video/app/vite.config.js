@@ -1,8 +1,11 @@
 import { copyFile, lstat, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { DatabaseSync } from "node:sqlite";
+import Ajv2020 from "ajv/dist/2020.js";
+import standaloneCode from "ajv/dist/standalone/index.js";
 import { defineConfig } from "vite";
 import setupSchema from "../configuration/setup.schema.json" with { type: "json" };
 import { resolvePhysicalLayout, validateLogicalLayout } from "./src/layouts.js";
@@ -13,6 +16,7 @@ import {
   createConfigurationPullRequest,
   previewConfigurationPullRequest
 } from "./src/github-pull-request.js";
+import { handleCommentsApi } from "../worker/src/comments-api.js";
 
 const appDirectory = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = resolve(appDirectory, "../..");
@@ -29,6 +33,125 @@ const configPathSet = new Set(configPaths.values());
 const statusPaths = configFiles.map((file) => file.path);
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 let lastConfigurationPr = null;
+
+function resolveBuildCommitSha() {
+  const fromEnv = (process.env.GITHUB_SHA || "").trim();
+  if (/^[0-9a-f]{7,40}$/i.test(fromEnv)) return fromEnv.slice(0, 7).toLowerCase();
+  try {
+    const sha = execFileSync("git", ["rev-parse", "--short=7", "HEAD"], {
+      cwd: repositoryRoot,
+      encoding: "utf8"
+    }).trim();
+    if (/^[0-9a-f]{7,40}$/i.test(sha)) return sha.toLowerCase();
+  } catch {}
+  return "local";
+}
+
+function createNodeSqliteD1Adapter(sqliteDb) {
+  return {
+    prepare(sql) {
+      let bound = [];
+      const stmtApi = {
+        bind(...params) {
+          bound = params;
+          return stmtApi;
+        },
+        async first() {
+          const stmt = sqliteDb.prepare(sql);
+          return stmt.get(...bound) ?? null;
+        },
+        async all() {
+          const stmt = sqliteDb.prepare(sql);
+          return { results: stmt.all(...bound) };
+        },
+        async run() {
+          const stmt = sqliteDb.prepare(sql);
+          const info = stmt.run(...bound);
+          return { success: true, meta: { changes: info.changes, last_row_id: info.lastInsertRowid } };
+        }
+      };
+      return stmtApi;
+    }
+  };
+}
+
+function localCommentsDevServer() {
+  let dbAdapter = null;
+  let devSecrets = null;
+
+  async function ensureDevEnv() {
+    if (!dbAdapter) {
+      const schemaSql = await readFile(resolve(appDirectory, "../worker/schema.sql"), "utf8");
+      const sqliteDb = new DatabaseSync(resolve(appDirectory, ".local-comments.sqlite"));
+      sqliteDb.exec(schemaSql);
+      dbAdapter = createNodeSqliteD1Adapter(sqliteDb);
+    }
+    if (!devSecrets) {
+      const passcode = process.env.CCIC_DEV_PASSCODE || randomBytes(6).toString("hex");
+      const sessionSecret = process.env.CCIC_DEV_SESSION_SECRET || randomBytes(32).toString("hex");
+      if (!process.env.CCIC_DEV_PASSCODE) {
+        console.warn(`[local-comments] Generated ephemeral local dev passcode (set CCIC_DEV_PASSCODE to customize): ${passcode}`);
+      }
+      devSecrets = { TEAM_PASSCODE: passcode, SESSION_SECRET: sessionSecret };
+    }
+    return {
+      DB: dbAdapter,
+      ...devSecrets,
+      ALLOWED_READ_ORIGINS: "http://127.0.0.1:4173,https://binnneal.github.io"
+    };
+  }
+
+  return {
+    name: "ccic-sv-local-comments-api",
+    configureServer(server) {
+      void ensureDevEnv().catch((err) => {
+        console.error("[local-comments] Failed to initialize local SQLite dev DB:", err?.message || err);
+      });
+      server.middlewares.use("/api/comments", (request, response) => {
+        if (!isLoopback(request)) {
+          sendJson(response, 403, { error: "Local dev comments API is loopback-only." });
+          return;
+        }
+        (async () => {
+          const env = await ensureDevEnv();
+          const fullUrl = `http://${request.headers.host || "127.0.0.1:4173"}/api/comments${request.url || ""}`;
+          const method = request.method || "GET";
+          let bodyBuf;
+          if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
+            const chunks = [];
+            let size = 0;
+            for await (const chunk of request) {
+              size += chunk.length;
+              if (size > 32 * 1024) {
+                sendJson(response, 413, { error: "Request body is too large." });
+                return;
+              }
+              chunks.push(chunk);
+            }
+            bodyBuf = Buffer.concat(chunks);
+          }
+          const headers = new Headers();
+          for (const [k, v] of Object.entries(request.headers)) {
+            if (Array.isArray(v)) headers.set(k, v.join(", "));
+            else if (typeof v === "string") headers.set(k, v);
+          }
+          const webReq = new Request(fullUrl, { method, headers, body: bodyBuf });
+          const webRes = await handleCommentsApi(webReq, env);
+          response.statusCode = webRes.status;
+          for (const [k, v] of webRes.headers.entries()) {
+            response.setHeader(k, v);
+          }
+          const out = Buffer.from(await webRes.arrayBuffer());
+          response.end(out);
+        })().catch((err) => {
+          if (!response.headersSent) {
+            sendJson(response, 500, { error: err?.message || "Local comments API error." });
+          }
+        });
+      });
+    }
+  };
+}
 
 function localConfigEditor() {
   return {
@@ -356,15 +479,42 @@ function sendJson(response, status, value) {
   response.end(body);
 }
 
+function precompiledSetupSchemaPlugin() {
+  const virtualId = "virtual:setup-schema-validator";
+  const resolvedId = `\0${virtualId}`;
+  return {
+    name: "ccic-sv-precompiled-schema",
+    resolveId(id) {
+      if (id === virtualId) return resolvedId;
+      return null;
+    },
+    load(id) {
+      if (id !== resolvedId) return null;
+      const ajv = new Ajv2020({ allErrors: true, strict: false, code: { source: true, esm: true } });
+      const validate = ajv.compile(setupSchema);
+      return standaloneCode(ajv, validate).replaceAll(
+        'require("ajv/dist/runtime/ucs2length").default',
+        "((str) => Array.from(String(str)).length)"
+      );
+    }
+  };
+}
+
 export default defineConfig({
   base: "./",
-  plugins: [localConfigEditor()],
+  define: {
+    __APP_COMMIT_SHA__: JSON.stringify(resolveBuildCommitSha()),
+    __COMMENTS_HOST_URL__: JSON.stringify((process.env.VITE_COMMENTS_HOST_URL || "https://ccic-sv-comments.ccic-sv.workers.dev").trim()),
+    __GITHUB_PAGES_URL__: JSON.stringify((process.env.VITE_GITHUB_PAGES_URL || "https://binnneal.github.io/ccic-sv/").trim()),
+    __HOST_ROLE__: JSON.stringify((process.env.VITE_HOST_ROLE || "auto").trim())
+  },
+  plugins: [precompiledSetupSchemaPlugin(), localConfigEditor(), localCommentsDevServer()],
   server: {
     host: "127.0.0.1",
     port: 4173,
     strictPort: true,
     watch: {
-      ignored: [...configPathSet]
+      ignored: [...configPathSet, resolve(appDirectory, ".local-comments.sqlite*")]
     }
   },
   build: {

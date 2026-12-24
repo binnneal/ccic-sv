@@ -182,3 +182,17 @@ Validation runs via CLI (`npm run validate` in `audio-video/app/`), in CI, on UI
 
 - **Phase 3A — Read-only Live Audit & GitHub Sync:** Local adapters (e.g., Yamaha TF1, OBS Studio, ProPresenter, Blackmagic Videohub) read live console patches, software scenes, and switcher routes via `externalRef` hooks, diff them against committed `ccic-sv-setup.json` and `operations.json`, and produce validated, human-reviewed config-only PR proposals to GitHub—never writing to live equipment.
 - **Phase 3B — Optional Live Control:** Future opt-in local show-control or preset recall layered strictly on top of audited Phase 3A bindings; never exposed in the public GitHub Pages viewer.
+
+---
+
+## 8. Collaborative Comments Data Model (Cloudflare D1 SQLite)
+
+Collaborative review threads live in Cloudflare D1 (`audio-video/worker/schema.sql`), completely decoupled from the repository's wiring JSON files:
+
+- **`threads` table:** `id` (`INTEGER PRIMARY KEY AUTOINCREMENT`), `view` (`physical` | `logical` | `device` | `general`), `target_type` (`placement` | `device` | `software` | `connection` | `zone` | `passive` | `spot` | `general`), `target_id`, `fallback_device_id` (allows re-placed Physical markers to fall back smoothly to their parent device group), `zone_id`, `x`, `y` (zone-relative `ft` using `physical-layout.json`'s `parent-center` coordinate system; disallowed on Logical view), `snapshot`, `body` (max 1500 chars), `author` (max 60 chars), `status` (`open` | `resolved`), `commit_sha` (7–40 hex build commit SHA for read-only historical replay from `raw.githubusercontent.com`), `config_hash`, `created_at`, `updated_at`, `resolved_at`, `resolved_by`.
+- **`replies` table:** `id` (`INTEGER PRIMARY KEY AUTOINCREMENT`), `thread_id` (`REFERENCES threads(id) ON DELETE CASCADE`), `body` (max 1500 chars), `author` (max 60 chars), `created_at`, `updated_at`.
+- **`rate_limits` table:** `key` (SHA-256 hash of `scope:ip`, never storing raw IP addresses), `count`, `reset_at` (epoch ms) for brute-force protection on passcode unlock and write throttling.
+- **API & Auth contract (`/api/comments/*`):**
+  - Public read-only: `GET /api/comments/summary`, `GET /api/comments/threads`, `GET /api/comments/auth/session`.
+  - Passcode unlock / logout: `POST /api/comments/auth/unlock` (constant-time SHA-256 + `timingSafeEqual`, rate-limited, issues HMAC-SHA256 `HttpOnly` cookie with 7-day `exp` + Synchronizer CSRF claim), `POST /api/comments/auth/logout`.
+  - Authenticated writes (require valid `HttpOnly` session cookie + matching `X-CSRF-Token` header + same-origin check): `POST /api/comments/threads`, `PATCH /api/comments/threads/:id`, `DELETE /api/comments/threads/:id`, `POST /api/comments/threads/:id/replies`, `PATCH /api/comments/replies/:id`, `DELETE /api/comments/replies/:id`.

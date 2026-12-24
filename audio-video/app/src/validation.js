@@ -1,9 +1,9 @@
 import setup from "../../configuration/ccic-sv-setup.json";
-import schema from "../../configuration/setup.schema.json";
-import { validateSetupData } from "./validation-core.js";
+import validateCompiledSchema from "virtual:setup-schema-validator";
+import { validateSetupWithCompiledSchema } from "./validation-core.js";
 
 export function validateSetup(data = setup) {
-  return validateSetupData(data, schema);
+  return validateSetupWithCompiledSchema(data, validateCompiledSchema);
 }
 
 export { setup };
