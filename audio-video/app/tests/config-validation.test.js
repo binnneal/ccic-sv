@@ -13,8 +13,10 @@ import {
   PASSIVE_OBJECT_SHAPES,
   applyZonePlacementUpdates,
   classifyLogicalLanes,
+  computeLogicalFitBounds,
   computeNewZoneDefaults,
   computePassiveObjectPlacement,
+  computeSignalTrace,
   computeTidyZonePlacements,
   computeZoneDevicePlacements,
   computeZoneMovePlacement,
@@ -29,6 +31,7 @@ import {
   logicalCanvas,
   resolvePhysicalImmediateWiring,
   resolvePhysicalLayout,
+  transposeLogicalPositions,
   validateLogicalLayout
 } from "../src/layouts.js";
 import { validateSetupData } from "../src/validation-core.js";
@@ -812,12 +815,14 @@ test("committed and generated logical layouts have zero overlapping cards in bot
     }
   }
   assertNoOverlaps(logicalLayout.positions, "committed left-to-right");
-  const transposed = Object.fromEntries(
-    Object.entries(logicalLayout.positions).map(([id, position]) => [id, { x: position.y, y: position.x }])
-  );
+  const transposed = transposeLogicalPositions(logicalLayout.positions, "left-to-right", "top-to-bottom");
   assertNoOverlaps(transposed, "committed top-to-bottom");
   assertNoOverlaps(createLogicalPositions(entities, setup.connections, "left-to-right"), "generated left-to-right");
   assertNoOverlaps(createLogicalPositions(entities, setup.connections, "top-to-bottom"), "generated top-to-bottom");
+
+  // Round-trip transposition preserves orientation cleanly without drift
+  const roundTrip = transposeLogicalPositions(transposed, "top-to-bottom", "left-to-right");
+  assertNoOverlaps(roundTrip, "round-trip left-to-right");
 
   // Swimlanes (Video, Stream, Audio) have non-overlapping vertical spans in both committed and generated layouts
   const lanes = classifyLogicalLanes(entities, setup.connections);
@@ -1221,4 +1226,154 @@ test("logical card summaries surface channels, +48V, model, active I/O, optional
     "(4-Input)"
   ]);
   assert.deepEqual(wrapLogicalCardTitle("Blackmagic Switcher", 23, 2), ["Blackmagic Switcher"]);
+});
+
+test("signal trace resolves upstream, downstream, host PCs, connections without sibling bleed, and transport devices", () => {
+  // Mid-stream device traces both directions
+  const tf1Up = computeSignalTrace(setup, { deviceId: "yamaha_tf1", direction: "upstream" });
+  const tf1Down = computeSignalTrace(setup, { deviceId: "yamaha_tf1", direction: "downstream" });
+  assert.ok(tf1Up.size >= 8, "TF1 should trace all upstream audio sources");
+  assert.ok(tf1Down.size >= 8, "TF1 should trace downstream speakers and stream path");
+
+  // Host PCs (propresenter_pc, obs_pc) include their hosted software endpoints as trace seeds
+  const ppUp = computeSignalTrace(setup, { deviceId: "propresenter_pc", direction: "upstream" });
+  const ppDown = computeSignalTrace(setup, { deviceId: "propresenter_pc", direction: "downstream" });
+  assert.ok(ppUp.size >= 1, "ProPresenter PC should trace upstream feeds entering ProPresenter app");
+  assert.ok(ppDown.size >= 4, "ProPresenter PC should trace downstream outputs leaving ProPresenter app");
+
+  const obsPcUp = computeSignalTrace(setup, { deviceId: "obs_pc", direction: "upstream" });
+  const obsPcDown = computeSignalTrace(setup, { deviceId: "obs_pc", direction: "downstream" });
+  assert.ok(obsPcUp.size >= 10, "Streaming PC should trace upstream video and audio feeds entering OBS Studio");
+  assert.ok(
+    [...obsPcDown].some((id) => setup.connections.find((c) => c.id === id)?.to.startsWith("youtube_studio.")),
+    "Streaming PC downstream trace should include OBS Studio -> YouTube Studio"
+  );
+  assert.ok(
+    [...obsPcDown].some((id) => setup.connections.find((c) => c.id === id)?.from.startsWith("obs_pc.")),
+    "Streaming PC downstream trace should include Streaming PC -> Yamaha TF1 USB audio"
+  );
+
+  // Leaf sources / sinks return empty set for nonexistent directions so UI disables dead buttons
+  assert.equal(computeSignalTrace(setup, { deviceId: "dante_dynamic_mics", direction: "upstream" }).size, 0);
+  assert.equal(computeSignalTrace(setup, { deviceId: "main_speakers", direction: "downstream" }).size, 0);
+  assert.equal(computeSignalTrace(setup, { deviceId: "youtube_studio", direction: "downstream" }).size, 0);
+
+  // Transport-only device traces viaDeviceId edges cleanly
+  const lanTransport = computeSignalTrace(setup, { deviceId: "sanctuary_lan", direction: "transport" });
+  assert.ok(lanTransport.size >= 1, "Sanctuary LAN should trace transported NDI/Dante signals");
+
+  // Connection tracing follows ONLY the selected wire's side without bleeding into unrelated sibling edges
+  const atemToTv = setup.connections.find(
+    (c) => c.from.startsWith("blackmagic_switcher.") && c.to.startsWith("sanctuary_tvs.")
+  );
+  assert.ok(atemToTv, "Expected Blackmagic Switcher -> Sanctuary TVs connection");
+  const atemToTvDown = computeSignalTrace(setup, { connectionId: atemToTv.id, direction: "downstream" });
+  assert.deepEqual([...atemToTvDown], [atemToTv.id], "Downstream trace of a leaf wire must not pull sibling outputs from Blackmagic Switcher");
+
+  const camToObs = setup.connections.find(
+    (c) => c.from.startsWith("camera_switcher.") && c.to.startsWith("obs_studio.")
+  );
+  assert.ok(camToObs, "Expected Camera Switcher -> OBS Studio connection");
+  const camToObsUp = computeSignalTrace(setup, { connectionId: camToObs.id, direction: "upstream" });
+  assert.ok(camToObsUp.has(camToObs.id), "Upstream trace of a connection must include the connection itself");
+  assert.ok(
+    [...camToObsUp].every((id) => {
+      const conn = setup.connections.find((c) => c.id === id);
+      return !conn.from.startsWith("yamaha_tf1.");
+    }),
+    "Upstream trace of Camera Switcher -> OBS must not pull unrelated audio edges entering OBS"
+  );
+});
+
+test("logical fit bounds frame downstream traces tightly without pulling empty lane-header margin", () => {
+  const entities = getLogicalEntities(setup);
+  const entityMap = new Map(entities.map((e) => [e.id, e]));
+  const endpointDev = (ep) => ep.split(".")[0];
+
+  function buildNodes(edgeIds, positions) {
+    const conns = edgeIds.size
+      ? setup.connections.filter((c) => edgeIds.has(c.id))
+      : setup.connections;
+    const ids = new Set(conns.flatMap((c) => [endpointDev(c.from), endpointDev(c.to)]));
+    for (const sw of setup.softwareEndpoints) {
+      if (ids.has(sw.id) && sw.hostDeviceId) ids.add(sw.hostDeviceId);
+    }
+    const hosted = new Map();
+    for (const sw of setup.softwareEndpoints) {
+      if (ids.has(sw.id) && sw.hostDeviceId && ids.has(sw.hostDeviceId)) {
+        if (!hosted.has(sw.hostDeviceId)) hosted.set(sw.hostDeviceId, []);
+        hosted.get(sw.hostDeviceId).push(sw);
+      }
+    }
+    const enclosed = new Set([...hosted.values()].flat().map((a) => a.id));
+    return [...ids]
+      .filter((id) => !enclosed.has(id) && positions[id])
+      .map((id) => {
+        const entity = entityMap.get(id);
+        return {
+          entity,
+          point: positions[id],
+          box: getLogicalNodeBox(entity, hosted.get(id)?.length ?? 0)
+        };
+      });
+  }
+
+  // Full diagram (not tracing) includes left lane-header margin in L->R mode
+  const fullBounds = computeLogicalFitBounds({
+    visibleNodes: buildNodes(new Set(), logicalLayout.positions),
+    flowDirection: "left-to-right",
+    includeLaneHeaderMargin: true,
+    laneHeaderMargin: 54
+  });
+  assert.equal(fullBounds.minX, -54);
+
+  // Downstream traces omit the far-left lane-header margin so right-side subgraphs zoom in tightly
+  for (const deviceId of ["blackmagic_switcher", "yamaha_tf1", "main_amp", "monitor_amp", "speakers_switch", "obs_studio"]) {
+    const downEdges = computeSignalTrace(setup, { deviceId, direction: "downstream" });
+    assert.ok(downEdges.size > 0, `${deviceId} should have downstream edges`);
+    const downBounds = computeLogicalFitBounds({
+      visibleNodes: buildNodes(downEdges, logicalLayout.positions),
+      flowDirection: "left-to-right",
+      includeLaneHeaderMargin: false,
+      laneHeaderMargin: 54
+    });
+    assert.ok(
+      downBounds.minX > 400,
+      `${deviceId} downstream fit minX (${downBounds.minX}) should frame the traced nodes rather than anchoring at -54`
+    );
+    assert.ok(
+      (downBounds.maxX - downBounds.minX) < (fullBounds.maxX - fullBounds.minX) * 0.75,
+      `${deviceId} downstream fit width should be substantially tighter than the full canvas`
+    );
+  }
+
+  // Top-to-bottom mode symmetrically omits the top lane-header margin for downstream traces
+  const tbPositions = transposeLogicalPositions(logicalLayout.positions, "left-to-right", "top-to-bottom");
+  const fullTb = computeLogicalFitBounds({
+    visibleNodes: buildNodes(new Set(), tbPositions),
+    flowDirection: "top-to-bottom",
+    includeLaneHeaderMargin: true,
+    laneHeaderMargin: 48
+  });
+  assert.equal(fullTb.minY, -48);
+
+  const ampDownTb = computeLogicalFitBounds({
+    visibleNodes: buildNodes(
+      computeSignalTrace(setup, { deviceId: "main_amp", direction: "downstream" }),
+      tbPositions
+    ),
+    flowDirection: "top-to-bottom",
+    includeLaneHeaderMargin: false,
+    laneHeaderMargin: 48
+  });
+  assert.ok(ampDownTb.minY > 350, "top-to-bottom downstream trace should frame traced nodes without pulling minY to -48");
+
+  // Edge midpoints expand bounds so curved wires and inline badges stay inside the frame
+  const withMidpoint = computeLogicalFitBounds({
+    visibleNodes: buildNodes(computeSignalTrace(setup, { deviceId: "monitor_amp", direction: "downstream" }), logicalLayout.positions),
+    flowDirection: "left-to-right",
+    includeLaneHeaderMargin: false,
+    edgeMidpoints: [{ x: 1400, y: 20 }]
+  });
+  assert.ok(withMidpoint.minY <= -12, "edge midpoint should expand vertical fit bounds");
 });

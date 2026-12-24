@@ -102,7 +102,7 @@ This document defines the core end-to-end journeys supported by the CCIC-SV Wiri
   2. **Place one or multiple physical devices (or individual units of a grouped device) into a zone:** Select a zone (or right-click inside it) → choose **＋ Place devices** / **Place devices in \<Zone\>…** → check one or more physical devices (software endpoints and `Inline`/`Cloud`/`logicalOnly` items are automatically skipped; unplaced devices appear first with **Select all unplaced**, and grouped multi-unit devices like `Sanctuary TVs` (`quantity: 5`) appear under **Add another unit** with soft progress counts like `2 of 5 placed`) → confirm to place/move in one atomic save with automatic non-overlapping zone spacing. Alternatively, click **Place** / **＋ Place another unit** in the sidebar, Device Inspector, or marker right-click menu (or **Move …** on a specific marker, passive object, or movable zone) and click directly inside the target zone (highlighted live on hover) for instant 1-click placement. Optionally add a short per-marker **Label** (e.g., `Front Left`, `Piano`, `Foyer`) from the Inspector or right-click menu. Use **Tidy layout** in the Zone inspector anytime to arrange 2+ markers neatly inside a rack or bench.
   3. **Add, arrange, or edit passive objects:** Right-click a canvas spot → choose **＋ Add passive object here** (or use the Physical toolbar's compact **＋ Add** menu) → pick a one-click starter preset (e.g., **Grand Piano**, **Upright/Digital Piano**, **Drum Set**, **Pulpit / Lectern**, **Choir / Risers**, or **Custom**) which pre-fills label, shape, and typical dimensions (`ft`) at the clicked point, optionally adjust size/rotation/notes, and save. Unlock layout movement to drag or arrow-nudge passive objects across zones, or click to inspect/edit/delete in the right-side inspector.
   4. **Add, edit, or move zones:** Use **＋ Add → Add zone**, right-click **＋ Add zone here**, **Edit zone**, or (with a zone selected) **Add child zone** to define nested zones with center-relative coordinates and explicit units; toggle **🔓 Move: Unlocked** to drag or arrow-nudge movable zones directly (carrying all nested devices, passive objects, and child zones with them).
-  5. Export updated layout JSON or reset to committed defaults as needed.
+  5. Save updated placements/zones locally (in Local Editor) or use **Reset layout** to restore committed defaults as needed.
 - **Guardrails:**
   - Choosing an already-placed single-unit device in the zone placement menu moves its single marker (never creating an accidental duplicate mixer/PC); placing additional units of a grouped device adds individual markers in `physical-layout.json` `placements[]` while keeping one grouped device record in `ccic-sv-setup.json`.
   - Adding, moving, editing, or deleting a passive object modifies only `physical-layout.json` and must never alter `ccic-sv-setup.json`, device inventory counts, or wiring topology.
@@ -113,7 +113,7 @@ This document defines the core end-to-end journeys supported by the CCIC-SV Wiri
   - **AC-5.2:** Creating and placing a new device commits `ccic-sv-setup.json` and `physical-layout.json` atomically.
   - **AC-5.3:** Nested zones can be added and edited with center-relative coordinates and dimensions; invalid containment, cycles, or non-positive dimensions are rejected without modifying files.
   - **AC-5.4:** Passive physical objects (Piano, Drum Set, Pulpit, Custom) can be created in a few clicks via starter presets or custom dimensions, dragged/reparented/edited/deleted on the Physical canvas, validated for parent-zone containment, and rendered cleanly below active AV markers without appearing in Logical or Device views.
-  - **AC-5.5:** Layout export and reset-to-default work without mutating wiring topology.
+  - **AC-5.5:** Local layout saves and **Reset layout** work without mutating wiring topology.
 
 ---
 
@@ -124,7 +124,7 @@ This document defines the core end-to-end journeys supported by the CCIC-SV Wiri
 - **Flow:**
   1. Open the **Logical** tab and toggle between **Left to right** (default) and **Top to bottom** flow direction; node positions transpose to preserve manual spacing, and canvas dimensions update accordingly.
   2. Drag nodes or use arrow keys in **Move node** mode perpendicular to the flow axis (vertical for left-to-right, horizontal for top-to-bottom) to untangle dense areas.
-  3. Save updated positions/direction locally (in Local Editor), export `logical-layout.json`, or reset to committed defaults.
+  3. Save updated positions/direction locally (in Local Editor) or use **Reset layout** to restore committed defaults.
 - **Guardrails:**
   - Logical flow layers derive from signal connection topology, never from physical zones or software host links.
   - Backward signal arrows are allowed **only** for connections participating in a directed cycle (routed visually distinctly); dragging or keyboard-moving nodes must not reverse any non-loop signal edge, and validation rejects backward non-loop edges.
@@ -132,7 +132,7 @@ This document defines the core end-to-end journeys supported by the CCIC-SV Wiri
   - **AC-6.1:** All non-loop signal connections flow in the active direction (`left-to-right` or `top-to-bottom`); cycle edges are identified and routed distinctly.
   - **AC-6.2:** Switching flow direction transposes current positions; flow direction and matching canvas dimensions persist across save and reload.
   - **AC-6.3:** Dragging and keyboard node movement are constrained perpendicular to flow and cannot reverse signal direction; saved positions are validated against this rule.
-  - **AC-6.4:** Exported logical layout metadata can be committed independently of wiring topology.
+  - **AC-6.4:** Saved logical layout metadata (`logical-layout.json`) can be committed independently of wiring topology.
 
 ---
 

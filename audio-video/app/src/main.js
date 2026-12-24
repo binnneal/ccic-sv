@@ -5,8 +5,10 @@ import bundledPhysicalLayout from "../../configuration/physical-layout.json";
 import {
   applyZonePlacementUpdates,
   classifyLogicalLanes,
+  computeLogicalFitBounds,
   computeNewZoneDefaults,
   computePassiveObjectPlacement,
+  computeSignalTrace,
   computeTidyZonePlacements,
   computeZoneDevicePlacements,
   computeZoneMovePlacement,
@@ -23,6 +25,7 @@ import {
   PASSIVE_OBJECT_PRESETS,
   resolvePhysicalImmediateWiring,
   resolvePhysicalLayout,
+  transposeLogicalPositions,
   validateLogicalLayout
 } from "./layouts.js";
 import {
@@ -47,7 +50,7 @@ import {
 import { createCommentsController } from "./comments-ui.js";
 
 const PHYSICAL_VIEWBOX_MARGIN = 4;
-const LOGICAL_LANE_HEADER_MARGIN = 54;
+const LOGICAL_LANE_HEADER_MARGIN = 48;
 const PHYSICAL_WIRE_COLORS = {
   hdmi: "#3f6ea6",
   sdi: "#b57c2c",
@@ -94,6 +97,7 @@ const state = {
   selectedCanvasObjects: [],
   traceConnectionIds: new Set(),
   traceDirection: null,
+  traceRootId: null,
   deviceSearch: "",
   deviceZone: "all",
   lastZoomedZone: "all",
@@ -124,6 +128,7 @@ const state = {
 };
 
 let lastLogicalEdgeMidpoints = new Map();
+let lastZoneLabelClick = { zoneId: null, time: 0 };
 let historicalSnapshot = null;
 let liveSnapshotBackup = null;
 
@@ -257,8 +262,72 @@ async function initializeApp() {
   }
 
   window.addEventListener("keydown", (event) => {
+    const inEditable = Boolean(event.target?.closest?.("input, textarea, select, [contenteditable]"));
+    const hasModal = Boolean(app.querySelector(".modal-backdrop"));
     if (event.key === "Escape") {
-      commentsUi.handleEscape();
+      if (hasModal) return;
+      if (app.querySelector(".canvas-context-menu")) {
+        event.preventDefault();
+        closeContextMenu();
+        return;
+      }
+      const openAddMenu = app.querySelector(".toolbar-dropdown-menu:not([hidden])");
+      if (openAddMenu) {
+        event.preventDefault();
+        openAddMenu.hidden = true;
+        openAddMenu.closest(".toolbar-dropdown")?.querySelector("[data-action='toggle-add-menu']")?.setAttribute("aria-expanded", "false");
+        return;
+      }
+      if (commentsUi.handleEscape()) {
+        event.preventDefault();
+        return;
+      }
+      if (state.placingTarget) {
+        event.preventDefault();
+        state.placingTarget = null;
+        if (state.page === "physical") renderPhysical(app.querySelector("#workspace"));
+        return;
+      }
+      if (state.page === "physical" && state.physicalMoveUnlocked) {
+        event.preventDefault();
+        flushLayoutSave();
+        state.physicalMoveUnlocked = false;
+        state.spaceDown = false;
+        renderPhysical(app.querySelector("#workspace"));
+        return;
+      }
+      if (state.page === "logical" && state.moveNode) {
+        event.preventDefault();
+        flushLayoutSave();
+        state.moveNode = false;
+        state.spaceDown = false;
+        renderInspector(app.querySelector("#inspector"));
+        return;
+      }
+      if (state.page === "logical" && state.traceConnectionIds.size > 0) {
+        event.preventDefault();
+        clearSignalTrace({ refit: true });
+        renderApp();
+        return;
+      }
+      return;
+    }
+
+    if (inEditable || hasModal || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (state.page !== "physical" && state.page !== "logical") return;
+    const view = state.page;
+    if (event.key === "+" || event.key === "=") {
+      event.preventDefault();
+      zoomCanvas(view, "in");
+    } else if (event.key === "-") {
+      event.preventDefault();
+      zoomCanvas(view, "out");
+    } else if (event.key === "0") {
+      event.preventDefault();
+      resetCamera(view);
+    } else if (event.key.toLowerCase() === "f") {
+      event.preventDefault();
+      fitCanvas(view);
     }
   });
 
@@ -281,6 +350,67 @@ function focusCanvasOnPoint(view, point, targetScale = 1.9) {
   camera.x = dimensions.minX + dimensions.width / 2 - cx * camera.scale;
   camera.y = dimensions.minY + dimensions.height / 2 - cy * camera.scale;
   updateCamera(svg, view);
+}
+
+function ensureCanvasPointVisible(view, point) {
+  const svg = document.querySelector(view === "logical" ? "#logical-svg" : "#physical-svg");
+  if (!svg || !point) return;
+  const camera = state[view === "logical" ? "logicalCamera" : "physicalCamera"];
+  const dimensions = view === "logical"
+    ? getLogicalDimensions(state.logicalFlowDirection)
+    : getPhysicalDimensions();
+  const rect = svg.getBoundingClientRect();
+  const pxPerUnit = rect.width > 0 && rect.height > 0
+    ? Math.min(rect.width / dimensions.width, rect.height / dimensions.height)
+    : 1;
+  const visibleWidth = rect.width > 0 && pxPerUnit > 0 ? rect.width / pxPerUnit : dimensions.width;
+  const visibleHeight = rect.height > 0 && pxPerUnit > 0 ? rect.height / pxPerUnit : dimensions.height;
+  const viewCenterX = dimensions.minX + dimensions.width / 2;
+  const viewCenterY = dimensions.minY + dimensions.height / 2;
+  const cx = point.x;
+  const cy = view === "physical" ? -point.y : point.y;
+  const screenX = cx * camera.scale + camera.x;
+  const screenY = cy * camera.scale + camera.y;
+  const marginX = visibleWidth * 0.38;
+  const marginY = visibleHeight * 0.38;
+  if (
+    Math.abs(screenX - viewCenterX) <= marginX &&
+    Math.abs(screenY - viewCenterY) <= marginY
+  ) {
+    return;
+  }
+  camera.x = viewCenterX - cx * camera.scale;
+  camera.y = viewCenterY - cy * camera.scale;
+  updateCamera(svg, view);
+}
+
+function getCanvasPointForSelection(view, { deviceId = null, placementId = null, connectionId = null } = {}) {
+  if (view === "physical") {
+    const physical = resolvePhysicalLayout(state.physicalLayout);
+    if (placementId) {
+      return physical.placementsById.get(placementId)?.center ?? null;
+    }
+    if (deviceId) {
+      const placements = physical.placementsByDeviceId.get(deviceId) ?? [];
+      if (!placements.length) return null;
+      const sum = placements.reduce(
+        (acc, item) => ({ x: acc.x + item.center.x, y: acc.y + item.center.y }),
+        { x: 0, y: 0 }
+      );
+      return { x: sum.x / placements.length, y: sum.y / placements.length };
+    }
+    return null;
+  }
+  if (view === "logical") {
+    if (connectionId) {
+      return lastLogicalEdgeMidpoints.get(connectionId) ?? null;
+    }
+    if (deviceId) {
+      const unitId = getLogicalHostUnitId(deviceId);
+      return state.logicalPositions[unitId] ?? state.logicalPositions[deviceId] ?? null;
+    }
+  }
+  return null;
 }
 
 function validateExternalConfiguration(candidateSetup, candidateLogical, candidatePhysical) {
@@ -365,6 +495,9 @@ const commentsUi = createCommentsController({
       state.page = targetPage;
       state.logicalNeedsFit = targetPage === "logical";
     }
+    if (targetPage === "physical" || targetPage === "inventory") {
+      state.showSidePanel = true;
+    }
     if (resolved.placementId) {
       setCanvasSelection([{ type: "placement", id: resolved.placementId }]);
     } else if (resolved.deviceId) {
@@ -412,6 +545,7 @@ const commentsUi = createCommentsController({
     state.physicalMoveUnlocked = false;
     state.moveNode = false;
     state.placingTarget = null;
+    clearSignalTrace({ refit: false });
     state.logicalNeedsFit = true;
     editorState.available = false;
     editorState.message = `Read-only historical snapshot (${sha})`;
@@ -436,6 +570,7 @@ const commentsUi = createCommentsController({
     editorState.message = liveSnapshotBackup.editorMessage;
     liveSnapshotBackup = null;
     historicalSnapshot = null;
+    clearSignalTrace({ refit: false });
     state.logicalNeedsFit = true;
     rebuildDeviceIndexes();
     renderApp();
@@ -476,12 +611,12 @@ function renderApp() {
         <div id="comments-banners"></div>
         <nav class="mode-tabs" aria-label="System map views">
           ${[
-            ["physical", "01", "Physical"],
-            ["logical", "02", "Logical"],
-            ["inventory", "03", "Device"]
-          ].map(([id, number, label]) => `
+            ["physical", "Physical"],
+            ["logical", "Logical"],
+            ["inventory", "Device"]
+          ].map(([id, label]) => `
             <button type="button" class="mode-tab ${state.page === id ? "active" : ""}" data-page="${id}" aria-current="${state.page === id ? "page" : "false"}">
-              <span class="tab-number">${number}</span><span>${label}</span>
+              <span>${label}</span>
             </button>
           `).join("")}
         </nav>
@@ -496,11 +631,21 @@ function renderApp() {
       const targetPage = tab.dataset.page;
       const navigate = () => {
         flushLayoutSave();
+        closeContextMenu();
         state.page = targetPage;
         state.moveNode = false;
         state.physicalMoveUnlocked = false;
         state.placingTarget = null;
+        reconcileSelectionForPage(targetPage);
         renderApp();
+        if (targetPage === "physical" || targetPage === "logical") {
+          const point = getCanvasPointForSelection(targetPage, {
+            deviceId: state.selectedDeviceId,
+            placementId: state.selectedPlacementId,
+            connectionId: state.selectedConnectionId
+          });
+          if (point) ensureCanvasPointVisible(targetPage, point);
+        }
       };
       const dirtyForm = app.querySelector(".modal-backdrop [data-device-form][data-dirty='true'], .modal-backdrop [data-batch-edit-form][data-dirty='true'], .modal-backdrop [data-zone-form][data-dirty='true'], .modal-backdrop [data-passive-object-form][data-dirty='true']");
       if (dirtyForm) {
@@ -1595,6 +1740,7 @@ async function persistConfiguration(nextSetup, nextLogical, nextPhysical, form =
       editorState.pendingChanges = false;
     }
     let lastLogicalEdgeMidpoints = new Map();
+let lastZoneLabelClick = { zoneId: null, time: 0 };
 let historicalSnapshot = null;
 let liveSnapshotBackup = null;
 
@@ -1812,6 +1958,7 @@ function bindDeviceFilters(workspace, onChange, { onZoneChange = null } = {}) {
     state.deviceSearch = "";
     state.activeDomains = new Set(SIGNAL_DOMAINS);
     state.deviceZone = "all";
+    clearSignalTrace({ refit: false });
     search.value = "";
     zone.value = "all";
     for (const checkbox of domainCheckboxes) {
@@ -2000,7 +2147,6 @@ function renderLogical(workspace) {
       </div>
       <div class="canvas-actions">
         <button type="button" class="secondary-button" data-action="reset-layout">Reset layout</button>
-        <button type="button" class="secondary-button" data-action="export-layout">Export layout</button>
         <button type="button" class="secondary-button" data-action="toggle-side-panel" aria-controls="inspector" aria-expanded="${detailsOpen}">${detailsOpen ? "Hide" : "Show"} details</button>
       </div>
     </section>
@@ -2033,8 +2179,10 @@ function renderLogical(workspace) {
     button.addEventListener("click", () => {
       const flowDirection = button.dataset.flowDirection;
       if (flowDirection === state.logicalFlowDirection) return;
-      state.logicalPositions = Object.fromEntries(
-        Object.entries(state.logicalPositions).map(([id, position]) => [id, { x: position.y, y: position.x }])
+      state.logicalPositions = transposeLogicalPositions(
+        state.logicalPositions,
+        state.logicalFlowDirection,
+        flowDirection
       );
       state.logicalFlowDirection = flowDirection;
       logicalLayout = {
@@ -2054,8 +2202,7 @@ function renderLogical(workspace) {
       const domain = event.target.dataset.domainFilter;
       if (event.target.checked) state.activeDomains.add(domain);
       else state.activeDomains.delete(domain);
-      state.traceConnectionIds.clear();
-      state.logicalNeedsFit = true;
+      clearSignalTrace({ refit: true });
       renderLogical(workspace);
     });
   });
@@ -2073,11 +2220,8 @@ function renderLogical(workspace) {
     renderLogical(workspace);
     void saveCurrentLayouts();
   });
-  workspace.querySelector('[data-action="export-layout"]').addEventListener("click", () => downloadLayout("logical"));
   workspace.querySelector('.canvas-caption [data-action="clear-trace"]')?.addEventListener("click", () => {
-    state.traceConnectionIds.clear();
-    state.traceDirection = null;
-    state.logicalNeedsFit = true;
+    clearSignalTrace({ refit: true });
     renderApp();
   });
   renderInspector(workspace.querySelector("#inspector"));
@@ -2154,14 +2298,15 @@ function getLogicalEntityFrame(entityId, hostedAppsByHost) {
   const isInsetApp = Boolean(entity?.hostDeviceId && hostedApps.some((app) => app.id === entityId));
   if (isInsetApp) {
     const appIndex = hostedApps.findIndex((app) => app.id === entityId);
-    const insetTop = -box.height / 2 + 57 + appIndex * 54;
-    const insetHeight = 50;
+    const insetTop = -box.height / 2 + 67 + appIndex * 66;
+    const insetHeight = 60;
+    const insetHalfW = 102;
     return {
       x: pos.x,
       y: pos.y + insetTop + insetHeight / 2,
       unitX: pos.x,
       unitY: pos.y,
-      width: 172,
+      width: insetHalfW * 2,
       height: insetHeight,
       unitWidth: box.width,
       unitHeight: box.height,
@@ -2169,8 +2314,8 @@ function getLogicalEntityFrame(entityId, hostedAppsByHost) {
       bottomEdge: pos.y + insetTop + insetHeight,
       unitTopEdge: pos.y - box.height / 2,
       unitBottomEdge: pos.y + box.height / 2,
-      leftEdge: pos.x - 86,
-      rightEdge: pos.x + 86,
+      leftEdge: pos.x - insetHalfW,
+      rightEdge: pos.x + insetHalfW,
       unitId,
       isInsetApp: true
     };
@@ -2178,7 +2323,7 @@ function getLogicalEntityFrame(entityId, hostedAppsByHost) {
   const hasHostedApps = hostedApps.length > 0;
   return {
     x: pos.x,
-    y: hasHostedApps ? pos.y - box.height / 2 + 28 : pos.y,
+    y: hasHostedApps ? pos.y - box.height / 2 + 34 : pos.y,
     unitX: pos.x,
     unitY: pos.y,
     width: box.width,
@@ -2240,8 +2385,8 @@ function renderLogicalScene(workspace) {
     if (!Number.isFinite(minCross)) continue;
     laneBands.push({
       ...lane,
-      start: Math.max(10, minCross - (horizontal ? 24 : 14)),
-      end: Math.min(crossLength - 10, maxCross + (horizontal ? 20 : 14))
+      start: Math.max(8, minCross - (horizontal ? 16 : 14)),
+      end: Math.min(crossLength - 8, maxCross + (horizontal ? 16 : 14))
     });
   }
   for (let i = 0; i < laneBands.length - 1; i += 1) {
@@ -2254,42 +2399,42 @@ function renderLogicalScene(workspace) {
   }
   const zones = laneBands.map((band) => {
     const labelText = band.label.toUpperCase();
-    const labelSpan = labelText.length * 8.2;
-    const dotOffset = -(labelSpan / 2 + 8);
+    const labelSpan = labelText.length * 9.0;
+    const dotOffset = -(labelSpan / 2 + 9);
     if (horizontal) {
       const bandHeight = Math.max(96, band.end - band.start);
-      const hx = -46;
-      const hw = 44;
-      const hr = 16;
+      const hx = -44;
+      const hw = 42;
+      const hr = 14;
       const y0 = band.start;
       const y1 = band.start + bandHeight;
       const headerPath = `M${hx + hw} ${y0} H${hx + hr} Q${hx} ${y0} ${hx} ${y0 + hr} V${y1 - hr} Q${hx} ${y1} ${hx + hr} ${y1} H${hx + hw} Z`;
       return `<g class="swimlane lane-${band.id}">
-        <rect class="swimlane-bg" x="${hx}" y="${y0}" width="${canvas.width - hx - 10}" height="${bandHeight}" rx="16"></rect>
+        <rect class="swimlane-bg" x="${hx}" y="${y0}" width="${canvas.width - hx - 4}" height="${bandHeight}" rx="14"></rect>
         <path class="swimlane-header-bg" d="${headerPath}"></path>
         <line class="swimlane-header-divider" x1="${hx + hw}" y1="${y0}" x2="${hx + hw}" y2="${y1}"></line>
-        <rect class="swimlane-outline" x="${hx}" y="${y0}" width="${canvas.width - hx - 10}" height="${bandHeight}" rx="16"></rect>
+        <rect class="swimlane-outline" x="${hx}" y="${y0}" width="${canvas.width - hx - 4}" height="${bandHeight}" rx="14"></rect>
         <g class="swimlane-header-label" transform="translate(${hx + hw / 2} ${(y0 + y1) / 2}) rotate(-90)">
-          <circle cx="${dotOffset.toFixed(1)}" cy="0" r="4"></circle>
-          <text x="5" y="4">${escapeHtml(labelText)}</text>
+          <circle cx="${dotOffset.toFixed(1)}" cy="0" r="4.5"></circle>
+          <text x="5" y="4.5">${escapeHtml(labelText)}</text>
         </g>
       </g>`;
     }
     const bandWidth = Math.max(110, band.end - band.start);
-    const hy = -46;
-    const hh = 44;
-    const hr = 16;
+    const hy = -44;
+    const hh = 42;
+    const hr = 14;
     const x0 = band.start;
     const x1 = band.start + bandWidth;
     const headerPath = `M${x0} ${hy + hh} V${hy + hr} Q${x0} ${hy} ${x0 + hr} ${hy} H${x1 - hr} Q${x1} ${hy} ${x1} ${hy + hr} V${hy + hh} Z`;
     return `<g class="swimlane lane-${band.id}">
-      <rect class="swimlane-bg" x="${x0}" y="${hy}" width="${bandWidth}" height="${canvas.height - hy - 10}" rx="16"></rect>
+      <rect class="swimlane-bg" x="${x0}" y="${hy}" width="${bandWidth}" height="${canvas.height - hy - 4}" rx="14"></rect>
       <path class="swimlane-header-bg" d="${headerPath}"></path>
       <line class="swimlane-header-divider" x1="${x0}" y1="${hy + hh}" x2="${x1}" y2="${hy + hh}"></line>
-      <rect class="swimlane-outline" x="${x0}" y="${hy}" width="${bandWidth}" height="${canvas.height - hy - 10}" rx="16"></rect>
+      <rect class="swimlane-outline" x="${x0}" y="${hy}" width="${bandWidth}" height="${canvas.height - hy - 4}" rx="14"></rect>
       <g class="swimlane-header-label" transform="translate(${(x0 + x1) / 2} ${hy + hh / 2})">
-        <circle cx="${dotOffset.toFixed(1)}" cy="0" r="4"></circle>
-        <text x="5" y="4">${escapeHtml(labelText)}</text>
+        <circle cx="${dotOffset.toFixed(1)}" cy="0" r="4.5"></circle>
+        <text x="5" y="4.5">${escapeHtml(labelText)}</text>
       </g>
     </g>`;
   }).join("");
@@ -2453,8 +2598,10 @@ function renderLogicalScene(workspace) {
       const targetId = button.dataset.jumpPhysicalDevice;
       if (!deviceById.has(targetId)) return;
       state.page = "physical";
+      state.showSidePanel = true;
       state.physicalSidebarTab = "details";
       selectDevice(targetId);
+      ensureCanvasPointVisible("physical", getCanvasPointForSelection("physical", { deviceId: targetId }));
     });
   });
 
@@ -2472,10 +2619,10 @@ function renderLogicalScene(workspace) {
   const renderQuantityBadge = (qty, baselineY) => {
     if (!(qty > 1)) return "";
     const text = `×${qty}`;
-    const pillW = qty >= 10 ? 28 : 24;
-    const rightX = 85;
+    const pillW = qty >= 10 ? 32 : 28;
+    const rightX = 103;
     return `<g class="svg-quantity-pill">
-      <rect x="${rightX - pillW}" y="${(baselineY - 11.5).toFixed(1)}" width="${pillW}" height="16" rx="8"></rect>
+      <rect x="${rightX - pillW}" y="${(baselineY - 13).toFixed(1)}" width="${pillW}" height="18" rx="9"></rect>
       <text x="${(rightX - pillW / 2).toFixed(1)}" y="${baselineY}">${escapeHtml(text)}</text>
     </g>`;
   };
@@ -2497,72 +2644,76 @@ function renderLogicalScene(workspace) {
     if (inlineConverter) {
       const tag = converterConversionTag(device);
       return `<g class="device-node converter-node ${selected ? "selected-node" : ""} ${faded ? "faded" : ""}" data-device-id="${escapeHtml(device.id)}" transform="translate(${position.x} ${position.y})" tabindex="-1" role="button" aria-label="${escapeHtml(`${device.name} · ${tag}`)}">
-        <circle class="converter-node-disc" r="15"></circle>
-        <text class="converter-node-glyph" y="4">↔</text>
-        <text class="converter-node-label" y="28">${escapeHtml(tag)}</text>
+        <circle class="converter-node-disc" r="16"></circle>
+        <text class="converter-node-glyph" y="4.5">↔</text>
+        <text class="converter-node-label" y="30">${escapeHtml(tag)}</text>
         <title>${escapeHtml(`${device.name} · ${tag} · ${device.zone} · ${device.ports.length} ports`)}${device.notes ? ` · ${escapeHtml(device.notes)}` : ""}</title>
       </g>`;
     }
     const nodeLane = laneById.get(device.id) ?? "stream";
     if (hostedApps.length > 0) {
       const box = getLogicalNodeBox(device, hostedApps.length);
+      const halfW = box.width / 2;
       const topY = -box.height / 2;
       const hostSummary = getLogicalCardSummary(device, visibleConnections);
       const hostRightBadge = device.quantity > 1
-        ? renderQuantityBadge(device.quantity, topY + 21)
+        ? renderQuantityBadge(device.quantity, topY + 24)
         : hostSummary
           ? (() => {
             const label = truncate(hostSummary, 14);
-            const pillW = Math.min(82, Math.max(44, Math.round(label.length * 5.2 + 12)));
-            const rightX = 85;
+            const pillW = Math.min(96, Math.max(50, Math.round(label.length * 6.0 + 14)));
+            const rightX = halfW - 11;
             return `<g class="host-signal-pill">
-              <rect x="${rightX - pillW}" y="${topY + 10}" width="${pillW}" height="15" rx="7.5"></rect>
-              <text x="${(rightX - pillW / 2).toFixed(1)}" y="${topY + 20.5}">${escapeHtml(label)}</text>
+              <rect x="${rightX - pillW}" y="${topY + 11}" width="${pillW}" height="18" rx="9"></rect>
+              <text x="${(rightX - pillW / 2).toFixed(1)}" y="${topY + 23.5}">${escapeHtml(label)}</text>
             </g>`;
           })()
           : "";
       const appBands = hostedApps.map((app, index) => {
-        const appTop = topY + 57 + index * 54;
+        const appTop = topY + 67 + index * 66;
         const appSelected = isCanvasObjectSelected("device", app.id) || state.selectedDeviceId === app.id;
         const appFaded = state.traceConnectionIds.size && !isEntityRelated(app.id) && !appSelected;
         const appSummary = getLogicalCardSummary(app, visibleConnections);
         return `<g class="hosted-app-band ${appSelected ? "selected-app" : ""} ${appFaded ? "faded" : ""}" data-device-id="${escapeHtml(app.id)}" data-host-device-id="${escapeHtml(device.id)}" transform="translate(0 ${appTop})" tabindex="-1" role="button" aria-label="${escapeHtml(`${app.name} · application on ${device.name}`)}">
-          <rect class="hosted-app-rect" x="-86" y="0" width="172" height="50" rx="9"></rect>
-          <rect class="hosted-app-tag-bg" x="-78" y="9" width="28" height="14" rx="4"></rect>
-          <text class="hosted-app-tag" x="-64" y="19">APP</text>
-          <text class="hosted-app-name" x="-44" y="21">${escapeHtml(truncate(app.name, 19))}</text>
-          <text class="hosted-app-ports" x="-78" y="39">${escapeHtml(truncate(appSummary || `${app.ports.length} ports`, 28))}</text>
+          <rect class="hosted-app-rect" x="-102" y="0" width="204" height="60" rx="10"></rect>
+          <rect class="hosted-app-tag-bg" x="-93" y="10" width="33" height="17" rx="4.5"></rect>
+          <text class="hosted-app-tag" x="-76.5" y="22">APP</text>
+          <text class="hosted-app-name" x="-53" y="24">${escapeHtml(truncate(app.name, 16))}</text>
+          <text class="hosted-app-ports" x="-93" y="47">${escapeHtml(truncate(appSummary || `${app.ports.length} ports`, 26))}</text>
           <title>${escapeHtml(`${app.name} · Application · hosted on ${device.name} · ${app.ports.length} ports`)}${app.notes ? ` · ${escapeHtml(app.notes)}` : ""}</title>
         </g>`;
       }).join("");
       return `<g class="device-node host-card lane-${nodeLane} ${selected ? "selected-node" : ""} ${faded ? "faded" : ""}" data-device-id="${escapeHtml(device.id)}" data-compound-host="true" transform="translate(${position.x} ${position.y})" tabindex="-1" role="button" aria-label="${escapeHtml(`${device.name} · ${categoryLabel} · hosts ${hostedApps.map((app) => app.name).join(", ")}`)}">
-        <rect class="node-card host-card-shell" x="-96" y="${topY}" width="${box.width}" height="${box.height}" rx="13"></rect>
-        <rect class="node-accent-bar" x="-89" y="${topY + 10}" width="3.5" height="36" rx="1.75"></rect>
-        <text class="node-zone-label" x="-78" y="${topY + 21}">${escapeHtml(truncate(device.logicalLocation, hostSummary ? 15 : 22))}</text>
+        <rect class="node-card host-card-shell" x="${-halfW}" y="${topY}" width="${box.width}" height="${box.height}" rx="14"></rect>
+        <rect class="node-accent-bar" x="${-halfW + 7}" y="${topY + 11}" width="4" height="44" rx="2"></rect>
+        <text class="node-zone-label" x="${-halfW + 19}" y="${topY + 24}">${escapeHtml(truncate(device.logicalLocation, hostSummary ? 14 : 22))}</text>
         ${hostRightBadge}
-        <text class="node-name" x="-78" y="${topY + 42}">${escapeHtml(truncate(device.name, 23))}</text>
+        <text class="node-name" x="${-halfW + 19}" y="${topY + 50}">${escapeHtml(truncate(device.name, 20))}</text>
         <title>${escapeHtml(`${device.name} · ${categoryLabel} · ${device.zone}${device.model ? ` · ${device.model}` : ""} · ${device.ports.length} ports · hosts ${hostedApps.map((app) => app.name).join(", ")}`)}${device.notes ? ` · ${escapeHtml(device.notes)}` : ""}</title>
         ${appBands}
       </g>`;
     }
+    const box = getLogicalNodeBox(device, 0);
+    const halfW = box.width / 2;
+    const halfH = box.height / 2;
     const summary = getLogicalCardSummary(device, visibleConnections);
-    const titleLines = wrapLogicalCardTitle(device.name, 23, 2);
+    const titleLines = wrapLogicalCardTitle(device.name, 20, 2);
     const twoLineTitle = titleLines.length > 1;
-    const zoneY = summary ? (twoLineTitle ? -24 : -21) : (twoLineTitle ? -17 : -11);
-    const titleY1 = summary ? (twoLineTitle ? -6 : 3) : (twoLineTitle ? 5 : 14);
-    const titleY2 = summary ? 10 : 22;
-    const summaryY = twoLineTitle ? 29 : 26;
+    const zoneY = summary ? (twoLineTitle ? -28 : -24) : (twoLineTitle ? -20 : -13);
+    const titleY1 = summary ? (twoLineTitle ? -7 : 5) : (twoLineTitle ? 5 : 16);
+    const titleY2 = summary ? 12 : 25;
+    const summaryY = twoLineTitle ? 34 : 30;
     const titleMarkup = twoLineTitle
-      ? `<text class="node-name node-name-compact" x="-78" y="${titleY1}">${escapeHtml(titleLines[0])}</text>
-      <text class="node-name node-name-compact" x="-78" y="${titleY2}">${escapeHtml(titleLines[1])}</text>`
-      : `<text class="node-name" x="-78" y="${titleY1}">${escapeHtml(titleLines[0])}</text>`;
+      ? `<text class="node-name node-name-compact" x="${-halfW + 19}" y="${titleY1}">${escapeHtml(titleLines[0])}</text>
+      <text class="node-name node-name-compact" x="${-halfW + 19}" y="${titleY2}">${escapeHtml(titleLines[1])}</text>`
+      : `<text class="node-name" x="${-halfW + 19}" y="${titleY1}">${escapeHtml(titleLines[0])}</text>`;
     const summaryMarkup = summary
-      ? `<text class="node-summary" x="-78" y="${summaryY}">${escapeHtml(truncate(summary, 28))}</text>`
+      ? `<text class="node-summary" x="${-halfW + 19}" y="${summaryY}">${escapeHtml(truncate(summary, 26))}</text>`
       : "";
     return `<g class="device-node lane-${nodeLane} ${device.entityType === "device" ? "" : "software-node"} ${selected ? "selected-node" : ""} ${viaRelated ? "via-related-node" : ""} ${faded ? "faded" : ""}" data-device-id="${escapeHtml(device.id)}" transform="translate(${position.x} ${position.y})" tabindex="-1" role="button" aria-label="${escapeHtml(`${device.name} · ${categoryLabel}`)}">
-      <rect class="node-card" x="-96" y="-43" width="192" height="86" rx="13"></rect>
-      <rect class="node-accent-bar" x="-89" y="-33" width="3.5" height="66" rx="1.75"></rect>
-      <text class="node-zone-label" x="-78" y="${zoneY}">${escapeHtml(truncate(device.logicalLocation, device.quantity > 1 ? 18 : 24))}</text>
+      <rect class="node-card" x="${-halfW}" y="${-halfH}" width="${box.width}" height="${box.height}" rx="14"></rect>
+      <rect class="node-accent-bar" x="${-halfW + 7}" y="${-halfH + 11}" width="4" height="${box.height - 22}" rx="2"></rect>
+      <text class="node-zone-label" x="${-halfW + 19}" y="${zoneY}">${escapeHtml(truncate(device.logicalLocation, device.quantity > 1 ? 16 : 22))}</text>
       ${renderQuantityBadge(device.quantity, zoneY)}
       ${titleMarkup}
       ${summaryMarkup}
@@ -2818,7 +2969,6 @@ function renderPhysical(workspace) {
           </div>
         ` : ""}
         <button type="button" class="secondary-button" data-action="reset-layout">Reset layout</button>
-        <button type="button" class="secondary-button" data-action="export-layout">Export layout</button>
         <button type="button" class="secondary-button" data-action="toggle-side-panel" aria-controls="physical-sidebar" aria-expanded="${state.showSidePanel}">${state.showSidePanel ? "Hide" : "Show"} details</button>
       </div>
     </section>
@@ -2922,10 +3072,15 @@ function renderPhysical(workspace) {
   });
   workspace.querySelector('[data-action="reset-layout"]').addEventListener("click", () => {
     state.physicalLayout = structuredClone(originalPhysicalLayout);
+    state.lastZoomedZone = "all";
     renderPhysical(workspace);
+    if (state.deviceZone && state.deviceZone !== "all") {
+      zoomToPhysicalZone(state.deviceZone);
+    } else {
+      resetCamera("physical");
+    }
     void saveCurrentLayouts();
   });
-  workspace.querySelector('[data-action="export-layout"]').addEventListener("click", () => downloadLayout("physical"));
   renderPhysicalList(workspace, physical);
   renderInspector(workspace.querySelector("#inspector"));
   renderPhysicalScene(workspace);
@@ -3271,8 +3426,8 @@ function renderPhysicalScene(workspace) {
     <text class="dimension-label" x="${dimRoom.center.x}" y="${dimTop - 1.7}" text-anchor="middle">≈ ${dimRoom.width} ${escapeHtml(units)} wall-to-wall</text>
     ${lengthDimMarkup}
     <g class="special-zone-label">
-      ${seating ? `<text class="plan-zone-label seating-zone-label" x="${seating.center.x + seating.width / 2 - (physical.aisles?.sideWidth ?? 0) - 0.8}" y="${-seating.center.y - seating.height / 2 + 1.4}" text-anchor="end">${escapeHtml(seating.label)}</text>` : ""}
-      ${frontRack ? `<text class="special-zone-trigger" data-zone-id="front_rack" role="button" tabindex="-1" aria-label="Select zone label: ${escapeHtml(frontRack.label)}" x="${frontRack.center.x - frontRack.width / 2}" y="${-frontRack.center.y - frontRack.height / 2 - 0.55}">${escapeHtml(frontRack.label.toUpperCase())}</text>` : ""}
+      ${seating ? `<text class="plan-zone-label seating-zone-label special-zone-trigger" data-zone-id="seating" role="button" tabindex="-1" aria-label="Select zone label: ${escapeHtml(seating.label)}" x="${seating.center.x + seating.width / 2 - (physical.aisles?.sideWidth ?? 0) - 0.8}" y="${-seating.center.y - seating.height / 2 + 1.4}" text-anchor="end">${escapeHtml(seating.label)}</text>` : ""}
+      ${frontRack ? `<text class="special-zone-trigger" data-zone-id="front_rack" role="button" tabindex="-1" aria-label="Select zone label: ${escapeHtml(frontRack.label)}" x="${frontRack.center.x}" y="${-frontRack.center.y - frontRack.height / 2 - 0.55}" text-anchor="middle">${escapeHtml(frontRack.label.toUpperCase())}</text>` : ""}
       ${avBench ? `<text class="special-zone-trigger av-label" data-zone-id="av_bench" role="button" tabindex="-1" aria-label="Select zone label: ${escapeHtml(avBench.label)}" x="${avBench.center.x}" y="${-avBench.center.y - avBench.height / 2 - 0.55}" text-anchor="middle">${escapeHtml(avBench.label.toUpperCase())}</text>` : ""}
       ${compactExteriorZones.map((zone) => `<text class="special-zone-trigger exterior-zone-label" data-zone-id="${escapeHtml(zone.id)}" role="button" tabindex="-1" aria-label="Select zone label: ${escapeHtml(zone.label)}" x="${zone.center.x}" y="${-zone.center.y - zone.height / 2 - 0.55}" text-anchor="middle">${escapeHtml(zone.label.toUpperCase())}</text>`).join("")}
     </g>
@@ -4147,8 +4302,11 @@ function renderPhysicalList(workspace, physical) {
   }).join("") : `<p class="physical-empty-state">No placed physical devices match these filters.</p>`;
   list.querySelectorAll("[data-focus-device]").forEach((button) => {
     button.addEventListener("click", () => {
+      const targetId = button.dataset.focusDevice;
+      state.showSidePanel = true;
       state.physicalSidebarTab = "details";
-      selectDevice(button.dataset.focusDevice);
+      selectDevice(targetId);
+      ensureCanvasPointVisible("physical", getCanvasPointForSelection("physical", { deviceId: targetId }));
     });
   });
   const unplacedCard = workspace.querySelector("#unplaced-card");
@@ -4240,6 +4398,8 @@ function showZoneForm(zoneId = null, initialParentOrPlacement = null) {
   form.addEventListener("input", () => markDeviceFormDirty(form));
   form.addEventListener("change", () => markDeviceFormDirty(form));
   modal.querySelector("[data-cancel-form]").addEventListener("click", () => closeModal());
+  form.elements.label.focus();
+  if (zoneRecord) form.elements.label.select();
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (editorState.saving) return;
@@ -4619,6 +4779,15 @@ function renderInspector(inspector) {
     return [port.id, port.label, port.channel, port.protocol, port.notes]
       .some((value) => String(value ?? "").toLowerCase().includes(portQuery));
   });
+  const hasTransportOnlyTrace = transportedConnections.length > 0 && !connections.length && !hostedApps.length;
+  const upstreamTraceCount = hasTransportOnlyTrace
+    ? 0
+    : computeSignalTrace(setup, { deviceId: device.id, direction: "upstream" }).size;
+  const downstreamTraceCount = hasTransportOnlyTrace
+    ? 0
+    : computeSignalTrace(setup, { deviceId: device.id, direction: "downstream" }).size;
+  const isTraceActiveFor = (dir) =>
+    state.traceConnectionIds.size > 0 && state.traceDirection === dir && state.traceRootId === device.id;
   inspector.innerHTML = `
     <div class="inspector-head"><div><p class="eyebrow">${escapeHtml(entityTitle)} · ${escapeHtml(device.id)}</p><h2>${escapeHtml(device.name)}</h2></div><span class="category-pill category-${safeClass(device.category)}">${escapeHtml(device.entityType === "device" ? getDeviceCategoryLabel(device.category) : titleCase(device.entityType))}</span></div>
     <div class="detail-lines">
@@ -4633,10 +4802,10 @@ function renderInspector(inspector) {
       ${editorState.available && device.entityType === "device" ? `<button type="button" class="primary-button" data-action="edit-device">Edit device</button>` : ""}
       ${editorState.available && device.entityType === "device" ? `<button type="button" class="secondary-button" data-action="duplicate-device">Duplicate</button>` : ""}
       ${editorState.available && device.entityType === "device" && isPhysicalFloorPlanDevice(device) && state.page === "physical" ? `<button type="button" class="secondary-button" data-action="start-place-device">${devicePlacements.length ? "＋ Place another unit" : "Place on map"}</button>` : ""}
-      ${transportedConnections.length && !connections.length
-        ? `<button type="button" class="secondary-button" data-trace="transport">${device.category === "converter" ? "Trace converted signals" : "Trace transported signals"}</button>`
-        : `<button type="button" class="secondary-button" data-trace="upstream">Trace upstream</button>
-      <button type="button" class="secondary-button" data-trace="downstream">Trace downstream</button>`}
+      ${hasTransportOnlyTrace
+        ? `<button type="button" class="secondary-button ${isTraceActiveFor("transport") ? "active-toggle" : ""}" data-trace="transport" aria-pressed="${isTraceActiveFor("transport")}">${device.category === "converter" ? "Trace converted signals" : "Trace transported signals"}</button>`
+        : `<button type="button" class="secondary-button ${isTraceActiveFor("upstream") ? "active-toggle" : ""}" data-trace="upstream" aria-pressed="${isTraceActiveFor("upstream")}" ${upstreamTraceCount === 0 ? `disabled title="No upstream connections"` : ""}>Trace upstream</button>
+      <button type="button" class="secondary-button ${isTraceActiveFor("downstream") ? "active-toggle" : ""}" data-trace="downstream" aria-pressed="${isTraceActiveFor("downstream")}" ${downstreamTraceCount === 0 ? `disabled title="No downstream connections"` : ""}>Trace downstream</button>`}
       ${state.page === "logical" && !(device.category === "converter" && transportedConnections.length && !connections.length) ? `<button type="button" class="secondary-button ${state.moveNode ? "active-toggle" : ""}" data-action="move-node" aria-pressed="${state.moveNode}">${state.moveNode ? "Finish move" : "Move node"}</button>` : ""}
       ${editorState.available && device.entityType === "device" ? `<button type="button" class="danger-button" data-action="delete-device">Delete</button>` : ""}
       ${state.traceConnectionIds.size ? `<button type="button" class="text-button" data-action="clear-trace">Clear trace</button>` : ""}
@@ -4835,8 +5004,9 @@ function renderConnectionInspector(connection) {
     </div>
     ${connection.notes ? `<p class="notes-block">${escapeHtml(connection.notes)}</p>` : ""}
     <div class="inspector-actions">
-      <button type="button" class="secondary-button" data-trace="upstream">Trace upstream</button>
-      <button type="button" class="secondary-button" data-trace="downstream">Trace downstream</button>
+      <button type="button" class="secondary-button ${state.traceConnectionIds.size > 0 && state.traceDirection === "upstream" && state.traceRootId === connection.id ? "active-toggle" : ""}" data-trace="upstream" aria-pressed="${state.traceConnectionIds.size > 0 && state.traceDirection === "upstream" && state.traceRootId === connection.id}">Trace upstream</button>
+      <button type="button" class="secondary-button ${state.traceConnectionIds.size > 0 && state.traceDirection === "downstream" && state.traceRootId === connection.id ? "active-toggle" : ""}" data-trace="downstream" aria-pressed="${state.traceConnectionIds.size > 0 && state.traceDirection === "downstream" && state.traceRootId === connection.id}">Trace downstream</button>
+      ${state.traceConnectionIds.size ? `<button type="button" class="text-button" data-action="clear-trace">Clear trace</button>` : ""}
       <button type="button" class="text-button" data-action="clear-selection">Clear selection</button>
     </div>
   `;
@@ -4848,8 +5018,14 @@ function bindInspectorActions(inspector) {
       const targetId = button.dataset.jumpEntity;
       const target = entityById.get(targetId);
       if (!target) return;
-      if (target.entityType !== "device" && state.page !== "logical") state.page = "logical";
-      selectDevice(targetId);
+      if (target.entityType !== "device" && state.page !== "logical") {
+        state.page = "logical";
+        state.logicalDetailsOpen = true;
+      }
+      selectDevice(targetId, { keepActiveTrace: state.page === "logical" && isEntityInActiveTrace(targetId) });
+      if (state.page === "logical" || state.page === "physical") {
+        ensureCanvasPointVisible(state.page, getCanvasPointForSelection(state.page, { deviceId: targetId }));
+      }
     });
   });
   inspector.querySelectorAll("[data-jump-physical-device]").forEach((button) => {
@@ -4857,14 +5033,32 @@ function bindInspectorActions(inspector) {
       const targetId = button.dataset.jumpPhysicalDevice;
       if (!deviceById.has(targetId)) return;
       state.page = "physical";
+      state.showSidePanel = true;
       state.physicalSidebarTab = "details";
       selectDevice(targetId);
+      ensureCanvasPointVisible("physical", getCanvasPointForSelection("physical", { deviceId: targetId }));
     });
   });
   inspector.querySelectorAll("[data-connection-select]").forEach((button) => {
     button.addEventListener("click", () => {
-      setCanvasSelection([{ type: "connection", id: button.dataset.connectionSelect }]);
-      state.page === "logical" ? renderApp() : renderInspector(inspector);
+      const connectionId = button.dataset.connectionSelect;
+      setCanvasSelection([{ type: "connection", id: connectionId }]);
+      if (state.page === "logical") {
+        if (state.traceConnectionIds.size > 0 && !state.traceConnectionIds.has(connectionId)) {
+          clearSignalTrace({ refit: true });
+        }
+        renderApp();
+        ensureCanvasPointVisible("logical", getCanvasPointForSelection("logical", { connectionId }));
+      } else if (state.page === "physical") {
+        const workspace = app.querySelector("#workspace");
+        renderPhysicalScene(workspace);
+        renderPhysicalList(workspace, resolvePhysicalLayout(state.physicalLayout));
+        renderInspector(inspector);
+      } else {
+        const workspace = app.querySelector("#workspace");
+        renderInventoryTable(workspace);
+        renderInspector(inspector);
+      }
     });
   });
   inspector.querySelector("[data-inspector-port-search]")?.addEventListener("input", (event) => {
@@ -4887,8 +5081,7 @@ function bindInspectorActions(inspector) {
     button.addEventListener("click", () => traceSignal(button.dataset.trace));
   });
   inspector.querySelector('[data-action="clear-trace"]')?.addEventListener("click", () => {
-    state.traceConnectionIds.clear();
-    state.traceDirection = null;
+    clearSignalTrace({ refit: true });
     renderApp();
   });
   inspector.querySelector('[data-action="clear-selection"]')?.addEventListener("click", () => {
@@ -4906,9 +5099,11 @@ function bindInspectorActions(inspector) {
       const pid = button.dataset.jumpPlacement;
       if (!getPlacementById(pid)) return;
       state.page = "physical";
+      state.showSidePanel = true;
       state.physicalSidebarTab = "details";
       setCanvasSelection([{ type: "placement", id: pid }]);
       renderApp();
+      ensureCanvasPointVisible("physical", getCanvasPointForSelection("physical", { placementId: pid }));
     });
   });
   inspector.querySelectorAll("[data-edit-placement-label]").forEach((button) => {
@@ -4974,11 +5169,78 @@ function bindInspectorActions(inspector) {
   });
 }
 
-function selectDevice(deviceId) {
-  setCanvasSelection([{ type: "device", id: deviceId }]);
+function clearSignalTrace({ refit = true } = {}) {
+  const hadTrace = state.traceConnectionIds.size > 0 || state.traceDirection !== null || state.traceRootId !== null;
   state.traceConnectionIds.clear();
   state.traceDirection = null;
+  state.traceRootId = null;
+  if (refit && hadTrace && state.page === "logical") {
+    state.logicalNeedsFit = true;
+  }
+}
+
+function isEntityInActiveTrace(entityId) {
+  if (!entityId || state.traceConnectionIds.size === 0) return false;
+  const hostedIds = (setup.softwareEndpoints ?? [])
+    .filter((endpoint) => endpoint.hostDeviceId === entityId)
+    .map((endpoint) => endpoint.id);
+  const candidateIds = new Set([entityId, ...hostedIds]);
+  for (const connection of setup.connections) {
+    if (!state.traceConnectionIds.has(connection.id)) continue;
+    if (
+      candidateIds.has(endpointDeviceId(connection.from)) ||
+      candidateIds.has(endpointDeviceId(connection.to)) ||
+      (connection.viaDeviceId && candidateIds.has(connection.viaDeviceId))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function reconcileSelectionForPage(targetPage) {
+  const nextObjects = [];
+  for (const item of state.selectedCanvasObjects) {
+    if (targetPage === "physical") {
+      if (item.type === "connection") continue;
+      if (item.type === "device") {
+        const entity = entityById.get(item.id);
+        if (!entity || entity.entityType !== "device") continue;
+      }
+      nextObjects.push(item);
+    } else if (targetPage === "logical") {
+      if (item.type === "zone" || item.type === "passive") continue;
+      if (item.type === "placement") {
+        const placement = getPlacementById(item.id);
+        if (placement?.deviceId) nextObjects.push({ type: "device", id: placement.deviceId });
+      } else {
+        nextObjects.push(item);
+      }
+    } else if (targetPage === "inventory") {
+      if (item.type === "zone" || item.type === "passive" || item.type === "connection") continue;
+      if (item.type === "placement") {
+        const placement = getPlacementById(item.id);
+        if (placement?.deviceId) nextObjects.push({ type: "device", id: placement.deviceId });
+      } else if (item.type === "device" && deviceById.has(item.id)) {
+        nextObjects.push(item);
+      }
+    }
+  }
+  setCanvasSelection(nextObjects);
+}
+
+function selectDevice(deviceId, { keepActiveTrace = false } = {}) {
+  setCanvasSelection([{ type: "device", id: deviceId }]);
+  if (!keepActiveTrace) {
+    clearSignalTrace({ refit: state.page === "logical" });
+  }
   if (state.page === "inventory") {
+    const wasHidden = !state.showSidePanel;
+    state.showSidePanel = true;
+    if (wasHidden) {
+      renderApp();
+      return;
+    }
     const workspace = app.querySelector("#workspace");
     renderInventoryTable(workspace);
     renderInspector(workspace.querySelector("#inspector"));
@@ -5045,45 +5307,28 @@ function toggleCanvasObject(object) {
 }
 
 function traceSignal(direction) {
-  const rootDeviceId = state.selectedDeviceId ??
-    (state.selectedConnectionId
-      ? endpointDeviceId(setup.connections.find((item) => item.id === state.selectedConnectionId)[direction === "upstream" ? "to" : "from"])
-      : null);
-  if (!rootDeviceId) return;
+  const isConnectionTrace = !state.selectedDeviceId && Boolean(state.selectedConnectionId);
+  const rootDeviceId = state.selectedDeviceId ?? null;
+  const rootConnectionId = isConnectionTrace ? state.selectedConnectionId : null;
+  if (!rootDeviceId && !rootConnectionId) return;
 
-  const edges = new Set();
-  if (direction === "transport") {
-    for (const connection of setup.connections) {
-      if (connection.viaDeviceId === rootDeviceId) edges.add(connection.id);
-    }
-  } else {
-    const visited = new Set([rootDeviceId]);
-    const queue = [rootDeviceId];
-    while (queue.length) {
-      const current = queue.shift();
-      for (const connection of setup.connections) {
-        const from = endpointDeviceId(connection.from);
-        const to = endpointDeviceId(connection.to);
-        const follows = direction === "upstream" ? to === current : from === current;
-        if (!follows) continue;
-        edges.add(connection.id);
-        const next = direction === "upstream" ? from : to;
-        if (!visited.has(next)) {
-          visited.add(next);
-          queue.push(next);
-        }
-      }
-    }
-    if (!edges.size) {
-      for (const connection of setup.connections) {
-        if (connection.viaDeviceId === rootDeviceId) edges.add(connection.id);
-      }
-    }
-  }
+  const edges = computeSignalTrace(setup, {
+    deviceId: rootDeviceId,
+    connectionId: rootConnectionId,
+    direction
+  });
+  if (!edges.size) return;
+
   state.traceDirection = direction;
+  state.traceRootId = rootDeviceId ?? rootConnectionId;
   state.traceConnectionIds = edges;
   state.activeDomains = new Set(SIGNAL_DOMAINS);
   state.page = "logical";
+  setCanvasSelection(
+    isConnectionTrace
+      ? [{ type: "connection", id: rootConnectionId }]
+      : [{ type: "device", id: rootDeviceId }]
+  );
   state.logicalDetailsOpen = true;
   state.logicalNeedsFit = true;
   renderApp();
@@ -5810,6 +6055,7 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
         gesture = {
           type: "zone",
           id: zoneId,
+          isZoneLabel: Boolean(event.target.closest(".plan-zone-label, .special-zone-trigger")),
           startX: event.clientX,
           startY: event.clientY,
           cameraX: camera.x,
@@ -5858,7 +6104,7 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
       }
       if (!gesture.moved) {
         setCanvasSelection([{ type: "placement", id: gesture.id }]);
-        state.traceConnectionIds.clear();
+        clearSignalTrace({ refit: false });
         renderApp();
       } else {
         setCanvasSelection([{ type: "placement", id: gesture.id }]);
@@ -5873,7 +6119,9 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
       }
       if (!gesture.moved) {
         setCanvasSelection([{ type: "device", id: gesture.id }]);
-        state.traceConnectionIds.clear();
+        if (view !== "logical" || !isEntityInActiveTrace(gesture.id)) {
+          clearSignalTrace({ refit: view === "logical" });
+        }
         renderApp();
       } else {
         setCanvasSelection([{ type: "device", id: gesture.id }]);
@@ -5907,7 +6155,11 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
       commentsUi.openCommentComposer(gesture.commentAnchorOnClick);
     } else if (gesture.type === "pan" && !gesture.moved && gesture.selectOnClick) {
       setCanvasSelection([gesture.selectOnClick]);
-      if (gesture.selectOnClick.type === "device") state.traceConnectionIds.clear();
+      if (gesture.selectOnClick.type === "placement") {
+        clearSignalTrace({ refit: false });
+      } else if (gesture.selectOnClick.type === "device" && (view !== "logical" || !isEntityInActiveTrace(gesture.selectOnClick.id))) {
+        clearSignalTrace({ refit: view === "logical" });
+      }
       renderApp();
     } else if (gesture.type === "pan" && !gesture.moved && !state.spaceDown && state.selectedCanvasObjects.length > 0) {
       setCanvasSelection([]);
@@ -5928,8 +6180,22 @@ function attachCanvasInteractions(svg, view, dimensions, workspace) {
         void saveCurrentLayouts({ rerender: false });
       }
     } else if (gesture.type === "zone" && !gesture.moved) {
+      const now = Date.now();
+      const isDoubleClickLabel = Boolean(
+        gesture.isZoneLabel &&
+        editorState.available &&
+        !commentsUi.isCommentMode() &&
+        lastZoneLabelClick.zoneId === gesture.id &&
+        now - lastZoneLabelClick.time < 450
+      );
+      lastZoneLabelClick = gesture.isZoneLabel
+        ? { zoneId: isDoubleClickLabel ? null : gesture.id, time: isDoubleClickLabel ? 0 : now }
+        : { zoneId: null, time: 0 };
       setCanvasSelection([{ type: "zone", id: gesture.id }]);
       renderApp();
+      if (isDoubleClickLabel) {
+        showZoneForm(gesture.id);
+      }
     } else if (gesture.type === "marquee") {
       removeSelectionMarquee(svg);
       if (gesture.moved) {
@@ -6131,19 +6397,7 @@ function handleCanvasKeydown(event, view, svg, workspace, dimensions) {
     event.preventDefault();
     return;
   }
-  if (event.key === "+" || event.key === "=") {
-    event.preventDefault();
-    zoomCanvas(view, "in");
-  } else if (event.key === "-") {
-    event.preventDefault();
-    zoomCanvas(view, "out");
-  } else if (event.key === "0") {
-    event.preventDefault();
-    resetCamera(view);
-  } else if (event.key.toLowerCase() === "f") {
-    event.preventDefault();
-    fitCanvas(view);
-  } else if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
+  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
     event.preventDefault();
     const canArrowMove = view === "logical"
       ? state.moveNode && Boolean(state.selectedDeviceId)
@@ -6161,24 +6415,6 @@ function handleCanvasKeydown(event, view, svg, workspace, dimensions) {
       camera.y += event.key === "ArrowUp" ? panY : event.key === "ArrowDown" ? -panY : 0;
       updateCamera(svg, view);
     }
-  } else if (event.key === "Escape") {
-    if (commentsUi.handleEscape()) return;
-    if (state.placingTarget) {
-      state.placingTarget = null;
-      if (view === "physical") renderPhysical(workspace);
-      return;
-    }
-    if (view === "physical" && state.physicalMoveUnlocked) {
-      flushLayoutSave();
-      state.physicalMoveUnlocked = false;
-      state.spaceDown = false;
-      renderPhysical(workspace);
-      return;
-    }
-    if (state.moveNode) flushLayoutSave();
-    state.moveNode = false;
-    state.spaceDown = false;
-    renderInspector(workspace.querySelector("#inspector"));
   }
 }
 
@@ -6373,6 +6609,7 @@ function fitCanvas(view) {
   const dimensions = view === "logical"
     ? getLogicalDimensions(state.logicalFlowDirection)
     : getPhysicalDimensions();
+  const isTracingLogical = view === "logical" && state.traceConnectionIds.size > 0;
   let bounds;
   if (view === "logical") {
     const connections = getVisibleConnections();
@@ -6393,19 +6630,17 @@ function fitCanvas(view) {
       }))
       .filter(({ point }) => Boolean(point));
     if (!visibleNodes.length) return resetCamera(view);
-    const horizontal = state.logicalFlowDirection === "left-to-right";
-    bounds = {
-      minX: Math.min(
-        horizontal ? -LOGICAL_LANE_HEADER_MARGIN : Infinity,
-        ...visibleNodes.map(({ entity, point, box }) => point.x - (entity.category === "converter" ? 28 : box.width / 2 + 12))
-      ),
-      maxX: Math.max(...visibleNodes.map(({ entity, point, box }) => point.x + (entity.category === "converter" ? 28 : box.width / 2 + 12))),
-      minY: Math.min(
-        horizontal ? Infinity : -LOGICAL_LANE_HEADER_MARGIN,
-        ...visibleNodes.map(({ entity, point, box }) => point.y - (entity.category === "converter" ? 32 : (horizontal ? box.height / 2 + 26 : box.height / 2 + 16)))
-      ),
-      maxY: Math.max(...visibleNodes.map(({ entity, point, box }) => point.y + (entity.category === "converter" ? 32 : (horizontal ? box.height / 2 + 26 : box.height / 2 + 16))))
-    };
+    const edgeMidpoints = isTracingLogical
+      ? connections.map((connection) => lastLogicalEdgeMidpoints.get(connection.id)).filter(Boolean)
+      : [];
+    bounds = computeLogicalFitBounds({
+      visibleNodes,
+      flowDirection: state.logicalFlowDirection,
+      includeLaneHeaderMargin: !isTracingLogical,
+      laneHeaderMargin: LOGICAL_LANE_HEADER_MARGIN,
+      edgeMidpoints
+    });
+    if (!bounds) return resetCamera(view);
   } else {
     bounds = {
       minX: dimensions.minX,
@@ -6421,14 +6656,15 @@ function fitCanvas(view) {
     : 1;
   const visibleWidth = rect.width > 0 && pxPerUnit > 0 ? rect.width / pxPerUnit : dimensions.width;
   const visibleHeight = rect.height > 0 && pxPerUnit > 0 ? rect.height / pxPerUnit : dimensions.height;
-  const paddingX = visibleWidth * 0.03;
-  const paddingY = visibleHeight * 0.03;
+  const paddingX = visibleWidth * (isTracingLogical ? 0.045 : 0.018);
+  const paddingY = visibleHeight * (isTracingLogical ? 0.045 : 0.02);
   const contentWidth = Math.max(1, bounds.maxX - bounds.minX);
   const contentHeight = Math.max(1, bounds.maxY - bounds.minY);
+  const maxFitScale = isTracingLogical ? 2.4 : 4;
   const scale = Math.min(
     (visibleWidth - paddingX * 2) / contentWidth,
     (visibleHeight - paddingY * 2) / contentHeight,
-    4
+    maxFitScale
   );
   const centerX = (bounds.minX + bounds.maxX) / 2;
   const centerY = (bounds.minY + bounds.maxY) / 2;
@@ -6447,21 +6683,6 @@ function pointerToViewBox(event, svg, dimensions) {
     x: local.x,
     y: local.y
   };
-}
-
-function downloadLayout(view) {
-  const payload = view === "physical"
-    ? state.physicalLayout
-    : {
-        layoutVersion: "1.0.0",
-        siteId: setup.site.id,
-        layoutType: "logical",
-        flowDirection: state.logicalFlowDirection,
-        coordinateSystem: { units: "diagram", origin: "top-left", xAxis: "right", yAxis: "down" },
-        canvas: getLogicalCanvas(state.logicalFlowDirection),
-        positions: state.logicalPositions
-      };
-  downloadFile(`${setup.site.id}-${view}-layout.json`, JSON.stringify(payload, null, 2), "application/json");
 }
 
 function protocolLegend(connections, hasHostingRelations = false, hasBackwardLoop = false, visibleIds = new Set()) {
@@ -6806,13 +7027,4 @@ function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[character]);
-}
-
-function downloadFile(filename, content, type) {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(url);
 }

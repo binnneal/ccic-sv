@@ -101,7 +101,7 @@ Both the **Physical** and **Logical** canvases share one consistent gesture, key
 ## 4. Logical View (`Logical` tab)
 
 ### 4.1 Signal Domain Filter & Simplified Toolbar
-- **Single-row minimal toolbar:** Provides only the **Flow direction** segmented toggle (`Left to right` / `Top to bottom`), **Domains** checkboxes (`Audio`, `Video`), and layout actions (`Reset layout`, `Export layout`, `Hide/Show details`). No redundant signal-preset, medium, protocol, or unconnected-device filter controls.
+- **Single-row minimal toolbar:** Provides only the **Flow direction** segmented toggle (`Left to right` / `Top to bottom`), **Domains** checkboxes (`Audio`, `Video`), and layout actions (`Reset layout`, `Hide/Show details`). No redundant signal-preset, medium, protocol, or unconnected-device filter controls.
 - **Domain checkboxes:** Both signal domains (`Audio`, `Video`) are checked by default and synchronized with **Physical** and **Device**. Any connection tagged with at least one checked domain is displayed, along with its participating nodes (and physical hosts of visible applications).
 
 ### 4.2 Signal-Domain Swimlanes, DAG Flow & Transposition
@@ -109,7 +109,8 @@ Both the **Physical** and **Logical** canvases share one consistent gesture, key
 - **Shared IP transport metadata:** Passive network infrastructure (such as an L2 switch) stays in **Physical** and **Device** views and is referenced via optional `viaDeviceId` transport metadata on logical IP connections—keeping logical IP flows direct and acyclic while surfacing `via <switch>` links in the Logical legend, wire tooltips, connection inspector, and transport blast-radius traces.
 - **Direction toggle:** Segmented toggle between **Left to right** (default) and **Top to bottom**.
 - **Layer derivation:** Compute flow ranks strictly from signal connection topology, independent of physical zones and non-signal software host links.
-- **Transposition:** Switching direction transposes existing node positions to preserve manual spacing and persists the chosen direction and matching canvas dimensions in `logical-layout.json`.
+- **Screen real-estate & at-a-glance readability (persistent requirement):** Size the Logical canvas to widescreen proportions (`1840 × 1000` in **Left to right**; `1920 × 1120` in **Top to bottom**), scale swimlanes to their actual required card spans, and minimize dead whitespace around and between boxes so the overview fills the viewport cleanly without crowding wires or badges. Use generously sized cards (`228 × 98` standard, `228 × 140` single-app host) with prominent, high-contrast component titles (`17.5px` / `16px` SVG heading scale) so component names are comfortably readable at default overview zoom without requiring users to zoom in.
+- **Transposition:** Switching direction proportionally transposes existing node positions between the widescreen **Left to right** and **Top to bottom** canvases to preserve manual spacing without overlapping cards, and persists the chosen direction and matching canvas dimensions in `logical-layout.json`.
 - **Cycle exception:** Backward signal arrows are allowed only for connections belonging to a directed cycle; identify and visually route loop connections distinctly from normal forward edges.
 
 ### 4.3 Node & Protocol Visual Language
@@ -118,8 +119,8 @@ Both the **Physical** and **Logical** canvases share one consistent gesture, key
 - **Converters:** Inline `converter` devices referenced via `viaDeviceId` on logical connections render as compact clickable circular medallions (`↔`) directly on each independent wire labeled with their protocol conversion (e.g., `HDMI → SDI`, `SDI → HDMI`, without appending device quantities to the name or badge)—keeping grouped converters as a single inventory row while preserving separate parallel logical paths. Full name, quantity, ports, and `Inline` location remain visible in the inspector.
 - **Protocol styling & legend:** Visually differentiate `HDMI`, `SDI`, `NDI`, `Dante`, `Analog Audio`, `RF Wireless`, `USB Audio`, `Speaker/Amp`, and `RTMP` through distinct colors, line styles, badges, and a visible legend, with a clean fallback style for additional protocols.
 
-### 4.4 Layout Export & Reset
-- Both Logical and Physical views offer **Export layout JSON** (for normal Git commits) and **Reset to defaults** (restoring committed layout metadata without affecting wiring topology).
+### 4.4 Layout Reset
+- Both Logical and Physical views offer **Reset layout** to restore the committed layout metadata (and re-frame the camera) without affecting wiring topology. Layout JSON export is intentionally omitted; maintainers persist layout edits directly through Local Editor and Git commits/PRs.
 
 ---
 

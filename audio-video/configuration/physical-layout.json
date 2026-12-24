@@ -16,7 +16,7 @@
   },
   "assumptions": [
     "Preliminary diagram only; dimensions and placements are not an as-built survey or code-compliance drawing.",
-    "The 82 ft auditorium length is modeled as 18 ft stage/chancel, 55 ft seating, and 9 ft rear foyer/AV area.",
+    "The 82 ft auditorium length is modeled as 18 ft stage/chancel, 55 ft seating, and 9 ft rear foyer.",
     "The auditorium width is provisionally modeled as 45 ft, with a compact 6 ft × 12 ft Entrance Hall zone attached outside the audience-right wall for the entrance speaker.",
     "The AV bench is shown in the last seating row, left of the center aisle, as described by the team.",
     "Grouped devices (displays, speakers, stage mics) may be placed either as a single marker or as individual per-unit markers; current positions remain provisional until surveyed."
@@ -64,7 +64,7 @@
     },
     {
       "id": "rear_foyer",
-      "label": "Rear foyer / AV area",
+      "label": "Rear Foyer",
       "parentId": "auditorium",
       "x": 0,
       "y": -36.5,

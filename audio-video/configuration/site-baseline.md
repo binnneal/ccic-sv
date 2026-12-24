@@ -111,7 +111,7 @@ All dimensions and placements in [physical-layout.json](physical-layout.json) ar
 | Back wall to rear chancel wall total length | 75–90 ft | 82 ft |
 | Stage-front edge to rear AV booth / seating depth | 55–65 ft | 60 ft |
 
-- **Length split (82 ft):** ~18 ft stage/chancel (top), ~55 ft seating, ~9 ft rear foyer/AV area (bottom), plus a compact exterior **Entrance Hall** zone (`6 × 12 ft`) attached outside the audience-right rear wall for `entrance_hall_speakers`.
+- **Length split (82 ft):** ~18 ft stage/chancel (top), ~55 ft seating, ~9 ft rear foyer (bottom), plus a compact exterior **Entrance Hall** zone (`6 × 12 ft`) attached outside the audience-right rear wall for `entrance_hall_speakers`.
 - **Seating visual context:** ~14–16 rows (starter: 16 rows at 3.25 ft pitch), two ~14–16 ft seating banks, ~5–6 ft center aisle (starter: 5.5 ft), and side egress aisles (starter: 3 ft).
 - **AV bench placement:** Provisionally placed in the last seating row on the audience-left side of the center aisle, housing the **ProPresenter PC**, **Blackmagic Switcher**, **Camera Switcher (4-Input)**, **Live Streaming PC**, **Wireless Mic Receivers**, and **Yamaha TF1**. Front-rack, rear-foyer, entrance-hall, and all other device placements remain provisional until surveyed.
 

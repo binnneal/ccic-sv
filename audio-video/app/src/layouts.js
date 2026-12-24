@@ -1,4 +1,9 @@
-export const logicalCanvas = { width: 1920, height: 1440 };
+export const logicalCanvas = { width: 1840, height: 1000 };
+export const logicalCanvasTopToBottom = { width: 1920, height: 1120 };
+const LEGACY_LOGICAL_CANVASES = {
+  "left-to-right": [{ width: 1920, height: 1440 }],
+  "top-to-bottom": [{ width: 1440, height: 1920 }]
+};
 export const logicalFlowDirections = ["left-to-right", "top-to-bottom"];
 export const LOGICAL_LANES = [
   { id: "video", label: "Video" },
@@ -8,12 +13,12 @@ export const LOGICAL_LANES = [
 
 export function getLogicalNodeBox(entity, hostedCount = 0) {
   if (entity?.entityType === "device" && entity?.category === "converter") {
-    return { width: 30, height: 30 };
+    return { width: 32, height: 32 };
   }
   if (hostedCount > 0) {
-    return { width: 192, height: 64 + hostedCount * 54 };
+    return { width: 228, height: 74 + hostedCount * 66 };
   }
-  return { width: 192, height: 86 };
+  return { width: 228, height: 98 };
 }
 
 export function getLogicalUnitMap(devices) {
@@ -35,9 +40,29 @@ export function getLogicalCanvas(flowDirection = "left-to-right") {
   if (!logicalFlowDirections.includes(flowDirection)) {
     throw new Error(`Unsupported logical flow direction "${flowDirection}".`);
   }
-  return flowDirection === "top-to-bottom"
-    ? { width: logicalCanvas.height, height: logicalCanvas.width }
-    : logicalCanvas;
+  return flowDirection === "top-to-bottom" ? logicalCanvasTopToBottom : logicalCanvas;
+}
+
+export function transposeLogicalPositions(
+  positions,
+  fromDirection = "left-to-right",
+  toDirection = fromDirection === "left-to-right" ? "top-to-bottom" : "left-to-right"
+) {
+  if (!positions || typeof positions !== "object") return {};
+  if (fromDirection === toDirection) return structuredClone(positions);
+  const fromCanvas = getLogicalCanvas(fromDirection);
+  const toCanvas = getLogicalCanvas(toDirection);
+  const scaleX = toCanvas.width / fromCanvas.height;
+  const scaleY = toCanvas.height / fromCanvas.width;
+  return Object.fromEntries(
+    Object.entries(positions).map(([id, pos]) => [
+      id,
+      {
+        x: Math.round(pos.y * scaleX),
+        y: Math.round(pos.x * scaleY)
+      }
+    ])
+  );
 }
 
 function endpointDeviceId(endpoint) {
@@ -238,9 +263,8 @@ export function classifyLogicalLanes(devices, connections = []) {
   return new Map(entityList.map((entity) => [entity.id, laneByUnit.get(unitById.get(entity.id))]));
 }
 
-function logicalAxisPosition(rank, layerCount, axisLength) {
+function logicalAxisPosition(rank, layerCount, axisLength, margin = 124) {
   if (layerCount <= 1) return axisLength / 2;
-  const margin = 120;
   return margin + rank * (axisLength - margin * 2) / (layerCount - 1);
 }
 
@@ -252,6 +276,13 @@ export function createLogicalPositions(devices, connections = [], flowDirection 
   const entityList = devices.filter((device) => device && typeof device.id === "string");
   const unitById = getLogicalUnitMap(entityList);
   const topLevelUnits = entityList.filter((entity) => unitById.get(entity.id) === entity.id);
+  const hostedCounts = new Map();
+  for (const entity of entityList) {
+    const unitId = unitById.get(entity.id);
+    if (unitId && unitId !== entity.id) {
+      hostedCounts.set(unitId, (hostedCounts.get(unitId) ?? 0) + 1);
+    }
+  }
   const ranks = getLogicalRanks(entityList, connections);
   const edges = getSignalEdges(entityList, connections);
   const connectedUnitIds = new Set(edges.flatMap((edge) => [edge.from, edge.to]));
@@ -260,8 +291,13 @@ export function createLogicalPositions(devices, connections = [], flowDirection 
   const laneOrder = LOGICAL_LANES.map((lane) => lane.id);
   const activeLanes = laneOrder.filter((laneId) => topLevelUnits.some((entity) => laneById.get(entity.id) === laneId));
   const laneCount = Math.max(1, activeLanes.length);
-  const outerPad = 14;
-  const laneGap = 12;
+  const outerPad = 12;
+  const laneGap = 14;
+  const minGap = horizontal ? 126 : 250;
+  const maxSpacing = horizontal ? 142 : 268;
+  const flowMargin = horizontal ? 124 : 92;
+  const minCenter = horizontal ? 66 : 128;
+  const maxCenter = crossLength - minCenter;
   const byRank = new Map();
   const disconnectedUnits = [];
   for (const device of topLevelUnits) {
@@ -297,15 +333,29 @@ export function createLogicalPositions(devices, connections = [], flowDirection 
     byRank.get(bestRank).push(device);
   }
 
+  // Size each swimlane proportionally to its actual required cross-axis span (accounting for taller host cards)
   const laneWeights = new Map(activeLanes.map((laneId) => {
-    let maxInRank = 1;
+    let requiredSpan = horizontal ? 124 : 256;
     for (const rankDevices of byRank.values()) {
-      const count = rankDevices.filter((device) =>
+      const laneRankDevices = rankDevices.filter((device) =>
         laneById.get(device.id) === laneId && connectedUnitIds.has(device.id)
-      ).length;
-      if (count > maxInRank) maxInRank = count;
+      );
+      if (!laneRankDevices.length) continue;
+      let span;
+      if (laneRankDevices.length === 1) {
+        const box = getLogicalNodeBox(laneRankDevices[0], hostedCounts.get(laneRankDevices[0].id) ?? 0);
+        span = (horizontal ? box.height : box.width) + (horizontal ? 32 : 28);
+      } else {
+        const itemSpans = laneRankDevices.map((d) => {
+          const box = getLogicalNodeBox(d, hostedCounts.get(d.id) ?? 0);
+          return horizontal ? box.height : box.width;
+        });
+        const gapBetween = horizontal ? 28 : 22;
+        span = itemSpans.reduce((acc, s) => acc + s, 0) + gapBetween * (laneRankDevices.length - 1) + (horizontal ? 32 : 28);
+      }
+      if (span > requiredSpan) requiredSpan = span;
     }
-    return [laneId, maxInRank];
+    return [laneId, requiredSpan];
   }));
   const totalWeight = [...laneWeights.values()].reduce((sum, weight) => sum + weight, 0) || 1;
   const availableCross = crossLength - outerPad * 2 - laneGap * (laneCount - 1);
@@ -318,12 +368,9 @@ export function createLogicalPositions(devices, connections = [], flowDirection 
   }
 
   const positions = {};
-  const minCenter = 112;
-  const maxCenter = crossLength - 112;
-  const minGap = 200;
 
   for (const [rank, rankDevices] of byRank) {
-    const flowPosition = logicalAxisPosition(rank, layerCount, flowLength);
+    const flowPosition = Math.round(logicalAxisPosition(rank, layerCount, flowLength, flowMargin));
     const laneRankIndex = (device) => Math.max(0, activeLanes.indexOf(laneById.get(device.id)));
     const ordered = [...rankDevices].sort((a, b) => {
       const laneDiff = laneRankIndex(a) - laneRankIndex(b);
@@ -342,23 +389,38 @@ export function createLogicalPositions(devices, connections = [], flowDirection 
     for (const [laneId, laneDevices] of byLaneInRank) {
       const band = laneBounds.get(laneId) ?? { start: outerPad, end: crossLength - outerPad, mid: crossLength / 2 };
       const count = laneDevices.length;
-      const spacing = count > 1 ? Math.max(minGap, Math.min(220, (band.end - band.start - 110) / (count - 1))) : 0;
+      const cardSpan = horizontal ? 98 : 228;
+      const spacing = count > 1
+        ? Math.max(minGap, Math.min(maxSpacing, (band.end - band.start - cardSpan - 24) / (count - 1)))
+        : 0;
       laneDevices.forEach((device, index) => {
         const raw = band.mid + (index - (count - 1) / 2) * spacing;
         targets.push({ device, pos: Math.min(maxCenter, Math.max(minCenter, raw)) });
       });
     }
 
+    const requiredPairGap = (a, b) => {
+      const boxA = getLogicalNodeBox(a, hostedCounts.get(a.id) ?? 0);
+      const boxB = getLogicalNodeBox(b, hostedCounts.get(b.id) ?? 0);
+      const spanA = horizontal ? boxA.height : boxA.width;
+      const spanB = horizontal ? boxB.height : boxB.width;
+      const sameLane = laneById.get(a.id) === laneById.get(b.id);
+      const pad = sameLane ? (horizontal ? 24 : 20) : (horizontal ? 42 : 34);
+      return Math.max(minGap, (spanA + spanB) / 2 + pad);
+    };
+
     for (let i = 1; i < targets.length; i += 1) {
-      if (targets[i].pos - targets[i - 1].pos < minGap) {
-        targets[i].pos = targets[i - 1].pos + minGap;
+      const pairGap = requiredPairGap(targets[i - 1].device, targets[i].device);
+      if (targets[i].pos - targets[i - 1].pos < pairGap) {
+        targets[i].pos = targets[i - 1].pos + pairGap;
       }
     }
     if (targets.length && targets.at(-1).pos > maxCenter) {
       targets.at(-1).pos = maxCenter;
       for (let i = targets.length - 2; i >= 0; i -= 1) {
-        if (targets[i + 1].pos - targets[i].pos < minGap) {
-          targets[i].pos = targets[i + 1].pos - minGap;
+        const pairGap = requiredPairGap(targets[i].device, targets[i + 1].device);
+        if (targets[i + 1].pos - targets[i].pos < pairGap) {
+          targets[i].pos = targets[i + 1].pos - pairGap;
         }
       }
     }
@@ -389,12 +451,14 @@ export function validateLogicalLayout(layout, devices, siteId, connections = [])
   const flowDirection = layout.flowDirection ?? "left-to-right";
   const validFlowDirection = logicalFlowDirections.includes(flowDirection);
   if (!validFlowDirection) errors.push("/flowDirection: must be left-to-right or top-to-bottom");
-  const canvas = getLogicalCanvas(validFlowDirection ? flowDirection : "left-to-right");
+  const flowKey = validFlowDirection ? flowDirection : "left-to-right";
+  const canvas = getLogicalCanvas(flowKey);
+  const allowedCanvases = [canvas, ...(LEGACY_LOGICAL_CANVASES[flowKey] ?? [])];
   if (layout.siteId !== siteId) errors.push("/siteId: logical layout has a different site ID");
   if (!Number.isFinite(layout.canvas?.width) || layout.canvas.width <= 0 ||
       !Number.isFinite(layout.canvas?.height) || layout.canvas.height <= 0) {
     errors.push("/canvas: width and height must be positive numbers");
-  } else if (layout.canvas.width !== canvas.width || layout.canvas.height !== canvas.height) {
+  } else if (!allowedCanvases.some((c) => c.width === layout.canvas.width && c.height === layout.canvas.height)) {
     errors.push("/canvas: dimensions must match the selected flow direction");
   }
 
@@ -1199,4 +1263,109 @@ export function resolvePhysicalImmediateWiring(
     viaDeviceIds,
     links
   };
+}
+
+export function computeSignalTrace(
+  setup,
+  { deviceId = null, connectionId = null, direction = "upstream" } = {}
+) {
+  const edges = new Set();
+  const connections = setup?.connections ?? [];
+  if (!connections.length) return edges;
+
+  if (direction === "transport") {
+    if (!deviceId) return edges;
+    for (const connection of connections) {
+      if (connection.viaDeviceId === deviceId) edges.add(connection.id);
+    }
+    return edges;
+  }
+
+  const visited = new Set();
+  const queue = [];
+
+  if (connectionId && !deviceId) {
+    const selectedConnection = connections.find((item) => item.id === connectionId);
+    if (!selectedConnection) return edges;
+    edges.add(selectedConnection.id);
+    const seedId = endpointDeviceId(
+      direction === "upstream" ? selectedConnection.from : selectedConnection.to
+    );
+    if (seedId) {
+      visited.add(seedId);
+      queue.push(seedId);
+    }
+  } else if (deviceId) {
+    visited.add(deviceId);
+    queue.push(deviceId);
+    for (const endpoint of setup?.softwareEndpoints ?? []) {
+      if (endpoint.hostDeviceId === deviceId && !visited.has(endpoint.id)) {
+        visited.add(endpoint.id);
+        queue.push(endpoint.id);
+      }
+    }
+  } else {
+    return edges;
+  }
+
+  while (queue.length) {
+    const current = queue.shift();
+    for (const connection of connections) {
+      const from = endpointDeviceId(connection.from);
+      const to = endpointDeviceId(connection.to);
+      const follows = direction === "upstream" ? to === current : from === current;
+      if (!follows) continue;
+      edges.add(connection.id);
+      const next = direction === "upstream" ? from : to;
+      if (!visited.has(next)) {
+        visited.add(next);
+        queue.push(next);
+      }
+    }
+  }
+
+  return edges;
+}
+
+export function computeLogicalFitBounds({
+  visibleNodes = [],
+  flowDirection = "left-to-right",
+  includeLaneHeaderMargin = true,
+  laneHeaderMargin = 54,
+  edgeMidpoints = []
+} = {}) {
+  if (!visibleNodes.length) return null;
+  const horizontal = flowDirection === "left-to-right";
+  let minX = includeLaneHeaderMargin && horizontal ? -laneHeaderMargin : Infinity;
+  let maxX = -Infinity;
+  let minY = includeLaneHeaderMargin && !horizontal ? -laneHeaderMargin : Infinity;
+  let maxY = -Infinity;
+
+  for (const { entity, point, box } of visibleNodes) {
+    if (!point) continue;
+    const isConverter = entity?.category === "converter";
+    const halfW = isConverter ? 28 : (box?.width ?? 228) / 2 + 12;
+    const halfH = isConverter
+      ? 32
+      : horizontal
+        ? (box?.height ?? 98) / 2 + 18
+        : (box?.height ?? 98) / 2 + 14;
+    minX = Math.min(minX, point.x - halfW);
+    maxX = Math.max(maxX, point.x + halfW);
+    minY = Math.min(minY, point.y - halfH);
+    maxY = Math.max(maxY, point.y + halfH);
+  }
+
+  for (const midpoint of edgeMidpoints) {
+    if (!midpoint || !Number.isFinite(midpoint.x) || !Number.isFinite(midpoint.y)) continue;
+    minX = Math.min(minX, midpoint.x - 36);
+    maxX = Math.max(maxX, midpoint.x + 36);
+    minY = Math.min(minY, midpoint.y - 32);
+    maxY = Math.max(maxY, midpoint.y + 32);
+  }
+
+  if (!Number.isFinite(minX) || !Number.isFinite(maxX) || !Number.isFinite(minY) || !Number.isFinite(maxY)) {
+    return null;
+  }
+  return { minX, maxX, minY, maxY };
 }
