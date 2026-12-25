@@ -47,7 +47,7 @@ flowchart TD
     localDb[("Local SQLite (.local-comments.sqlite)")]
     pr["Config-Only PR Helper"]
     editor <--> localDb
-    editor -- "submit" --> pr
+    editor -->|"submit"| pr
   end
 
   repo -->|"push main"| ci
@@ -63,7 +63,7 @@ flowchart TD
 | Persona | Primary Mode | Core Use Cases | Related CUJs |
 | --- | --- | --- | --- |
 | **AV Volunteer / Operator** | Public Viewer (GitHub Pages) | Trace audio and video signal paths during service setup or troubleshooting; locate equipment on the sanctuary floor plan (with on-demand immediate wiring); inspect channel patches and notes; follow Sunday service runbooks, scene transitions, and setup/shutdown/troubleshooting SOPs (Phase 2). | [CUJ-1](cujs.md#cuj-1-trace-and-inspect-signal-paths), [CUJ-2](cujs.md#cuj-2-locate-equipment-on-the-floor-plan), [CUJ-8](cujs.md#cuj-8-execute-a-sunday-service-runbook-and-scene-transitions), [CUJ-9](cujs.md#cuj-9-run-a-setup-shutdown-or-troubleshooting-sop) |
-| **Technical Coworker / Reviewer** | Collaborative Comments Host (Cloudflare Workers + D1) | Review pinned fact-checking questions directly on Physical, Logical, and Device views without a GitHub account or login; unlock once with the team passcode to pin new comments (including zone-relative floor spots), reply on existing threads, edit text, or resolve verified items. | [CUJ-7B](cujs.md#cuj-7b-review-and-post-collaborative-map-comments-cloudflare-workers--d1) |
+| **Technical Coworker / Reviewer** | Collaborative Comments Host (Cloudflare Workers + D1) | Review pinned fact-checking questions directly on Physical, Logical, and Device views without a GitHub account or login; unlock once with the team passcode to pin new comments (including zone-relative floor spots), reply on existing threads, edit text, or resolve verified items. | [CUJ-7B](cujs.md#cuj-7b-view-pin-reply-and-resolve-collaborative-map-comments) |
 | **AV System Maintainer** | Local Editor | Maintain physical inventory and ports (individually or in opt-in batch edit); update physical zones (including exterior zones), passive room/stage objects (e.g., Piano, Drum Set), and device placements; adjust logical DAG layout; author validated Roles, Scenes, Transitions, SOPs, and Runbooks (Phase 2); preview comments locally; save locally and submit validated config-only PRs. | [CUJ-3](cujs.md#cuj-3-browse-filter-and-batch-edit-device-inventory), [CUJ-4](cujs.md#cuj-4-create-duplicate-edit-rename-or-remove-devices-and-ports), [CUJ-5](cujs.md#cuj-5-maintain-physical-zones-passive-objects-and-placements), [CUJ-6](cujs.md#cuj-6-arrange-and-persist-logical-signal-flow-layout), [CUJ-7](cujs.md#cuj-7-save-locally-review-diff-and-submit-a-config-only-pr), [CUJ-10](cujs.md#cuj-10-author-validate-and-submit-sops-scenes-and-runbooks) |
 | **PR Reviewer / CI** | GitHub Actions & PRs | Automatically validate JSON Schema, cross-references, layout containment, and DAG flow on every pull request; review clean, config-only JSON diffs before merging to `main` and deploying to GitHub Pages. | [Data Model & Validation](data-model.md#6-validation-atomicity-and-ci-contract), [CUJ-7](cujs.md#cuj-7-save-locally-review-diff-and-submit-a-config-only-pr) |
 
@@ -113,5 +113,6 @@ flowchart TD
 - **[Critical User Journeys (CUJs)](cujs.md)** — End-to-end user workflows, guardrails, and acceptance criteria.
 - **[Operations, SOPs & Scene Transitions](operations-spec.md)** — Phase 2 domain requirements for Roles, Scenes, Transitions, SOPs, Runbooks, and Phase 3A/3B roadmap.
 - **[Detailed UI Specification](ui-spec.md)** — Layout, navigation, canvas gestures, view behaviors, inspector, and editing flows.
-- **[Data Model & Validation Contract](data-model.md)** — Canonical file split, entity schemas, layout coordinate systems, validation rules, and CI gates.
+- **[Data Model & Validation Contract](data-model.md)** — Canonical file split, entity schemas, layout coordinate systems, validation rules, D1 comments schema, and CI gates.
+- **[Comments Worker Architecture & Setup](../worker/README.md)** — Cloudflare Workers + D1 backend, static-asset proxy mode, secrets, and local SQLite dev parity.
 - **[CCIC-SV Site Baseline](../configuration/site-baseline.md)** — Venue-specific starter inventory, provisional room dimensions, baseline signal routes, starter operational scenarios, and pending on-site confirmations.
