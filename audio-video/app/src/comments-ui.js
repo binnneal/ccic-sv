@@ -96,8 +96,6 @@ export function createCommentsController(host) {
     editingThreadText: "",
     replyDrafts: {}, // { [threadId]: string }
     replySubmittingId: null,
-    confirmDeleteThreadId: null,
-    confirmDeleteReplyId: null,
 
     notice: "",
     historicalLoading: false,
@@ -187,8 +185,6 @@ export function createCommentsController(host) {
 
   function selectThreadFromView(thread, resolved) {
     cState.activeThreadId = thread.id;
-    cState.confirmDeleteThreadId = null;
-    cState.confirmDeleteReplyId = null;
     cState.drawerOpen = true;
     if (
       (cState.filter === "open" && thread.status === "resolved") ||
@@ -203,8 +199,6 @@ export function createCommentsController(host) {
 
   function selectThreadFromDrawer(thread, resolution, { refocusMap = true } = {}) {
     cState.activeThreadId = thread.id;
-    cState.confirmDeleteThreadId = null;
-    cState.confirmDeleteReplyId = null;
     setUrlThreadParam(thread.id);
     requestDrawerScroll({ type: "thread", threadId: thread.id, align: "ensure", pulse: false });
     if (refocusMap && resolution.resolved && resolution.view !== "general") {
@@ -543,39 +537,6 @@ export function createCommentsController(host) {
       host.onFeedbackChanged();
     } catch (err) {
       cState.threadsError = err?.message || "Could not update comment.";
-      if (err?.status === 401) cState.unlockPromptOpen = true;
-      renderDrawer();
-    }
-  }
-
-  async function deleteThread(threadId) {
-    try {
-      await apiFetch(`/api/comments/threads/${threadId}`, { method: "DELETE" });
-      cState.threads = cState.threads.filter((t) => t.id !== threadId);
-      if (cState.activeThreadId === threadId) {
-        cState.activeThreadId = null;
-        setUrlThreadParam(null);
-      }
-      cState.confirmDeleteThreadId = null;
-      host.onFeedbackChanged();
-    } catch (err) {
-      cState.threadsError = err?.message || "Could not delete comment.";
-      if (err?.status === 401) cState.unlockPromptOpen = true;
-      renderDrawer();
-    }
-  }
-
-  async function deleteReply(threadId, replyId) {
-    try {
-      await apiFetch(`/api/comments/replies/${replyId}`, { method: "DELETE" });
-      const thread = cState.threads.find((t) => t.id === threadId);
-      if (thread) {
-        thread.replies = (thread.replies ?? []).filter((r) => r.id !== replyId);
-      }
-      cState.confirmDeleteReplyId = null;
-      renderDrawer();
-    } catch (err) {
-      cState.threadsError = err?.message || "Could not delete reply.";
       if (err?.status === 401) cState.unlockPromptOpen = true;
       renderDrawer();
     }
@@ -1067,34 +1028,6 @@ export function createCommentsController(host) {
         });
       });
       rowActions.append(editBtn);
-
-      if (cState.confirmDeleteThreadId === thread.id) {
-        const confirmDel = el("button", "text-button danger-text", "Confirm delete");
-        confirmDel.type = "button";
-        confirmDel.addEventListener("click", (e) => {
-          e.stopPropagation();
-          requireUnlocked(() => void deleteThread(thread.id));
-        });
-        const cancelDel = el("button", "text-button", "Cancel");
-        cancelDel.type = "button";
-        cancelDel.addEventListener("click", (e) => {
-          e.stopPropagation();
-          cState.confirmDeleteThreadId = null;
-          renderDrawer();
-        });
-        rowActions.append(confirmDel, cancelDel);
-      } else {
-        const delBtn = el("button", "text-button danger-text", "Delete");
-        delBtn.type = "button";
-        delBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          requireUnlocked(() => {
-            cState.confirmDeleteThreadId = thread.id;
-            renderDrawer();
-          });
-        });
-        rowActions.append(delBtn);
-      }
     }
     card.append(rowActions);
 
@@ -1110,29 +1043,6 @@ export function createCommentsController(host) {
           el("strong", "", reply.author),
           el("small", "", formatShortDate(reply.createdAt))
         );
-        if (cState.unlocked) {
-          if (cState.confirmDeleteReplyId === reply.id) {
-            const cDel = el("button", "text-button danger-text", "Confirm");
-            cDel.type = "button";
-            cDel.addEventListener("click", () => void deleteReply(thread.id, reply.id));
-            const kDel = el("button", "text-button", "Cancel");
-            kDel.type = "button";
-            kDel.addEventListener("click", () => {
-              cState.confirmDeleteReplyId = null;
-              renderDrawer();
-            });
-            rHead.append(cDel, kDel);
-          } else {
-            const rDel = el("button", "text-button danger-text", "×");
-            rDel.type = "button";
-            rDel.title = "Delete reply";
-            rDel.addEventListener("click", () => {
-              cState.confirmDeleteReplyId = reply.id;
-              renderDrawer();
-            });
-            rHead.append(rDel);
-          }
-        }
         rItem.append(rHead, el("p", "feedback-item-text", reply.body));
         repliesBox.append(rItem);
       }

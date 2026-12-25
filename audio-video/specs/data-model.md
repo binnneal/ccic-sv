@@ -195,4 +195,4 @@ Collaborative review threads live in Cloudflare D1 (`audio-video/worker/schema.s
 - **API & Auth contract (`/api/comments/*`):**
   - Public read-only: `GET /api/comments/summary`, `GET /api/comments/threads`, `GET /api/comments/auth/session`.
   - Passcode unlock / logout: `POST /api/comments/auth/unlock` (constant-time SHA-256 + `timingSafeEqual`, rate-limited, issues HMAC-SHA256 `HttpOnly` cookie with 7-day `exp` + Synchronizer CSRF claim), `POST /api/comments/auth/logout`.
-  - Authenticated writes (require valid `HttpOnly` session cookie + matching `X-CSRF-Token` header + same-origin check): `POST /api/comments/threads`, `PATCH /api/comments/threads/:id`, `DELETE /api/comments/threads/:id`, `POST /api/comments/threads/:id/replies`, `PATCH /api/comments/replies/:id`, `DELETE /api/comments/replies/:id`.
+  - Authenticated writes (require valid `HttpOnly` session cookie + matching `X-CSRF-Token` header + same-origin check): `POST /api/comments/threads`, `PATCH /api/comments/threads/:id`, `POST /api/comments/threads/:id/replies`, `PATCH /api/comments/replies/:id` (`DELETE` is intentionally disabled and returns `405`).

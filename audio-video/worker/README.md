@@ -5,7 +5,7 @@ This Worker powers **Comment & Comment-Viewing Mode** for the CCIC-SV Audio & Vi
 - **Normal browsing** remains on GitHub Pages (`https://binnneal.github.io/ccic-sv/`).
 - **Comment viewing & posting** runs on this Worker (`https://ccic-sv-comments.ccic-sv.workers.dev`), serving both the built Vite bundle (from `ASSETS` when deployed with Wrangler, or streamed with edge caching from `GITHUB_PAGES_URL` so GitHub Pages and the Comments host never drift) and `/api/comments/*` on the same origin so `HttpOnly; SameSite=Lax; Secure` session cookies work reliably across Chrome, Safari, iOS, and WeChat.
 - **Viewing comments requires no passcode.**
-- **Posting, replying, editing, deleting, and resolving** require unlocking once with the shared `TEAM_PASSCODE` secret.
+- **Posting, replying, editing, and resolving** require unlocking once with the shared `TEAM_PASSCODE` secret (`DELETE` is disabled until dedicated admin auth is introduced).
 
 ## One-Time Cloudflare Setup
 

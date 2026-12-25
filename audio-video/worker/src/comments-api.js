@@ -13,7 +13,7 @@ const VALID_STATUSES = new Set(["open", "resolved"]);
 const SAFE_ID_RE = /^[a-zA-Z0-9._-]{1,80}$/;
 const COMMIT_SHA_RE = /^[0-9a-f]{7,40}$/i;
 const CONFIG_HASH_RE = /^[0-9a-f]{6,64}$/i;
-const ALLOWED_METHODS = new Set(["GET", "POST", "PATCH", "DELETE", "OPTIONS"]);
+const ALLOWED_METHODS = new Set(["GET", "POST", "PATCH", "OPTIONS"]);
 
 const MAX_JSON_BYTES = 16 * 1024;
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days (finite session expiration)
@@ -509,7 +509,7 @@ export async function handleCommentsApi(request, env, options = {}) {
   const method = request.method.toUpperCase();
 
   if (!ALLOWED_METHODS.has(method)) {
-    return jsonResponse(405, { error: "Method not allowed." }, { Allow: "GET, POST, PATCH, DELETE, OPTIONS" });
+    return jsonResponse(405, { error: "Method not allowed." }, { Allow: "GET, POST, PATCH, OPTIONS" });
   }
 
   if (method === "OPTIONS") {
@@ -667,7 +667,7 @@ export async function handleCommentsApi(request, env, options = {}) {
       return jsonResponse(201, { thread: mapThreadRow(inserted, []) });
     }
 
-    // 7. Thread Detail / Update / Delete / Replies
+    // 7. Thread Update / Replies (deletion intentionally disabled until admin auth is defined)
     const threadMatch = pathname.match(/^\/api\/comments\/threads\/([1-9][0-9]{0,8})(?:\/(replies))?$/);
     if (threadMatch) {
       const threadId = Number(threadMatch[1]);
@@ -750,20 +750,9 @@ export async function handleCommentsApi(request, env, options = {}) {
         console.log(JSON.stringify({ event: "comment_thread_updated", threadId, status: nextStatus }));
         return jsonResponse(200, { thread: mapThreadRow(updated, replyRows) });
       }
-
-      if (!isRepliesSub && method === "DELETE") {
-        const auth = await requireAuthenticatedWrite(request, env, nowMs);
-        if (auth.errorResponse) return auth.errorResponse;
-        const existing = await env.DB.prepare("SELECT id FROM threads WHERE id = ?").bind(threadId).first();
-        if (!existing) return jsonResponse(404, { error: "Comment thread not found." });
-        await env.DB.prepare("DELETE FROM replies WHERE thread_id = ?").bind(threadId).run();
-        await env.DB.prepare("DELETE FROM threads WHERE id = ?").bind(threadId).run();
-        console.log(JSON.stringify({ event: "comment_thread_deleted", threadId }));
-        return jsonResponse(200, { deleted: true, id: threadId });
-      }
     }
 
-    // 8. Reply Update / Delete
+    // 8. Reply Update
     const replyMatch = pathname.match(/^\/api\/comments\/replies\/([1-9][0-9]{0,8})$/);
     if (replyMatch) {
       const replyId = Number(replyMatch[1]);
@@ -791,14 +780,6 @@ export async function handleCommentsApi(request, env, options = {}) {
             updatedAt: updated.updated_at
           }
         });
-      }
-      if (method === "DELETE") {
-        const auth = await requireAuthenticatedWrite(request, env, nowMs);
-        if (auth.errorResponse) return auth.errorResponse;
-        const existing = await env.DB.prepare("SELECT id FROM replies WHERE id = ?").bind(replyId).first();
-        if (!existing) return jsonResponse(404, { error: "Reply not found." });
-        await env.DB.prepare("DELETE FROM replies WHERE id = ?").bind(replyId).run();
-        return jsonResponse(200, { deleted: true, id: replyId });
       }
     }
 

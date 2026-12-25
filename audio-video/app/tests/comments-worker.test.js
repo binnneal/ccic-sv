@@ -242,7 +242,7 @@ test("comments API enforces passcode, HttpOnly __Host- cookie, CSRF token, rate 
   assert.equal(expiredRes.status, 401);
 });
 
-test("comments API supports full thread CRUD, replies, resolve/reopen, cascade delete, and anchor rules", async () => {
+test("comments API supports create, reply, edit, resolve/reopen, anchor rules, and disables DELETE", async () => {
   const env = createTestEnv();
   const unlock = await handleCommentsApi(
     new Request(`${HOST}/api/comments/auth/unlock`, {
@@ -358,18 +358,23 @@ test("comments API supports full thread CRUD, replies, resolve/reopen, cascade d
   const sumRes = await handleCommentsApi(new Request(`${HOST}/api/comments/summary`), env);
   assert.deepEqual(await sumRes.json(), { openCount: 1, totalCount: 2 });
 
-  // Delete reply, then delete thread #1
+  // DELETE is disabled on both replies and threads (returns 405 and preserves data)
   const delReply = await handleCommentsApi(
     new Request(`${HOST}/api/comments/replies/${reply.id}`, { method: "DELETE", headers: authHeaders }),
     env
   );
-  assert.equal(delReply.status, 200);
+  assert.equal(delReply.status, 405);
 
   const delThread = await handleCommentsApi(
     new Request(`${HOST}/api/comments/threads/1`, { method: "DELETE", headers: authHeaders }),
     env
   );
-  assert.equal(delThread.status, 200);
+  assert.equal(delThread.status, 405);
+
+  const afterDelCheck = await handleCommentsApi(new Request(`${HOST}/api/comments/threads`), env);
+  const { threads: remaining } = await afterDelCheck.json();
+  assert.equal(remaining.length, 2);
+  assert.equal(remaining[0].replies.length, 1);
 
   // Logout clears cookie
   const logoutRes = await handleCommentsApi(
