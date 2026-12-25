@@ -31,9 +31,13 @@ The local server reads the token from its environment; the browser never receive
 
 The local Vite editor API is development-only. A built or hosted static site is read-only; it can display the committed configuration but cannot save edits.
 
-## GitHub Pages deployment
+## GitHub Pages & Collaborative Comments Host
 
-The workflow in `.github/workflows/deploy-pages.yml` runs tests and configuration validation, builds the static viewer, and deploys it when changes reach `main`. Pull requests run the checks and build without deploying. In the repository's **Settings → Pages**, set **Build and deployment → Source** to **GitHub Actions**. If a run failed before enabling Pages, go to **Actions → Validate and deploy CCIC-SV wiring viewer → Run workflow**, select `main`, and start it again. The project site URL is <https://binnneal.github.io/ccic-sv/> after the first successful deployment. The hosted viewer is read-only; configuration edits and PR submission require the local editor.
+The workflow in `.github/workflows/deploy-pages.yml` runs tests and configuration validation, builds the static viewer, and deploys it when changes reach `main`. Pull requests run the checks and build without deploying. In the repository's **Settings → Pages**, set **Build and deployment → Source** to **GitHub Actions**. If a run failed before enabling Pages, go to **Actions → Validate and deploy CCIC-SV wiring viewer → Run workflow**, select `main`, and start it again. The project site URL is <https://binnneal.github.io/ccic-sv/>. The hosted viewer is read-only; configuration edits and PR submission require the local editor.
+
+For asynchronous team fact-checking, clicking **💬 Comments ↗** in the header hands off to the **Cloudflare Workers + D1** comments host (<https://ccic-sv-comments.ccic-sv.workers.dev>; see [worker/README.md](../worker/README.md)). The Worker proxies the latest GitHub Pages static bundle with strict CSP alongside `/api/comments/*` on the same origin. Viewing threads and pins requires no passcode; posting, replying, editing, and resolving require unlocking once with the shared `TEAM_PASSCODE` secret (`DELETE` is disabled with `405`). Clicking **Comments** or **×** returns directly to GitHub Pages.
+
+In local development (`npm run dev`), the Vite server also exposes `/api/comments/*` over loopback backed by a gitignored local SQLite database (`.local-comments.sqlite` via `node:sqlite`). Set `CCIC_DEV_PASSCODE` in your shell before running `npm run dev` to test posting locally with a chosen passcode (otherwise an ephemeral dev passcode is printed to the terminal).
 
 The setup, logical positions, and physical zones/passive objects/placements are kept separately in `../configuration/ccic-sv-setup.json`, `../configuration/logical-layout.json`, and `../configuration/physical-layout.json`.
 

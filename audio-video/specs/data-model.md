@@ -27,12 +27,15 @@ flowchart TD
   physical["physical-layout.json"]
   ops["operations.json (Phase 2)"]
   opsSchema["operations.schema.json"]
+  d1[("Cloudflare D1 (threads · replies)")]
 
-  setupSchema -. "validates" .-> setup
-  logical -- "entity IDs" --> setup
-  physical -- "physical IDs" --> setup
-  ops -- "entity/port/conn IDs" --> setup
-  opsSchema -. "validates" .-> ops
+  setupSchema -.->|"validates"| setup
+  logical -->|"entity IDs"| setup
+  physical -->|"physical IDs"| setup
+  ops -->|"entity/port/conn IDs"| setup
+  opsSchema -.->|"validates"| ops
+  d1 -.->|"resilient anchors + commit SHA"| setup
+  d1 -.->|"placements & zone spots"| physical
 ```
 
 ---
@@ -171,10 +174,13 @@ Validation runs via CLI (`npm run validate` in `audio-video/app/`), in CI, on UI
 - **Device ID rename:** Atomically updates the device's `id`, all matching `connections[].from` / `connections[].to` / `connections[].viaDeviceId`, `softwareEndpoints[].hostDeviceId`, `views[].highlightDeviceIds`, `logical-layout.json` `positions`, all matching `deviceId` entries in `physical-layout.json` `placements[]`, and *(Phase 2)* all matching `entityId` / `primaryEntityIds` / `entityIds` references in `operations.json`.
 - **Safe delete *(Phase 2 extension)*:** Deleting a device, port, or connection must also check and display dependent Scenes, Transitions, and SOPs in `operations.json` before confirmation.
 
-### 6.3 CI & GitHub Pages Deployment
-- Workflow: [.github/workflows/deploy-pages.yml](../../.github/workflows/deploy-pages.yml)
-- **On pull requests to `main`:** Installs dependencies, runs unit tests (`npm test`), runs configuration validation (`npm run validate`), and verifies static build (`npm run build`) without deploying.
-- **On pushes to `main` (or manual `workflow_dispatch`):** Runs the full validation/test/build pipeline and deploys `audio-video/app/dist` to **GitHub Pages** (<https://binnneal.github.io/ccic-sv/>).
+### 6.3 CI, GitHub Pages & Comments Worker Deployment
+- **Static viewer workflow:** [.github/workflows/deploy-pages.yml](../../.github/workflows/deploy-pages.yml)
+  - **On pull requests to `main`:** Installs dependencies, runs unit tests (`npm test`), runs configuration validation (`npm run validate`), and verifies static build (`npm run build`) without deploying.
+  - **On pushes to `main` (or manual `workflow_dispatch`):** Runs the full validation/test/build pipeline and deploys `audio-video/app/dist` to **GitHub Pages** (<https://binnneal.github.io/ccic-sv/>).
+- **Comments Worker (`ccic-sv-comments`):** [audio-video/worker/](../worker/README.md) & [.github/workflows/deploy-comments-worker.yml](../../.github/workflows/deploy-comments-worker.yml)
+  - Deployed to <https://ccic-sv-comments.ccic-sv.workers.dev> bound to Cloudflare D1 (`ccic-sv-comments`), with `TEAM_PASSCODE` and `SESSION_SECRET` stored exclusively as encrypted Cloudflare Worker secrets and Workers Preview URLs disabled.
+  - When serving frontend assets without a bundled `ASSETS` override, `worker.js` streams and edge-caches the latest static build directly from `GITHUB_PAGES_URL` with strict security headers (CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`), keeping GitHub Pages and the Comments Host automatically in sync on every `main` deployment. Worker backend changes (`audio-video/worker/src/*`) deploy via Wrangler or Cloudflare API.
 
 ---
 
@@ -196,3 +202,4 @@ Collaborative review threads live in Cloudflare D1 (`audio-video/worker/schema.s
   - Public read-only: `GET /api/comments/summary`, `GET /api/comments/threads`, `GET /api/comments/auth/session`.
   - Passcode unlock / logout: `POST /api/comments/auth/unlock` (constant-time SHA-256 + `timingSafeEqual`, rate-limited, issues HMAC-SHA256 `HttpOnly` cookie with 7-day `exp` + Synchronizer CSRF claim), `POST /api/comments/auth/logout`.
   - Authenticated writes (require valid `HttpOnly` session cookie + matching `X-CSRF-Token` header + same-origin check): `POST /api/comments/threads`, `PATCH /api/comments/threads/:id`, `POST /api/comments/threads/:id/replies`, `PATCH /api/comments/replies/:id` (`DELETE` is intentionally disabled and returns `405`).
+- **Local development parity:** In `npm run dev` (`audio-video/app/vite.config.js`), the exact same `handleCommentsApi()` handler runs over loopback against a gitignored local SQLite file (`audio-video/app/.local-comments.sqlite` via `node:sqlite`, configured via `CCIC_DEV_PASSCODE`), enabling offline testing and local comment preview before syncing or posting live.

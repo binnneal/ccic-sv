@@ -22,7 +22,7 @@ Operational capabilities are explicitly phased so each milestone delivers immedi
 
 | Phase | Capability | Mode & Boundary |
 | --- | --- | --- |
-| **Phase 1** *(Complete)* | Static topology, Physical & Logical maps, Device inventory, local config editor, config-only PRs. | Static GitHub Pages viewer + loopback local editor. |
+| **Phase 1** *(Live · Fact-Checking)* | Static topology, Physical & Logical maps, Device inventory, local config editor, config-only PRs, and live collaborative map comments. | Static GitHub Pages viewer + Cloudflare Workers/D1 comments host + loopback local editor. |
 | **Phase 2** *(This spec)* | **Human-executed SOPs, Scenes, Scene Transitions, and Sunday Service Runbooks** stored in `operations.json`, cross-validated against `ccic-sv-setup.json`. | Zero-backend static viewer (ephemeral browser checklist progress) + Local Editor authoring & config-only PRs. |
 | **Phase 3A** *(Future)* | **Read-only live audit & GitHub sync:** Locally query installed hardware/software (e.g., Yamaha TF1, OBS Studio, ProPresenter, Blackmagic Videohub) to audit actual scenes, channel patches, and routes against committed config, surface drift, and generate validated config-only PR proposals to GitHub. | Loopback/local-network **read-only** audit only; **never** writes or triggers live changes on equipment. |
 | **Phase 3B** *(Future)* | **Live show control:** Optional, explicitly gated cue triggering or preset recall built on top of audited Phase 3A bindings. | Strictly opt-in local control; never exposed from the public GitHub Pages viewer. |
