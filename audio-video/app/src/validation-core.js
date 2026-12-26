@@ -127,3 +127,87 @@ function validatePortIds(ports, path, errors) {
     portIds.add(port.id);
   }
 }
+
+export function validateTf1PatchData(patch, schema, setup) {
+  const ajv = new Ajv2020({ allErrors: true, strict: false });
+  const validateSchema = ajv.compile(schema);
+  const errors = [];
+
+  if (!validateSchema(patch)) {
+    errors.push(...formatAjvErrors(validateSchema.errors));
+    return errors;
+  }
+
+  const entityById = new Map([
+    ...(setup?.devices ?? []).map((device) => [device.id, device]),
+    ...(setup?.softwareEndpoints ?? []).map((endpoint) => [endpoint.id, endpoint])
+  ]);
+  const mixer = (setup?.devices ?? []).find((device) => device.id === patch.deviceId);
+  if (!mixer) {
+    errors.push(`/deviceId: unknown physical device "${patch.deviceId}"`);
+    return errors;
+  }
+  if (!entityById.has(patch.stageBox.deviceId)) {
+    errors.push(`/stageBox/deviceId: unknown entity "${patch.stageBox.deviceId}"`);
+  }
+  if (patch.danteObs?.deviceId && !entityById.has(patch.danteObs.deviceId)) {
+    errors.push(`/danteObs/deviceId: unknown entity "${patch.danteObs.deviceId}"`);
+  }
+
+  const mixerPortById = new Map((mixer.ports ?? []).map((port) => [port.id, port]));
+  const seenPortIds = new Set();
+
+  const checkStereoPairs = (rows, section) => {
+    const pairMap = new Map();
+    for (const [index, row] of rows.entries()) {
+      if (!row.stereoPair) continue;
+      const { id, position } = row.stereoPair;
+      if (!pairMap.has(id)) pairMap.set(id, []);
+      pairMap.get(id).push({ index, position });
+    }
+    for (const [pairId, members] of pairMap.entries()) {
+      const positions = members.map((m) => m.position).sort().join(",");
+      if (members.length !== 2 || positions !== "end,start") {
+        errors.push(`/${section}/stereoPair/${pairId}: stereo pair must contain exactly one start and one end channel`);
+      }
+    }
+  };
+
+  for (const [index, row] of patch.inputs.entries()) {
+    if (seenPortIds.has(row.portId)) {
+      errors.push(`/inputs/${index}/portId: duplicate portId "${row.portId}"`);
+    }
+    seenPortIds.add(row.portId);
+    const port = mixerPortById.get(row.portId);
+    if (!port) {
+      errors.push(`/inputs/${index}/portId: unknown ${patch.deviceId} port "${row.portId}"`);
+    } else if (port.direction !== "input" && port.direction !== "bidirectional") {
+      errors.push(`/inputs/${index}/portId: port "${row.portId}" is not an input port`);
+    }
+    if (row.source?.entityId && !entityById.has(row.source.entityId)) {
+      errors.push(`/inputs/${index}/source/entityId: unknown entity "${row.source.entityId}"`);
+    }
+  }
+  checkStereoPairs(patch.inputs, "inputs");
+
+  for (const [index, row] of patch.outputs.entries()) {
+    if (seenPortIds.has(row.portId)) {
+      errors.push(`/outputs/${index}/portId: duplicate portId "${row.portId}"`);
+    }
+    seenPortIds.add(row.portId);
+    const port = mixerPortById.get(row.portId);
+    if (!port) {
+      errors.push(`/outputs/${index}/portId: unknown ${patch.deviceId} port "${row.portId}"`);
+    } else if (port.direction !== "output" && port.direction !== "bidirectional") {
+      errors.push(`/outputs/${index}/portId: port "${row.portId}" is not an output port`);
+    }
+    for (const [destIndex, dest] of (row.destinations ?? []).entries()) {
+      if (dest.entityId && !entityById.has(dest.entityId)) {
+        errors.push(`/outputs/${index}/destinations/${destIndex}/entityId: unknown entity "${dest.entityId}"`);
+      }
+    }
+  }
+  checkStereoPairs(patch.outputs, "outputs");
+
+  return errors;
+}

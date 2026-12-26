@@ -13,8 +13,10 @@ All maintained configuration lives in `audio-video/configuration/` and separates
 | `ccic-sv-setup.json` | Canonical site metadata, physical device groups, software/service endpoints, ports, signal connections, filter view presets, and optional ingestion provenance. | Yes |
 | `logical-layout.json` | Logical DAG flow direction, diagram canvas size, and per-entity `(x, y)` positions. | Yes |
 | `physical-layout.json` | Provisional room dimensions, coordinate metadata, assumptions, nested physical zones, optional passive room/stage objects (e.g., Piano, Drum Set), seating/aisle visuals, and physical device placements. | Yes |
+| `tf1-patch.json` | Yamaha TF1 channel-by-channel Input (34) and Output (29) patch sheet joined with Dante StageBox (`Y002-aStageBox1`) and OBS Studio routing (`Scene "A07 chinese s"`). | No *(dedicated mixer patch file)* |
 | `operations.json` *(Phase 2)* | Operator roles, service scenarios/scenes (key states & active signal paths), ordered scene transitions, standalone SOP checklists, and Sunday service runbooks. | Yes *(Phase 2)* |
 | `setup.schema.json` | JSON Schema 2020-12 structural definition for `ccic-sv-setup.json`. | No (schema change is a code/spec PR) |
+| `tf1-patch.schema.json` | JSON Schema 2020-12 structural definition for `tf1-patch.json`. | No (schema change is a code/spec PR) |
 | `operations.schema.json` *(Phase 2)* | JSON Schema 2020-12 structural definition for `operations.json`. | No (schema change is a code/spec PR) |
 
 ### Configuration & Cross-Reference Architecture

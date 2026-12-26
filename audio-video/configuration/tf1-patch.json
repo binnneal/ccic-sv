@@ -1,0 +1,838 @@
+{
+  "schemaVersion": "1.0.0",
+  "deviceId": "yamaha_tf1",
+  "danteDevice": "Y000-aTF1",
+  "scene": "A07 chinese s",
+  "clockLeader": true,
+  "stageBox": {
+    "deviceId": "yamaha_tio",
+    "danteDevice": "Y002-aStageBox1",
+    "model": "Yamaha Tio1608-D",
+    "inputCapacity": 16,
+    "outputCapacity": 8,
+    "spareInputs": "IN 09–16"
+  },
+  "danteObs": {
+    "deviceId": "obs_studio",
+    "danteHost": "DESKTOP-NDK9AQJ",
+    "driver": "Dante Via (x64)",
+    "unpatchedChannels": ["OBS Studio:3", "OBS Studio:4"]
+  },
+  "inputs": [
+    {
+      "ch": "CH 1",
+      "portId": "ch_1",
+      "icon": "laptop",
+      "name": "PC L",
+      "color": "yellow",
+      "stereoPair": { "id": "ch_1_2", "position": "start" },
+      "inputSelect": { "mode": "usb", "inputLabel": "1", "usbLabel": "1", "slotLabel": "1" },
+      "phantom48v": null,
+      "hpf": true,
+      "source": { "kind": "usb", "label": "USB 1", "peerLabel": "Live Streaming PC", "entityId": "obs_pc" }
+    },
+    {
+      "ch": "CH 2",
+      "portId": "ch_2",
+      "icon": "laptop",
+      "name": "PC R",
+      "color": "yellow",
+      "stereoPair": { "id": "ch_1_2", "position": "end" },
+      "inputSelect": { "mode": "usb", "inputLabel": "2", "usbLabel": "2", "slotLabel": "2" },
+      "phantom48v": null,
+      "hpf": true,
+      "source": { "kind": "usb", "label": "USB 2", "peerLabel": "Live Streaming PC", "entityId": "obs_pc" }
+    },
+    {
+      "ch": "CH 3",
+      "portId": "ch_3",
+      "icon": "mic",
+      "name": "Vox 3",
+      "color": "blue",
+      "inputSelect": { "mode": "slot", "inputLabel": "3", "usbLabel": "3", "slotLabel": "3" },
+      "phantom48v": false,
+      "hpf": true
+    },
+    {
+      "ch": "CH 4",
+      "portId": "ch_4",
+      "icon": "mic",
+      "name": "Vox 4",
+      "color": "blue",
+      "inputSelect": { "mode": "slot", "inputLabel": "4", "usbLabel": "4", "slotLabel": "4" },
+      "phantom48v": false,
+      "hpf": true
+    },
+    {
+      "ch": "CH 5",
+      "portId": "ch_5",
+      "icon": "acoustic_guitar",
+      "name": "Acc 1",
+      "color": "green",
+      "inputSelect": { "mode": "slot", "inputLabel": "5", "usbLabel": "5", "slotLabel": "5" },
+      "phantom48v": false,
+      "hpf": true
+    },
+    {
+      "ch": "CH 6",
+      "portId": "ch_6",
+      "icon": "acoustic_guitar",
+      "name": "Acc 2",
+      "color": "green",
+      "inputSelect": { "mode": "slot", "inputLabel": "6", "usbLabel": "6", "slotLabel": "6" },
+      "phantom48v": false,
+      "hpf": true
+    },
+    {
+      "ch": "CH 7",
+      "portId": "ch_7",
+      "icon": "keyboard",
+      "name": "Keys L",
+      "color": "yellow",
+      "stereoPair": { "id": "ch_7_8", "position": "start" },
+      "inputSelect": { "mode": "slot", "inputLabel": "7", "usbLabel": "7", "slotLabel": "7" },
+      "phantom48v": false,
+      "hpf": true
+    },
+    {
+      "ch": "CH 8",
+      "portId": "ch_8",
+      "icon": "keyboard",
+      "name": "Keys R",
+      "color": "yellow",
+      "stereoPair": { "id": "ch_7_8", "position": "end" },
+      "inputSelect": { "mode": "slot", "inputLabel": "8", "usbLabel": "8", "slotLabel": "8" },
+      "phantom48v": false,
+      "hpf": true
+    },
+    {
+      "ch": "CH 9",
+      "portId": "ch_9",
+      "icon": "mic",
+      "name": "MC 1",
+      "color": "pink",
+      "inputSelect": { "mode": "slot", "inputLabel": "9", "usbLabel": "9", "slotLabel": "9" },
+      "phantom48v": false,
+      "hpf": true
+    },
+    {
+      "ch": "CH 10",
+      "portId": "ch_10",
+      "icon": "mic",
+      "name": "TLK BK",
+      "color": "red",
+      "inputSelect": { "mode": "slot", "inputLabel": "10", "usbLabel": "10", "slotLabel": "10" },
+      "phantom48v": false,
+      "hpf": false
+    },
+    {
+      "ch": "CH 11",
+      "portId": "ch_11",
+      "icon": "violin",
+      "name": "Violin",
+      "color": "green",
+      "inputSelect": { "mode": "slot", "inputLabel": "11", "usbLabel": "11", "slotLabel": "11" },
+      "phantom48v": true,
+      "hpf": true
+    },
+    {
+      "ch": "CH 12",
+      "portId": "ch_12",
+      "icon": "bass_guitar",
+      "name": "bass",
+      "color": "red",
+      "inputSelect": { "mode": "slot", "inputLabel": "12", "usbLabel": "12", "slotLabel": "12" },
+      "phantom48v": false,
+      "hpf": true
+    },
+    {
+      "ch": "CH 13",
+      "portId": "ch_13",
+      "icon": "electric_guitar",
+      "name": "ch13",
+      "color": "green",
+      "stereoPair": { "id": "ch_13_14", "position": "start" },
+      "inputSelect": { "mode": "slot", "inputLabel": "13", "usbLabel": "13", "slotLabel": "13" },
+      "phantom48v": false,
+      "hpf": true
+    },
+    {
+      "ch": "CH 14",
+      "portId": "ch_14",
+      "icon": "electric_guitar",
+      "name": "str egtr",
+      "color": "green",
+      "stereoPair": { "id": "ch_13_14", "position": "end" },
+      "inputSelect": { "mode": "slot", "inputLabel": "14", "usbLabel": "14", "slotLabel": "14" },
+      "phantom48v": false,
+      "hpf": true
+    },
+    {
+      "ch": "CH 15",
+      "portId": "ch_15",
+      "icon": "mic",
+      "name": "KICK in",
+      "color": "red",
+      "inputSelect": { "mode": "slot", "inputLabel": "15", "usbLabel": "15", "slotLabel": "15" },
+      "phantom48v": false,
+      "hpf": true
+    },
+    {
+      "ch": "CH 16",
+      "portId": "ch_16",
+      "icon": "kick_drum",
+      "name": "KICK out",
+      "color": "red",
+      "inputSelect": { "mode": "slot", "inputLabel": "16", "usbLabel": "16", "slotLabel": "16" },
+      "phantom48v": false,
+      "hpf": true
+    },
+    {
+      "ch": "CH 17",
+      "portId": "ch_17",
+      "icon": "mic",
+      "name": "Vox 1",
+      "color": "blue",
+      "inputSelect": { "mode": "slot", "inputLabel": "1", "usbLabel": "17", "slotLabel": "17" },
+      "phantom48v": false,
+      "hpf": true,
+      "source": {
+        "kind": "stagebox_dante",
+        "label": "StageBox IN 01",
+        "peerLabel": "Dynamic Mics (Dante)",
+        "entityId": "dante_dynamic_mics",
+        "stageBoxChannel": "IN 01",
+        "danteStatus": "ok"
+      }
+    },
+    {
+      "ch": "CH 18",
+      "portId": "ch_18",
+      "icon": "mic",
+      "name": "Vox 2",
+      "color": "blue",
+      "inputSelect": { "mode": "slot", "inputLabel": "2", "usbLabel": "18", "slotLabel": "18" },
+      "phantom48v": false,
+      "hpf": true,
+      "source": {
+        "kind": "stagebox_dante",
+        "label": "StageBox IN 02",
+        "peerLabel": "Dynamic Mics (Dante)",
+        "entityId": "dante_dynamic_mics",
+        "stageBoxChannel": "IN 02",
+        "danteStatus": "ok"
+      }
+    },
+    {
+      "ch": "CH 19",
+      "portId": "ch_19",
+      "icon": "mic",
+      "name": "Vox 3",
+      "color": "blue",
+      "inputSelect": { "mode": "slot", "inputLabel": "3", "usbLabel": "19", "slotLabel": "19" },
+      "phantom48v": false,
+      "hpf": true,
+      "source": {
+        "kind": "stagebox_dante",
+        "label": "StageBox IN 03",
+        "peerLabel": "Dynamic Mics (Dante)",
+        "entityId": "dante_dynamic_mics",
+        "stageBoxChannel": "IN 03",
+        "danteStatus": "ok"
+      }
+    },
+    {
+      "ch": "CH 20",
+      "portId": "ch_20",
+      "icon": "mic",
+      "name": "Vox 4",
+      "color": "blue",
+      "inputSelect": { "mode": "slot", "inputLabel": "4", "usbLabel": "20", "slotLabel": "20" },
+      "phantom48v": false,
+      "hpf": true,
+      "source": {
+        "kind": "stagebox_dante",
+        "label": "StageBox IN 04",
+        "peerLabel": "Dynamic Mics (Dante)",
+        "entityId": "dante_dynamic_mics",
+        "stageBoxChannel": "IN 04",
+        "danteStatus": "ok"
+      }
+    },
+    {
+      "ch": "CH 21",
+      "portId": "ch_21",
+      "icon": "acoustic_guitar",
+      "name": "Acc 1",
+      "color": "green",
+      "inputSelect": { "mode": "slot", "inputLabel": "5", "usbLabel": "21", "slotLabel": "21" },
+      "phantom48v": true,
+      "hpf": true,
+      "source": {
+        "kind": "stagebox_dante",
+        "label": "StageBox IN 05",
+        "peerLabel": "Acoustic Guitars",
+        "entityId": "dante_guitars",
+        "stageBoxChannel": "IN 05",
+        "danteStatus": "ok"
+      }
+    },
+    {
+      "ch": "CH 22",
+      "portId": "ch_22",
+      "icon": "acoustic_guitar",
+      "name": "Acc 2",
+      "color": "green",
+      "inputSelect": { "mode": "input", "inputLabel": "6", "usbLabel": "22", "slotLabel": "22" },
+      "phantom48v": false,
+      "hpf": true,
+      "source": {
+        "kind": "stagebox_dante",
+        "label": "StageBox IN 06",
+        "peerLabel": "Acoustic Guitars",
+        "entityId": "dante_guitars",
+        "stageBoxChannel": "IN 06",
+        "danteStatus": "mismatch",
+        "detail": "Dante Rx subscribes StageBox IN 06 → SLOT 22, but TF1 Input Select is set to local INPUT 6 (verify on site)."
+      }
+    },
+    {
+      "ch": "CH 23",
+      "portId": "ch_23",
+      "icon": "keyboard",
+      "name": "Key L",
+      "color": "yellow",
+      "stereoPair": { "id": "ch_23_24", "position": "start" },
+      "inputSelect": { "mode": "slot", "inputLabel": "7", "usbLabel": "23", "slotLabel": "23" },
+      "phantom48v": true,
+      "hpf": true,
+      "source": {
+        "kind": "stagebox_dante",
+        "label": "StageBox IN 07",
+        "peerLabel": "Condenser Mics — Key L/R",
+        "entityId": "dante_condenser_mics",
+        "stageBoxChannel": "IN 07",
+        "danteStatus": "ok"
+      }
+    },
+    {
+      "ch": "CH 24",
+      "portId": "ch_24",
+      "icon": "keyboard",
+      "name": "Key R",
+      "color": "yellow",
+      "stereoPair": { "id": "ch_23_24", "position": "end" },
+      "inputSelect": { "mode": "slot", "inputLabel": "8", "usbLabel": "24", "slotLabel": "24" },
+      "phantom48v": true,
+      "hpf": true,
+      "source": {
+        "kind": "stagebox_dante",
+        "label": "StageBox IN 08",
+        "peerLabel": "Condenser Mics — Key L/R",
+        "entityId": "dante_condenser_mics",
+        "stageBoxChannel": "IN 08",
+        "danteStatus": "ok"
+      }
+    },
+    {
+      "ch": "CH 25",
+      "portId": "ch_25",
+      "icon": "wireless_mic",
+      "name": "WL 1",
+      "color": "pink",
+      "inputSelect": { "mode": "input", "inputLabel": "9", "usbLabel": "25", "slotLabel": "25" },
+      "phantom48v": false,
+      "hpf": true,
+      "source": { "kind": "local_xlr", "label": "Rear XLR 9", "peerLabel": "Wireless Mic Receivers", "entityId": "wireless_receivers" }
+    },
+    {
+      "ch": "CH 26",
+      "portId": "ch_26",
+      "icon": "wireless_mic",
+      "name": "RX 1",
+      "color": "purple",
+      "inputSelect": { "mode": "input", "inputLabel": "10", "usbLabel": "26", "slotLabel": "26" },
+      "phantom48v": false,
+      "hpf": true,
+      "source": { "kind": "local_xlr", "label": "Rear XLR 10", "peerLabel": "Wireless Mic Receivers", "entityId": "wireless_receivers" }
+    },
+    {
+      "ch": "CH 27",
+      "portId": "ch_27",
+      "icon": "mic",
+      "name": "Vox 1",
+      "color": "pink",
+      "inputSelect": { "mode": "input", "inputLabel": "11", "usbLabel": "27", "slotLabel": "27" },
+      "phantom48v": false,
+      "hpf": true,
+      "source": { "kind": "local_xlr", "label": "Rear XLR 11", "peerLabel": "Dynamic Mics (Direct)", "entityId": "direct_mics" }
+    },
+    {
+      "ch": "CH 28",
+      "portId": "ch_28",
+      "icon": "mic",
+      "name": "Stg 1",
+      "color": "yellow",
+      "inputSelect": { "mode": "input", "inputLabel": "12", "usbLabel": "28", "slotLabel": "28" },
+      "phantom48v": false,
+      "hpf": true,
+      "source": { "kind": "local_xlr", "label": "Rear XLR 12", "peerLabel": "Dynamic Mics (Direct)", "entityId": "direct_mics" }
+    },
+    {
+      "ch": "CH 29",
+      "portId": "ch_29",
+      "icon": "wireless_mic",
+      "name": "Rx 2",
+      "color": "purple",
+      "inputSelect": { "mode": "input", "inputLabel": "13", "usbLabel": "29", "slotLabel": "29" },
+      "phantom48v": false,
+      "hpf": true,
+      "source": { "kind": "local_xlr", "label": "Rear XLR 13", "peerLabel": "Wireless Mic Receivers", "entityId": "wireless_receivers" }
+    },
+    {
+      "ch": "CH 30",
+      "portId": "ch_30",
+      "icon": "wireless_mic",
+      "name": "Rx 3",
+      "color": "purple",
+      "inputSelect": { "mode": "input", "inputLabel": "14", "usbLabel": "30", "slotLabel": "30" },
+      "phantom48v": false,
+      "hpf": true,
+      "source": { "kind": "local_xlr", "label": "Rear XLR 14", "peerLabel": "Wireless Mic Receivers", "entityId": "wireless_receivers" }
+    },
+    {
+      "ch": "CH 31",
+      "portId": "ch_31",
+      "icon": "mic",
+      "name": "Stg 4",
+      "color": "yellow",
+      "inputSelect": { "mode": "input", "inputLabel": "15", "usbLabel": "31", "slotLabel": "31" },
+      "phantom48v": false,
+      "hpf": true,
+      "source": { "kind": "local_xlr", "label": "Rear XLR 15", "peerLabel": "Dynamic Mics (Direct)", "entityId": "direct_mics" }
+    },
+    {
+      "ch": "CH 32",
+      "portId": "ch_32",
+      "icon": "condenser_mic",
+      "name": "Vox 2",
+      "color": "pink",
+      "inputSelect": { "mode": "input", "inputLabel": "16", "usbLabel": "32", "slotLabel": "32" },
+      "phantom48v": false,
+      "hpf": true,
+      "source": { "kind": "local_xlr", "label": "Rear XLR 16", "peerLabel": "Dynamic Mics (Direct)", "entityId": "direct_mics" }
+    },
+    {
+      "ch": "STIN1L",
+      "portId": "stin_1_l",
+      "icon": "aux_in",
+      "name": "AUX",
+      "color": "blue",
+      "stereoPair": { "id": "stin_1", "position": "start" },
+      "inputSelect": { "mode": "input", "inputLabel": "STI1", "usbLabel": "iPad", "slotLabel": null },
+      "phantom48v": null,
+      "hpf": null,
+      "source": { "kind": "local_stereo", "label": "Local Stereo In (STI1)" }
+    },
+    {
+      "ch": "STIN1R",
+      "portId": "stin_1_r",
+      "icon": "aux_in",
+      "name": "AUX",
+      "color": "blue",
+      "stereoPair": { "id": "stin_1", "position": "end" },
+      "inputSelect": { "mode": "input", "inputLabel": "STI1", "usbLabel": "iPad", "slotLabel": null },
+      "phantom48v": null,
+      "hpf": null,
+      "source": { "kind": "local_stereo", "label": "Local Stereo In (STI1)" }
+    }
+  ],
+  "outputs": [
+    {
+      "ch": "AUX 1",
+      "portId": "aux_1",
+      "icon": "monitor",
+      "name": "Aux 1",
+      "color": "orange",
+      "omniOuts": [1],
+      "slot": 33,
+      "destinations": [
+        {
+          "kind": "stagebox_dante",
+          "label": "StageBox OUT 01",
+          "peerLabel": "Monitor Amp",
+          "entityId": "monitor_amp",
+          "stageBoxChannels": ["OUT 01"],
+          "danteStatus": "ok"
+        }
+      ]
+    },
+    {
+      "ch": "AUX 2",
+      "portId": "aux_2",
+      "icon": "monitor",
+      "name": "Aux 2",
+      "color": "orange",
+      "omniOuts": [2],
+      "slot": 34,
+      "destinations": [
+        {
+          "kind": "stagebox_dante",
+          "label": "StageBox OUT 02",
+          "entityId": "yamaha_tio",
+          "stageBoxChannels": ["OUT 02"],
+          "danteStatus": "ok"
+        }
+      ]
+    },
+    {
+      "ch": "AUX 3",
+      "portId": "aux_3",
+      "icon": "monitor",
+      "name": "Aux 3",
+      "color": "orange",
+      "omniOuts": [3],
+      "slot": 35,
+      "destinations": [
+        {
+          "kind": "stagebox_dante",
+          "label": "StageBox OUT 03",
+          "entityId": "yamaha_tio",
+          "stageBoxChannels": ["OUT 03"],
+          "danteStatus": "ok"
+        }
+      ]
+    },
+    {
+      "ch": "AUX 4",
+      "portId": "aux_4",
+      "icon": "monitor",
+      "name": "Aux 4",
+      "color": "orange",
+      "omniOuts": [4],
+      "slot": 36,
+      "destinations": [
+        {
+          "kind": "stagebox_dante",
+          "label": "StageBox OUT 04",
+          "entityId": "yamaha_tio",
+          "stageBoxChannels": ["OUT 04"],
+          "danteStatus": "ok"
+        }
+      ]
+    },
+    {
+      "ch": "AUX 5",
+      "portId": "aux_5",
+      "icon": "monitor",
+      "name": "Aux 5",
+      "color": "orange",
+      "omniOuts": [],
+      "slot": 37,
+      "destinations": [
+        {
+          "kind": "stagebox_dante",
+          "label": "StageBox OUT 05",
+          "entityId": "yamaha_tio",
+          "stageBoxChannels": ["OUT 05"],
+          "danteStatus": "ok"
+        }
+      ]
+    },
+    {
+      "ch": "AUX 6",
+      "portId": "aux_6",
+      "icon": "monitor",
+      "name": "Aux 6",
+      "color": "orange",
+      "omniOuts": [],
+      "slot": 38,
+      "destinations": []
+    },
+    {
+      "ch": "AUX 7",
+      "portId": "aux_7",
+      "icon": "monitor",
+      "name": "Floor",
+      "color": "orange",
+      "stereoPair": { "id": "aux_7_8", "position": "start" },
+      "omniOuts": [7],
+      "slot": 39,
+      "destinations": [
+        { "kind": "internal_bus", "label": "Feeds MTRX 1/2 (0.00 dB)" }
+      ]
+    },
+    {
+      "ch": "AUX 8",
+      "portId": "aux_8",
+      "icon": "monitor",
+      "name": "Aux 8",
+      "color": "orange",
+      "stereoPair": { "id": "aux_7_8", "position": "end" },
+      "omniOuts": [8],
+      "slot": 40,
+      "destinations": [
+        { "kind": "internal_bus", "label": "Feeds MTRX 1/2 (0.00 dB)" }
+      ]
+    },
+    {
+      "ch": "AUX 9",
+      "portId": "aux_9",
+      "icon": "fx",
+      "name": "Hall",
+      "color": "orange",
+      "stereoPair": { "id": "aux_9_10", "position": "start" },
+      "omniOuts": [9],
+      "slot": 41,
+      "destinations": []
+    },
+    {
+      "ch": "AUX 10",
+      "portId": "aux_10",
+      "icon": "fx",
+      "name": "Hall",
+      "color": "orange",
+      "stereoPair": { "id": "aux_9_10", "position": "end" },
+      "omniOuts": [10],
+      "slot": 42,
+      "destinations": []
+    },
+    {
+      "ch": "AUX 11",
+      "portId": "aux_11",
+      "icon": "fx",
+      "name": "ROOM",
+      "color": "orange",
+      "stereoPair": { "id": "aux_11_12", "position": "start" },
+      "omniOuts": [11],
+      "slot": 43,
+      "destinations": []
+    },
+    {
+      "ch": "AUX 12",
+      "portId": "aux_12",
+      "icon": "fx",
+      "name": "ROOM",
+      "color": "orange",
+      "stereoPair": { "id": "aux_11_12", "position": "end" },
+      "omniOuts": [12],
+      "slot": 44,
+      "destinations": []
+    },
+    {
+      "ch": "AUX 13",
+      "portId": "aux_13",
+      "icon": "fx",
+      "name": "PLATE",
+      "color": "orange",
+      "stereoPair": { "id": "aux_13_14", "position": "start" },
+      "omniOuts": [],
+      "slot": 45,
+      "destinations": []
+    },
+    {
+      "ch": "AUX 14",
+      "portId": "aux_14",
+      "icon": "fx",
+      "name": "PLATE",
+      "color": "orange",
+      "stereoPair": { "id": "aux_13_14", "position": "end" },
+      "omniOuts": [],
+      "slot": 46,
+      "destinations": []
+    },
+    {
+      "ch": "AUX 15",
+      "portId": "aux_15",
+      "icon": "fx",
+      "name": "ST DELAY",
+      "color": "orange",
+      "stereoPair": { "id": "aux_15_16", "position": "start" },
+      "omniOuts": [],
+      "slot": 47,
+      "destinations": []
+    },
+    {
+      "ch": "AUX 16",
+      "portId": "aux_16",
+      "icon": "fx",
+      "name": "ST DELAY",
+      "color": "orange",
+      "stereoPair": { "id": "aux_15_16", "position": "end" },
+      "omniOuts": [],
+      "slot": 48,
+      "destinations": []
+    },
+    {
+      "ch": "AUX 17",
+      "portId": "aux_17",
+      "icon": "fx",
+      "name": "Aux17/18",
+      "color": "orange",
+      "stereoPair": { "id": "aux_17_18", "position": "start" },
+      "omniOuts": [],
+      "slot": 49,
+      "destinations": []
+    },
+    {
+      "ch": "AUX 18",
+      "portId": "aux_18",
+      "icon": "fx",
+      "name": "Aux17/18",
+      "color": "orange",
+      "stereoPair": { "id": "aux_17_18", "position": "end" },
+      "omniOuts": [],
+      "slot": 50,
+      "destinations": []
+    },
+    {
+      "ch": "AUX 19",
+      "portId": "aux_19",
+      "icon": "fx",
+      "name": "Aux19/20",
+      "color": "orange",
+      "stereoPair": { "id": "aux_19_20", "position": "start" },
+      "omniOuts": [],
+      "slot": 51,
+      "destinations": []
+    },
+    {
+      "ch": "AUX 20",
+      "portId": "aux_20",
+      "icon": "fx",
+      "name": "Aux19/20",
+      "color": "orange",
+      "stereoPair": { "id": "aux_19_20", "position": "end" },
+      "omniOuts": [],
+      "slot": 52,
+      "destinations": []
+    },
+    {
+      "ch": "MTRX1",
+      "portId": "matrix_1",
+      "icon": "matrix",
+      "name": "Matrix 1",
+      "color": "orange",
+      "stereoPair": { "id": "mtrx_1_2", "position": "start" },
+      "omniOuts": [5],
+      "slot": 53,
+      "delayMeters": 0.3,
+      "fedBy": "AUX 7/8 (0.00 dB)",
+      "destinations": [
+        {
+          "kind": "obs_dante",
+          "label": "OBS Studio:1",
+          "peerLabel": "OBS Studio",
+          "entityId": "obs_studio",
+          "danteStatus": "ok",
+          "detail": "Dante Via (x64) · 0.3 m delay · fed by AUX 7/8 at 0.00 dB."
+        }
+      ]
+    },
+    {
+      "ch": "MTRX2",
+      "portId": "matrix_2",
+      "icon": "matrix",
+      "name": "Matrix 2",
+      "color": "orange",
+      "stereoPair": { "id": "mtrx_1_2", "position": "end" },
+      "omniOuts": [6],
+      "slot": 54,
+      "delayMeters": 0.3,
+      "fedBy": "AUX 7/8 (0.00 dB)",
+      "destinations": [
+        {
+          "kind": "obs_dante",
+          "label": "OBS Studio:2",
+          "peerLabel": "OBS Studio",
+          "entityId": "obs_studio",
+          "danteStatus": "ok",
+          "detail": "Dante Via (x64) · 0.3 m delay · fed by AUX 7/8 at 0.00 dB."
+        }
+      ]
+    },
+    {
+      "ch": "MTRX3",
+      "portId": "matrix_3",
+      "icon": "matrix",
+      "name": "Matrix 3",
+      "color": "orange",
+      "omniOuts": [14, 15, 16],
+      "slot": 55,
+      "destinations": [
+        {
+          "kind": "stagebox_dante",
+          "label": "StageBox OUT 06–08",
+          "peerLabel": "Main Amplifier",
+          "entityId": "main_amp",
+          "stageBoxChannels": ["OUT 06", "OUT 07", "OUT 08"],
+          "danteStatus": "ok"
+        }
+      ]
+    },
+    {
+      "ch": "MTRX4",
+      "portId": "matrix_4",
+      "icon": "matrix",
+      "name": "Matrix 4",
+      "color": "orange",
+      "omniOuts": [],
+      "slot": 56,
+      "destinations": []
+    },
+    {
+      "ch": "ST L",
+      "portId": "st_l",
+      "icon": "speaker",
+      "name": "Stereo",
+      "color": "yellow",
+      "stereoPair": { "id": "st_lr", "position": "start" },
+      "omniOuts": [],
+      "slot": 57,
+      "destinations": []
+    },
+    {
+      "ch": "ST R",
+      "portId": "st_r",
+      "icon": "speaker",
+      "name": "Stereo",
+      "color": "yellow",
+      "stereoPair": { "id": "st_lr", "position": "end" },
+      "omniOuts": [],
+      "slot": 58,
+      "destinations": []
+    },
+    {
+      "ch": "SUB",
+      "portId": "sub",
+      "icon": "sub",
+      "name": "Sub",
+      "color": "yellow",
+      "omniOuts": [],
+      "slot": 59,
+      "destinations": []
+    },
+    {
+      "ch": "MONI L",
+      "portId": "moni_l",
+      "icon": "none",
+      "name": "",
+      "color": "off",
+      "stereoPair": { "id": "moni_lr", "position": "start" },
+      "omniOuts": [13],
+      "slot": 61,
+      "destinations": []
+    },
+    {
+      "ch": "MONI R",
+      "portId": "moni_r",
+      "icon": "none",
+      "name": "",
+      "color": "off",
+      "stereoPair": { "id": "moni_lr", "position": "end" },
+      "omniOuts": [],
+      "slot": 62,
+      "destinations": []
+    }
+  ]
+}

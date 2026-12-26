@@ -34,7 +34,8 @@ import {
   transposeLogicalPositions,
   validateLogicalLayout
 } from "../src/layouts.js";
-import { validateSetupData } from "../src/validation-core.js";
+import { validateSetupData, validateTf1PatchData } from "../src/validation-core.js";
+import { filterTf1PatchRows } from "../src/tf1-patch-modal.js";
 import {
   buildEntitySignalIoModel,
   DEVICE_CATEGORIES,
@@ -49,16 +50,20 @@ import {
   wrapLogicalCardTitle
 } from "../src/configuration-model.js";
 
-const [setupText, schemaText, logicalText, physicalText] = await Promise.all([
+const [setupText, schemaText, logicalText, physicalText, tf1PatchText, tf1PatchSchemaText] = await Promise.all([
   readFile(new URL("../../configuration/ccic-sv-setup.json", import.meta.url), "utf8"),
   readFile(new URL("../../configuration/setup.schema.json", import.meta.url), "utf8"),
   readFile(new URL("../../configuration/logical-layout.json", import.meta.url), "utf8"),
-  readFile(new URL("../../configuration/physical-layout.json", import.meta.url), "utf8")
+  readFile(new URL("../../configuration/physical-layout.json", import.meta.url), "utf8"),
+  readFile(new URL("../../configuration/tf1-patch.json", import.meta.url), "utf8"),
+  readFile(new URL("../../configuration/tf1-patch.schema.json", import.meta.url), "utf8")
 ]);
 const setup = JSON.parse(setupText);
 const schema = JSON.parse(schemaText);
 const logicalLayout = JSON.parse(logicalText);
 const physicalLayout = JSON.parse(physicalText);
+const tf1Patch = JSON.parse(tf1PatchText);
+const tf1PatchSchema = JSON.parse(tf1PatchSchemaText);
 
 test("canonical setup is schema-valid and all endpoints resolve", () => {
   assert.deepEqual(validateSetupData(setup, schema), []);
@@ -1474,4 +1479,46 @@ test("unified device Signal I/O model adapts by device role, deduplicates labels
   assert.equal(auxOut.linkGroups[0].returnFrom?.portLabel, "AUX 1");
   assert.equal(mtrxOut.linkGroups[0].peerEntityId, "main_amp");
   assert.equal(mtrxOut.linkGroups[0].returnFrom?.portLabel, "MTRX 3");
+});
+
+test("Yamaha TF1 & Dante StageBox channel patch sheet validates against schema, ports, entities, and filters accurately", () => {
+  assert.deepEqual(validateTf1PatchData(tf1Patch, tf1PatchSchema, setup), []);
+  assert.equal(tf1Patch.inputs.length, 34);
+  assert.equal(tf1Patch.outputs.length, 29);
+
+  // StageBox filter joins IN 01-08 (8 TF1 inputs) + OUT 01-08 (6 TF1 buses: AUX 1-5 & MTRX 3)
+  const stageBox = filterTf1PatchRows(tf1Patch, { filter: "stagebox" });
+  assert.equal(stageBox.inputs.length, 8);
+  assert.equal(stageBox.outputs.length, 6);
+  assert.deepEqual(stageBox.inputs.map((r) => r.ch), ["CH 17", "CH 18", "CH 19", "CH 20", "CH 21", "CH 22", "CH 23", "CH 24"]);
+  assert.deepEqual(stageBox.outputs.map((r) => r.ch), ["AUX 1", "AUX 2", "AUX 3", "AUX 4", "AUX 5", "MTRX3"]);
+
+  // CH 22 Acc 2 mismatch (local INPUT 6 vs Dante Rx StageBox IN 06 -> SLOT 22) is surfaced
+  const mismatch = filterTf1PatchRows(tf1Patch, { filter: "mismatch" });
+  assert.deepEqual(mismatch.inputs.map((r) => r.portId), ["ch_22"]);
+  assert.equal(mismatch.outputs.length, 0);
+
+  // +48V ON, OMNI OUT, and OBS search filters
+  const phantom = filterTf1PatchRows(tf1Patch, { filter: "phantom" });
+  assert.deepEqual(phantom.inputs.map((r) => r.ch), ["CH 11", "CH 21", "CH 23", "CH 24"]);
+
+  const omni = filterTf1PatchRows(tf1Patch, { filter: "omni" });
+  assert.equal(omni.inputs.length, 0);
+  assert.equal(omni.outputs.length, 14);
+
+  const obsSearch = filterTf1PatchRows(tf1Patch, { query: "obs" });
+  assert.deepEqual(obsSearch.outputs.map((r) => r.ch), ["MTRX1", "MTRX2"]);
+
+  // Validator catches invalid portId, unknown entityId, and broken stereo pairs
+  const badPort = structuredClone(tf1Patch);
+  badPort.inputs[0].portId = "nonexistent_port";
+  assert.ok(validateTf1PatchData(badPort, tf1PatchSchema, setup).some((e) => e.includes("unknown yamaha_tf1 port")));
+
+  const badEntity = structuredClone(tf1Patch);
+  badEntity.outputs[0].destinations[0].entityId = "ghost_amp";
+  assert.ok(validateTf1PatchData(badEntity, tf1PatchSchema, setup).some((e) => e.includes('unknown entity "ghost_amp"')));
+
+  const badStereo = structuredClone(tf1Patch);
+  delete badStereo.inputs[1].stereoPair;
+  assert.ok(validateTf1PatchData(badStereo, tf1PatchSchema, setup).some((e) => e.includes("stereo pair")));
 });

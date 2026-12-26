@@ -50,6 +50,7 @@ import {
 } from "./configuration-model.js";
 import { createCommentsController } from "./comments-ui.js";
 import { resolveCommentAnchor } from "./comments-model.js";
+import { getTf1PatchData, openTf1PatchModal } from "./tf1-patch-modal.js";
 
 const PHYSICAL_VIEWBOX_MARGIN = 4;
 const LOGICAL_LANE_HEADER_MARGIN = 48;
@@ -336,7 +337,49 @@ async function initializeApp() {
   renderApp();
   await refreshRepositoryStatus();
   await commentsUi.initOnStartup();
+  const initialPatch = new URLSearchParams(window.location.search).get("patch");
+  if (initialPatch === "yamaha_tf1" || initialPatch === "yamaha_tio") {
+    launchTf1PatchSheet(initialPatch, { syncUrl: false });
+  }
   window.setInterval(refreshRepositoryStatus, 5000);
+}
+
+function setPatchUrlParam(targetId) {
+  try {
+    const url = new URL(window.location.href);
+    if (targetId) url.searchParams.set("patch", targetId);
+    else url.searchParams.delete("patch");
+    window.history.replaceState({}, "", url.toString());
+  } catch {
+    // Ignore history API restrictions
+  }
+}
+
+function launchTf1PatchSheet(targetId = "yamaha_tf1", { syncUrl = true } = {}) {
+  const isStageBox = targetId === "yamaha_tio";
+  if (syncUrl) setPatchUrlParam(isStageBox ? "yamaha_tio" : "yamaha_tf1");
+  openTf1PatchModal({
+    container: app,
+    initialTab: isStageBox ? "both" : "inputs",
+    initialFilter: isStageBox ? "stagebox" : "all",
+    onJumpEntity: (entityId) => {
+      const target = entityById.get(entityId);
+      if (!target) return;
+      if (target.entityType !== "device" && state.page !== "logical") {
+        state.page = "logical";
+        state.logicalDetailsOpen = true;
+      }
+      selectDevice(entityId, { keepActiveTrace: state.page === "logical" && isEntityInActiveTrace(entityId) });
+      if (state.page === "logical" || state.page === "physical") {
+        ensureCanvasPointVisible(state.page, getCanvasPointForSelection(state.page, { deviceId: entityId }));
+      } else if (state.page === "inventory") {
+        scrollInventoryRowIntoContainer(entityId);
+      }
+    },
+    onClose: () => {
+      setPatchUrlParam(null);
+    }
+  });
 }
 
 function focusCanvasOnPoint(view, point, targetScale = 1.9) {
@@ -5187,9 +5230,16 @@ function renderInspector(inspector) {
       </div>
     ` : "";
 
+    const tf1Patch = getTf1PatchData();
+    const patchLaunchButton = device.id === tf1Patch.deviceId
+      ? `<button type="button" class="io-patch-launch-btn" data-open-tf1-patch="yamaha_tf1" title="Open full Yamaha TF1 channel-by-channel Input & Output patch sheet with Dante StageBox/OBS routing">Patch sheet (${tf1Patch.inputs.length + tf1Patch.outputs.length}) ↗</button>`
+      : device.id === tf1Patch.stageBox.deviceId
+        ? `<button type="button" class="io-patch-launch-btn" data-open-tf1-patch="yamaha_tio" title="Open Yamaha TF1 & Dante StageBox channel patch sheet filtered to StageBox IN 01–08 & OUT 01–08">Dante patch ↗</button>`
+        : "";
+
     ioSectionMarkup = `
       <div class="inspector-section">
-        <div class="section-title"><h3>${escapeHtml(sectionHeading)}</h3><span>${escapeHtml(sectionMeta)}</span></div>
+        <div class="section-title"><h3>${escapeHtml(sectionHeading)}</h3><div class="section-title-right">${patchLaunchButton}<span>${escapeHtml(sectionMeta)}</span></div></div>
         ${filterControls}
         ${tableBodyParts.length ? `<table class="io-table">${colHeaderMarkup}<tbody>${tableBodyParts.join("")}</tbody></table>` : `<p class="muted-copy">${io.totalPorts ? "No ports or signals match this filter." : "No ports configured."}</p>`}
       </div>
@@ -5415,6 +5465,11 @@ function renderConnectionInspector(connection) {
 }
 
 function bindInspectorActions(inspector) {
+  inspector.querySelectorAll("[data-open-tf1-patch]").forEach((button) => {
+    button.addEventListener("click", () => {
+      launchTf1PatchSheet(button.dataset.openTf1Patch);
+    });
+  });
   inspector.querySelectorAll("[data-jump-entity]").forEach((button) => {
     button.addEventListener("click", () => {
       const targetId = button.dataset.jumpEntity;

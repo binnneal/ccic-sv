@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ccic-sv.local/schemas/tf1-patch.schema.json",
+  "title": "Yamaha TF1 Channel Patch & Dante Routing Sheet",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "deviceId", "danteDevice", "scene", "stageBox", "inputs", "outputs"],
+  "properties": {
+    "schemaVersion": { "type": "string", "minLength": 1 },
+    "deviceId": { "type": "string", "minLength": 1 },
+    "danteDevice": { "type": "string", "minLength": 1 },
+    "scene": { "type": "string", "minLength": 1 },
+    "clockLeader": { "type": "boolean" },
+    "notes": { "type": "string" },
+    "stageBox": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceId", "danteDevice", "model", "inputCapacity", "outputCapacity", "spareInputs"],
+      "properties": {
+        "deviceId": { "type": "string", "minLength": 1 },
+        "danteDevice": { "type": "string", "minLength": 1 },
+        "model": { "type": "string", "minLength": 1 },
+        "inputCapacity": { "type": "integer", "minimum": 1 },
+        "outputCapacity": { "type": "integer", "minimum": 1 },
+        "spareInputs": { "type": "string" }
+      }
+    },
+    "danteObs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "deviceId": { "type": "string", "minLength": 1 },
+        "danteHost": { "type": "string", "minLength": 1 },
+        "driver": { "type": "string" },
+        "unpatchedChannels": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "inputs": {
+      "type": "array",
+      "minLength": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ch", "portId", "icon", "name", "color", "inputSelect", "phantom48v", "hpf"],
+        "properties": {
+          "ch": { "type": "string", "minLength": 1 },
+          "portId": { "type": "string", "minLength": 1 },
+          "icon": {
+            "type": "string",
+            "enum": [
+              "laptop", "mic", "condenser_mic", "wireless_mic",
+              "acoustic_guitar", "electric_guitar", "bass_guitar",
+              "keyboard", "violin", "kick_drum", "aux_in", "none"
+            ]
+          },
+          "name": { "type": "string" },
+          "color": {
+            "type": "string",
+            "enum": ["purple", "pink", "red", "orange", "yellow", "blue", "cyan", "green", "off"]
+          },
+          "stereoPair": { "$ref": "#/$defs/stereoPair" },
+          "inputSelect": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["mode", "inputLabel", "usbLabel", "slotLabel"],
+            "properties": {
+              "mode": { "type": "string", "enum": ["input", "usb", "slot"] },
+              "inputLabel": { "type": ["string", "null"] },
+              "usbLabel": { "type": ["string", "null"] },
+              "slotLabel": { "type": ["string", "null"] }
+            }
+          },
+          "phantom48v": { "type": ["boolean", "null"] },
+          "hpf": { "type": ["boolean", "null"] },
+          "source": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "label"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["stagebox_dante", "local_xlr", "usb", "local_stereo"]
+              },
+              "label": { "type": "string", "minLength": 1 },
+              "peerLabel": { "type": "string" },
+              "entityId": { "type": "string", "minLength": 1 },
+              "stageBoxChannel": { "type": "string" },
+              "danteStatus": { "type": "string", "enum": ["ok", "mismatch"] },
+              "detail": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "outputs": {
+      "type": "array",
+      "minLength": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ch", "portId", "icon", "name", "color", "omniOuts", "slot"],
+        "properties": {
+          "ch": { "type": "string", "minLength": 1 },
+          "portId": { "type": "string", "minLength": 1 },
+          "icon": {
+            "type": "string",
+            "enum": ["monitor", "fx", "matrix", "speaker", "sub", "none"]
+          },
+          "name": { "type": "string" },
+          "color": {
+            "type": "string",
+            "enum": ["purple", "pink", "red", "orange", "yellow", "blue", "cyan", "green", "off"]
+          },
+          "stereoPair": { "$ref": "#/$defs/stereoPair" },
+          "omniOuts": {
+            "type": "array",
+            "items": { "type": "integer", "minimum": 1, "maximum": 16 },
+            "uniqueItems": true
+          },
+          "slot": { "type": "integer", "minimum": 1, "maximum": 64 },
+          "delayMeters": { "type": "number", "minimum": 0 },
+          "fedBy": { "type": "string" },
+          "destinations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "label"],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": ["stagebox_dante", "obs_dante", "local_omni", "internal_bus"]
+                },
+                "label": { "type": "string", "minLength": 1 },
+                "peerLabel": { "type": "string" },
+                "entityId": { "type": "string", "minLength": 1 },
+                "stageBoxChannels": {
+                  "type": "array",
+                  "items": { "type": "string", "minLength": 1 }
+                },
+                "danteStatus": { "type": "string", "enum": ["ok", "mismatch"] },
+                "detail": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "stereoPair": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "position"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "position": { "type": "string", "enum": ["start", "end"] }
+      }
+    }
+  }
+}
