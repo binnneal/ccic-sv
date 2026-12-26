@@ -36,6 +36,7 @@ import {
   renameDeviceId
 } from "./configuration-editing.js";
 import {
+  buildEntitySignalIoModel,
   DEVICE_STARTER_TEMPLATES,
   getDeviceCategories,
   getDeviceCategoryLabel,
@@ -4795,6 +4796,16 @@ function createPassiveObjectId(label) {
   return candidate;
 }
 
+function renderInspectorHeader(eyebrow, title, badgeMarkup = "") {
+  return `
+    <p class="eyebrow inspector-eyebrow">${escapeHtml(eyebrow)}</p>
+    <div class="inspector-head">
+      <h2>${escapeHtml(title)}</h2>
+      ${badgeMarkup}
+    </div>
+  `;
+}
+
 function renderInspector(inspector) {
   if (!inspector) return;
   const selectionKey = state.selectedCanvasObjects.length > 1
@@ -4846,58 +4857,54 @@ function renderInspector(inspector) {
     return;
   }
 
-  const connections = setup.connections.filter((item) =>
+  const io = buildEntitySignalIoModel(setup, device.id);
+  const directConnections = setup.connections.filter((item) =>
     endpointDeviceId(item.from) === device.id || endpointDeviceId(item.to) === device.id
   );
   const transportedConnections = setup.connections.filter((item) => item.viaDeviceId === device.id);
-  const connectedPortIds = new Set(
-    connections.flatMap((item) => {
-      const ids = [];
-      if (endpointDeviceId(item.from) === device.id) ids.push(endpointPortId(item.from));
-      if (endpointDeviceId(item.to) === device.id) ids.push(endpointPortId(item.to));
-      return ids;
-    })
-  );
-  const quantityLine = device.quantity > 1
-    ? `<div class="detail-line"><span>Grouped quantity</span><strong>${device.quantity} units</strong></div>`
-    : "";
   const hostDevice = device.hostDeviceId ? deviceById.get(device.hostDeviceId) : null;
-  const hostPortById = new Map((hostDevice?.ports ?? []).map((port) => [port.id, port]));
   const hostedApps = device.entityType === "device"
     ? (setup.softwareEndpoints ?? []).filter((endpoint) => endpoint.hostDeviceId === device.id)
     : [];
-  const hostingLines = hostDevice
-    ? `<div class="detail-line"><span>Runs on</span><strong><button type="button" class="inline-jump-link" data-jump-entity="${escapeHtml(hostDevice.id)}">${escapeHtml(hostDevice.name)} ↗</button></strong></div>`
+  const hostingLine = hostDevice
+    ? `<div class="detail-line compact-detail-line"><span>Runs on</span><strong><button type="button" class="inline-jump-link" data-jump-entity="${escapeHtml(hostDevice.id)}">${escapeHtml(hostDevice.name)} ↗</button></strong></div>`
     : hostedApps.length
-      ? `<div class="detail-line"><span>Hosts</span><strong>${hostedApps.map((app) => `<button type="button" class="inline-jump-link" data-jump-entity="${escapeHtml(app.id)}">${escapeHtml(app.name)} ↗</button>`).join(", ")}</strong></div>`
-      : device.entityType === "service"
-        ? `<div class="detail-line"><span>Endpoint type</span><strong>External service</strong></div>`
-        : "";
+      ? `<div class="detail-line compact-detail-line"><span>Hosts</span><strong>${hostedApps.map((app) => `<button type="button" class="inline-jump-link" data-jump-entity="${escapeHtml(app.id)}">${escapeHtml(app.name)} ↗</button>`).join(", ")}</strong></div>`
+      : "";
   const devicePlacements = device.entityType === "device" ? getPlacementsForDevice(device.id) : [];
-  const activePlacement = state.selectedPlacementId
-    ? devicePlacements.find((item) => item.id === state.selectedPlacementId) ?? null
-    : devicePlacements.length === 1
-      ? devicePlacements[0]
-      : null;
   const units = state.physicalLayout.coordinateSystem.units;
+  const singlePlacement = devicePlacements.length === 1 ? devicePlacements[0] : null;
   const placementLine = device.entityType === "device"
     ? devicePlacements.length === 0
-      ? `<div class="detail-line"><span>Floor plan</span><strong data-live-floor-plan="${escapeHtml(device.id)}">${isPhysicalFloorPlanDevice(device) ? "Not placed" : "Logical / inline only"}</strong></div>`
-      : devicePlacements.length === 1
+      ? `<div class="detail-line compact-detail-line"><span>Floor plan</span><strong data-live-floor-plan="${escapeHtml(device.id)}">${isPhysicalFloorPlanDevice(device) ? "Not placed" : "Logical / inline only"}</strong></div>`
+      : singlePlacement
         ? (() => {
-            const p = devicePlacements[0];
+            const p = singlePlacement;
             const pZone = state.physicalLayout.zones.find((item) => item.id === p.parentId);
-            const qtySuffix = device.quantity > 1 ? ` · 1 of ${device.quantity} placed` : "";
-            return `<div class="detail-line"><span>Floor plan</span><strong data-live-floor-plan="${escapeHtml(device.id)}">${escapeHtml(pZone?.label ?? p.parentId)} (${p.x}, ${p.y} ${escapeHtml(units)})${escapeHtml(qtySuffix)}</strong></div>`;
+            const qtySuffix = device.quantity > 1 ? ` · 1/${device.quantity}` : "";
+            const labelPrefix = p.label ? `${p.label} · ` : "";
+            return `<div class="detail-line compact-detail-line floor-plan-inline-row">
+              <span>Floor plan</span>
+              <span class="floor-plan-inline-value">
+                <button type="button" class="inline-jump-link" data-jump-placement="${escapeHtml(p.id)}"${p.note ? ` title="${escapeHtml(p.note)}"` : ""}>
+                  <span data-live-floor-plan="${escapeHtml(device.id)}" data-live-placement-coords="${escapeHtml(p.id)}">${escapeHtml(`${labelPrefix}${pZone?.label ?? p.parentId} (${p.x}, ${p.y} ${units})${qtySuffix}`)}</span> ↗
+                </button>
+                <span class="floor-plan-inline-btns">
+                  ${editorState.available ? `<button type="button" class="zone-device-edit" data-edit-placement-label="${escapeHtml(p.id)}" title="Label this floor-plan marker">${p.label ? "Edit" : "Label"}</button>` : ""}
+                  ${editorState.available ? `<button type="button" class="zone-device-remove" data-unplace-placement="${escapeHtml(p.id)}" title="Remove this marker from floor plan" aria-label="Remove marker from floor plan">×</button>` : ""}
+                </span>
+              </span>
+            </div>`;
           })()
-        : `<div class="detail-line"><span>Floor plan</span><strong data-live-floor-plan="${escapeHtml(device.id)}">${device.quantity > 1 ? `${devicePlacements.length} of ${device.quantity} units placed` : `${devicePlacements.length} markers placed`}</strong></div>`
+        : `<div class="detail-line compact-detail-line"><span>Floor plan</span><strong data-live-floor-plan="${escapeHtml(device.id)}">${device.quantity > 1 ? `${devicePlacements.length} of ${device.quantity} units placed` : `${devicePlacements.length} markers placed`}</strong></div>`
     : "";
-  const markerSectionMarkup = device.entityType === "device" && isPhysicalFloorPlanDevice(device) && devicePlacements.length > 0
+  // Only show the multi-row Floor-plan markers list when a device has 2+ placements (single placement is inline above)
+  const markerSectionMarkup = device.entityType === "device" && isPhysicalFloorPlanDevice(device) && devicePlacements.length > 1
     ? `<div class="inspector-section"><div class="section-title"><h3>Floor-plan markers</h3><span>${device.quantity > 1 ? `${devicePlacements.length} of ${device.quantity}` : devicePlacements.length}</span></div>
         <ul class="zone-device-list">${devicePlacements.map((p, index) => {
           const pZone = state.physicalLayout.zones.find((item) => item.id === p.parentId);
           const badge = getPlacementBadgeLabel(device, p, devicePlacements);
-          const title = p.label || (devicePlacements.length > 1 ? `Unit ${index + 1}` : device.name);
+          const title = p.label || `Unit ${index + 1}`;
           const isFocused = state.selectedPlacementId === p.id;
           return `
             <li class="zone-device-row ${isFocused ? "active-marker-row" : ""}">
@@ -4916,22 +4923,286 @@ function renderInspector(inspector) {
       </div>`
     : "";
   const entityTitle = device.entityType === "device" ? "DEVICE GROUP" : `${titleCase(device.entityType)} ENDPOINT`;
-  const hasManyPorts = device.ports.length > 8;
+  const distinctModel = device.model &&
+    !String(device.name ?? "").toLowerCase().includes(String(device.model).trim().toLowerCase())
+    ? String(device.model).trim()
+    : "";
+  const metaChips = [
+    `<span class="meta-chip meta-chip-zone">${escapeHtml(device.zone)}</span>`,
+    distinctModel ? `<span class="meta-chip">${escapeHtml(distinctModel)}</span>` : "",
+    device.quantity > 1 ? `<span class="meta-chip meta-chip-qty">×${device.quantity} units</span>` : "",
+    device.entityType === "service" ? `<span class="meta-chip">External service</span>` : ""
+  ].filter(Boolean).join("");
+
+  const hasManyPorts = io.totalPorts > 8;
   const effectivePortFilter = !hasManyPorts
     ? "all"
-    : state.inspectorPortFilter === "connected" && connectedPortIds.size === 0
+    : state.inspectorPortFilter === "connected" && io.connectedPortCount === 0
       ? "all"
       : state.inspectorPortFilter;
   const portQuery = state.inspectorPortSearch.trim().toLowerCase();
-  const visiblePorts = device.ports.filter((port) => {
-    if (effectivePortFilter === "connected" && !connectedPortIds.has(port.id)) return false;
-    if (effectivePortFilter === "input" && port.direction !== "input" && port.direction !== "bidirectional") return false;
-    if (effectivePortFilter === "output" && port.direction !== "output" && port.direction !== "bidirectional") return false;
+  const matchesIoSearch = (row) => {
     if (!portQuery) return true;
-    return [port.id, port.label, port.channel, port.protocol, port.notes]
-      .some((value) => String(value ?? "").toLowerCase().includes(portQuery));
-  });
-  const hasTransportOnlyTrace = transportedConnections.length > 0 && !connections.length && !hostedApps.length;
+    const fields = [
+      row.portId,
+      row.label,
+      row.displayLabel,
+      row.channel,
+      row.displayChannel,
+      row.protocol,
+      row.shortProtocol,
+      row.notes,
+      row.hostPortLabel,
+      row.sharedViaApp?.name,
+      row.sharedViaCompact?.shortLabel,
+      row.sharedViaCompact?.fullName,
+      ...row.links.flatMap((link) => [
+        link.peerEntityName,
+        link.peerPortLabel,
+        link.peerPortSummary,
+        link.peerPortChannel,
+        link.protocol,
+        link.shortProtocol,
+        link.viaDevice?.name,
+        link.viaCompact?.shortLabel,
+        link.viaApp?.name,
+        link.returnFrom?.entityName,
+        link.returnFrom?.portLabel,
+        link.notes
+      ])
+    ];
+    return fields.some((value) => String(value ?? "").toLowerCase().includes(portQuery));
+  };
+
+  const filteredInputs = (effectivePortFilter === "all" || effectivePortFilter === "connected" || effectivePortFilter === "input")
+    ? io.inputRows.filter(matchesIoSearch)
+    : [];
+  const filteredOutputs = (effectivePortFilter === "all" || effectivePortFilter === "connected" || effectivePortFilter === "output")
+    ? io.outputRows.filter(matchesIoSearch)
+    : [];
+  const filteredUnused = (effectivePortFilter === "all" || effectivePortFilter === "unused")
+    ? io.unusedRows.filter(matchesIoSearch)
+    : [];
+
+  let noteRowCounter = 0;
+  const renderPortCell = (row, { showUnusedDir = false } = {}) => {
+    const hasExpandableNote = Boolean(row.notes && !row.noteRedundant);
+    const noteRowId = hasExpandableNote ? `io-note-${safeClass(device.id)}-${noteRowCounter += 1}` : null;
+    const tags = [
+      row.displayChannel ? `<span class="io-tag io-tag-ch">${escapeHtml(row.displayChannel)}</span>` : "",
+      row.hostPortLabel ? `<span class="io-tag io-tag-host" title="${escapeHtml(`Bound to host port ${row.hostPortLabel}`)}">on ${escapeHtml(row.hostPortLabel)}</span>` : "",
+      (row.sharedViaApp && !io.allViaApp)
+        ? `<button type="button" class="io-tag io-tag-app" data-jump-entity="${escapeHtml(row.sharedViaApp.id)}" title="${escapeHtml(`Routed via ${row.sharedViaApp.name}`)}">${escapeHtml(row.sharedViaApp.name)}</button>`
+        : "",
+      row.sharedViaCompact
+        ? `<button type="button" class="io-tag io-tag-via" data-jump-entity="${escapeHtml(row.sharedViaCompact.id)}" title="${escapeHtml(`Via ${row.sharedViaCompact.fullName}`)}">${escapeHtml(row.sharedViaCompact.shortLabel)}</button>`
+        : "",
+      (showUnusedDir && row.links.length === 0 && !row.displayLabel.toLowerCase().includes(row.direction.slice(0, 2)))
+        ? `<span class="io-tag io-tag-ch">${escapeHtml(titleCase(row.direction))}</span>`
+        : ""
+    ].filter(Boolean).join("");
+    const cellHtml = `
+      <td class="io-port-cell"${row.notes ? ` title="${escapeHtml(row.notes)}"` : ""}>
+        <div class="io-port-main">
+          <strong>${escapeHtml(row.displayLabel)}</strong>
+          ${hasExpandableNote ? `<button type="button" class="io-note-toggle" data-toggle-io-note="${escapeHtml(noteRowId)}" aria-expanded="false" aria-label="Show port note" title="${escapeHtml(row.notes)}">ⓘ</button>` : ""}
+        </div>
+        ${tags ? `<div class="io-tag-row">${tags}</div>` : ""}
+      </td>
+    `;
+    return { cellHtml, noteRowId, noteText: hasExpandableNote ? row.notes : "" };
+  };
+
+  const renderPeerCell = (row) => {
+    if (row.links.length === 0) {
+      return `<td class="io-peer-cell is-unused-cell"><span class="io-unused-meta">Unused · ${escapeHtml(row.shortProtocol || row.protocol)}</span></td>`;
+    }
+    const groupsHtml = row.linkGroups.map((group) => {
+      const isMulti = group.links.length > 1;
+      const singleLink = group.links[0];
+      const protoBadge = isMulti
+        ? `<span class="io-proto-pill is-static" title="${escapeHtml(`${group.protocol} (${group.links.length} links)`)}"><span class="protocol-dot ${protocolClass(group.protocol)}"></span><span>${escapeHtml(group.shortProtocol || group.protocol)}</span></span>`
+        : `<button type="button" class="io-proto-pill" data-connection-select="${escapeHtml(singleLink.connectionId)}" title="${escapeHtml(`Inspect ${singleLink.connectionId} · ${singleLink.protocol}${singleLink.notes ? ` · ${singleLink.notes}` : ""}`)}"><span class="protocol-dot ${protocolClass(singleLink.protocol)}"></span><span>${escapeHtml(singleLink.shortProtocol || singleLink.protocol)}</span></button>`;
+      const subParts = [];
+      if (isMulti) {
+        subParts.push(`<span class="io-subwire-list">${group.links.map((link) => `<button type="button" class="io-subwire-btn" data-connection-select="${escapeHtml(link.connectionId)}" title="${escapeHtml(`Inspect ${link.connectionId} · ${link.protocol}${link.notes ? ` · ${link.notes}` : ""}`)}">${escapeHtml(link.peerPortSummary || link.peerPortLabel)}</button>`).join("")}</span>`);
+      } else if (singleLink.showPeerPort && singleLink.peerPortSummary) {
+        subParts.push(`<span class="io-peer-port">${escapeHtml(singleLink.peerPortSummary)}</span>`);
+      }
+      if (group.returnFrom) {
+        subParts.push(`<button type="button" class="io-tag io-tag-return" data-jump-entity="${escapeHtml(group.returnFrom.entityId)}" title="${escapeHtml(`Return from ${group.returnFrom.entityName} · ${group.returnFrom.portLabel}`)}">↺ ${escapeHtml(group.returnFrom.shortEntityName)} · ${escapeHtml(group.returnFrom.portLabel)}</button>`);
+      }
+      if (group.viaApp && !row.sharedViaApp && !io.allViaApp) {
+        subParts.push(`<button type="button" class="io-tag io-tag-app" data-jump-entity="${escapeHtml(group.viaApp.id)}" title="${escapeHtml(`Routed via ${group.viaApp.name}`)}">${escapeHtml(group.viaApp.name)}</button>`);
+      }
+      if (group.viaCompact && !row.sharedViaCompact) {
+        subParts.push(`<button type="button" class="io-tag io-tag-via" data-jump-entity="${escapeHtml(group.viaCompact.id)}" title="${escapeHtml(`Via ${group.viaCompact.fullName}`)}">${escapeHtml(group.viaCompact.shortLabel)}</button>`);
+      }
+      return `
+        <div class="io-peer-group">
+          <div class="io-peer-head">
+            <button type="button" class="io-peer-jump" data-jump-entity="${escapeHtml(group.peerEntityId)}" title="Jump to ${escapeHtml(group.peerEntityName)}">${escapeHtml(group.peerEntityName)}</button>
+            ${protoBadge}
+          </div>
+          ${subParts.length ? `<div class="io-peer-sub">${subParts.join("")}</div>` : ""}
+        </div>
+      `;
+    }).join("");
+    return `<td class="io-peer-cell">${groupsHtml}</td>`;
+  };
+
+  const renderIoTableRow = (row, { flipColumns = false, showUnusedDir = false } = {}) => {
+    const isUnused = row.links.length === 0;
+    const { cellHtml: portCellHtml, noteRowId, noteText } = renderPortCell(row, { showUnusedDir });
+    const peerCellHtml = renderPeerCell(row);
+    const noteRow = noteRowId
+      ? `<tr class="io-note-row" id="${escapeHtml(noteRowId)}" hidden><td colspan="2">${escapeHtml(noteText)}</td></tr>`
+      : "";
+    return `
+      <tr class="io-tr ${isUnused ? "is-unused" : "is-wired"}">
+        ${flipColumns ? `${peerCellHtml}${portCellHtml}` : `${portCellHtml}${peerCellHtml}`}
+      </tr>
+      ${noteRow}
+    `;
+  };
+
+  const renderCarriedTable = (groups) => `
+    <table class="io-table io-table-carried">
+      <colgroup><col class="io-col-from"><col class="io-col-to"></colgroup>
+      <thead><tr><th scope="col">From</th><th scope="col">To</th></tr></thead>
+      <tbody>${groups.map((group) => {
+        const isMulti = group.items.length > 1;
+        const firstItem = group.items[0];
+        const fromPorts = isMulti
+          ? `<span class="io-subwire-list">${group.items.map((item) => `<button type="button" class="io-subwire-btn" data-connection-select="${escapeHtml(item.connectionId)}" title="${escapeHtml(`Inspect ${item.connectionId} · ${item.protocol}${item.notes ? ` · ${item.notes}` : ""}`)}">${escapeHtml(item.fromPortLabel || item.connectionId)}</button>`).join("")}</span>`
+          : (firstItem.fromPortLabel ? `<span class="io-peer-port">${escapeHtml(firstItem.fromPortLabel)}</span>` : "");
+        const uniqueToPorts = [...new Set(group.items.map((item) => item.toPortLabel).filter(Boolean))];
+        const toPortHtml = uniqueToPorts.length
+          ? `<span class="io-peer-port">${escapeHtml(uniqueToPorts.join(", "))}</span>`
+          : "";
+        const protoBadge = isMulti
+          ? `<span class="io-proto-pill is-static" title="${escapeHtml(`${group.protocol} (${group.items.length} links)`)}"><span class="protocol-dot ${protocolClass(group.protocol)}"></span><span>${escapeHtml(group.shortProtocol || group.protocol)}</span></span>`
+          : `<button type="button" class="io-proto-pill" data-connection-select="${escapeHtml(firstItem.connectionId)}" title="${escapeHtml(`Inspect ${firstItem.connectionId} · ${firstItem.protocol}${firstItem.notes ? ` · ${firstItem.notes}` : ""}`)}"><span class="protocol-dot ${protocolClass(firstItem.protocol)}"></span><span>${escapeHtml(firstItem.shortProtocol || firstItem.protocol)}</span></button>`;
+        return `
+          <tr class="io-tr is-wired">
+            <td class="io-carried-cell">
+              <button type="button" class="io-peer-jump" data-jump-entity="${escapeHtml(group.fromEntityId)}" title="Jump to ${escapeHtml(group.fromEntityName)}">${escapeHtml(group.fromEntityName)}</button>
+              ${fromPorts ? `<div class="io-peer-sub">${fromPorts}</div>` : ""}
+            </td>
+            <td class="io-carried-cell">
+              <div class="io-peer-head">
+                <button type="button" class="io-peer-jump" data-jump-entity="${escapeHtml(group.toEntityId)}" title="Jump to ${escapeHtml(group.toEntityName)}">${escapeHtml(group.toEntityName)}</button>
+                ${protoBadge}
+              </div>
+              ${toPortHtml ? `<div class="io-peer-sub">${toPortHtml}</div>` : ""}
+            </td>
+          </tr>
+        `;
+      }).join("")}</tbody>
+    </table>
+  `;
+
+  let ioSectionMarkup = "";
+  if (io.role === "converter" || io.role === "transport") {
+    const carriedHeading = io.role === "converter" ? "Converted signals" : "Transported signals";
+    const portChips = io.unusedRows.map((row) => {
+      const labelLower = row.displayLabel.toLowerCase();
+      const showProto = row.shortProtocol && !labelLower.includes(row.shortProtocol.toLowerCase());
+      return `<span class="io-spec-chip" title="${escapeHtml(`${row.label} (${titleCase(row.direction)}, ${row.protocol})${row.notes ? ` · ${row.notes}` : ""}`)}">${escapeHtml(row.displayLabel)}${showProto ? ` <small>${escapeHtml(row.shortProtocol)}</small>` : ""}</span>`;
+    }).join("");
+    ioSectionMarkup = `
+      <div class="inspector-section">
+        <div class="section-title"><h3>${escapeHtml(carriedHeading)}</h3><span>${io.carriedConnections.length}</span></div>
+        ${renderCarriedTable(io.carriedGroups)}
+      </div>
+      ${portChips ? `
+        <div class="inspector-section io-compact-ports">
+          <div class="section-title"><h3>Ports</h3><span>${io.totalPorts}</span></div>
+          <div class="io-spec-chip-row">${portChips}</div>
+        </div>
+      ` : ""}
+    `;
+  } else {
+    const isPureSource = io.role === "source" && io.unusedPortCount === 0 && io.carriedConnections.length === 0;
+    const isPureDestination = io.role === "destination" && io.unusedPortCount === 0 && io.carriedConnections.length === 0;
+    const sectionHeading = isPureSource
+      ? "Outputs"
+      : isPureDestination
+        ? "Inputs"
+        : io.role === "unconnected"
+          ? "Ports"
+          : "Signal I/O";
+    const countsDifferFromRows = io.inputLinkCount !== io.inputRows.length || io.outputLinkCount !== io.outputRows.length;
+    const baseMeta = isPureSource
+      ? `${io.outputLinkCount}`
+      : isPureDestination
+        ? `${io.inputLinkCount}`
+        : io.unusedPortCount > 0
+          ? `${io.connectedPortCount} of ${io.totalPorts} wired`
+          : countsDifferFromRows
+            ? `${io.inputLinkCount} links in · ${io.outputLinkCount} out`
+            : `${io.inputLinkCount} in · ${io.outputLinkCount} out`;
+    const sectionMeta = io.allViaApp
+      ? `${baseMeta} · via ${io.allViaApp.name}`
+      : baseMeta;
+
+    const visibleGroupsCount = [filteredInputs.length, filteredOutputs.length, filteredUnused.length].filter((n) => n > 0).length;
+    const showGroupHeaders = visibleGroupsCount > 1 || (!isPureSource && !isPureDestination && (filteredInputs.length > 0 || filteredOutputs.length > 0));
+    const tableBodyParts = [];
+    if (filteredInputs.length) {
+      if (showGroupHeaders) {
+        tableBodyParts.push(`<tr class="io-table-group"><th colspan="2" scope="colgroup">Inputs <span>${filteredInputs.length}</span></th></tr>`);
+      }
+      tableBodyParts.push(...filteredInputs.map((row) => renderIoTableRow(row, { flipColumns: isPureDestination })));
+    }
+    if (filteredOutputs.length) {
+      if (showGroupHeaders) {
+        tableBodyParts.push(`<tr class="io-table-group"><th colspan="2" scope="colgroup">Outputs <span>${filteredOutputs.length}</span></th></tr>`);
+      }
+      tableBodyParts.push(...filteredOutputs.map((row) => renderIoTableRow(row)));
+    }
+    if (filteredUnused.length) {
+      if (showGroupHeaders || io.connectedPortCount > 0) {
+        tableBodyParts.push(`<tr class="io-table-group is-muted"><th colspan="2" scope="colgroup">Unused ports <span>${filteredUnused.length}</span></th></tr>`);
+      }
+      tableBodyParts.push(...filteredUnused.map((row) => renderIoTableRow(row, { showUnusedDir: io.role === "unconnected" })));
+    }
+
+    const colHeaderMarkup = isPureSource
+      ? `<colgroup><col class="io-col-port"><col class="io-col-peer"></colgroup><thead><tr><th scope="col">Port</th><th scope="col">Downstream</th></tr></thead>`
+      : isPureDestination
+        ? `<colgroup><col class="io-col-peer"><col class="io-col-port"></colgroup><thead><tr><th scope="col">Upstream</th><th scope="col">Port</th></tr></thead>`
+        : `<colgroup><col class="io-col-port"><col class="io-col-peer"></colgroup><thead><tr><th scope="col">Port</th><th scope="col">Connected</th></tr></thead>`;
+
+    const filterControls = hasManyPorts ? `
+      <div class="inspector-port-controls">
+        <input type="search" class="inspector-port-search" data-inspector-port-search value="${escapeHtml(state.inspectorPortSearch)}" placeholder="Filter ${io.totalPorts} ports or peers…" aria-label="Filter device ports and signals">
+        <div class="port-filter-pills" role="group" aria-label="Signal I/O filter">
+          ${io.connectedPortCount ? `<button type="button" class="filter-pill ${effectivePortFilter === "connected" ? "active" : ""}" data-inspector-port-filter="connected">Wired (${io.connectedPortCount})</button>` : ""}
+          ${io.inputRows.length ? `<button type="button" class="filter-pill ${effectivePortFilter === "input" ? "active" : ""}" data-inspector-port-filter="input">In (${io.inputRows.length})</button>` : ""}
+          ${io.outputRows.length ? `<button type="button" class="filter-pill ${effectivePortFilter === "output" ? "active" : ""}" data-inspector-port-filter="output">Out (${io.outputRows.length})</button>` : ""}
+          ${io.unusedPortCount ? `<button type="button" class="filter-pill ${effectivePortFilter === "unused" ? "active" : ""}" data-inspector-port-filter="unused">Unused (${io.unusedPortCount})</button>` : ""}
+          <button type="button" class="filter-pill ${effectivePortFilter === "all" ? "active" : ""}" data-inspector-port-filter="all">All (${io.totalPorts})</button>
+        </div>
+      </div>
+    ` : "";
+
+    ioSectionMarkup = `
+      <div class="inspector-section">
+        <div class="section-title"><h3>${escapeHtml(sectionHeading)}</h3><span>${escapeHtml(sectionMeta)}</span></div>
+        ${filterControls}
+        ${tableBodyParts.length ? `<table class="io-table">${colHeaderMarkup}<tbody>${tableBodyParts.join("")}</tbody></table>` : `<p class="muted-copy">${io.totalPorts ? "No ports or signals match this filter." : "No ports configured."}</p>`}
+      </div>
+      ${io.carriedGroups.length ? `
+        <div class="inspector-section">
+          <div class="section-title"><h3>Return / pass-through</h3><span>${io.carriedConnections.length}</span></div>
+          ${renderCarriedTable(io.carriedGroups)}
+        </div>
+      ` : ""}
+    `;
+  }
+
+  const hasTransportOnlyTrace = transportedConnections.length > 0 && !directConnections.length && !hostedApps.length;
   const upstreamTraceCount = hasTransportOnlyTrace
     ? 0
     : computeSignalTrace(setup, { deviceId: device.id, direction: "upstream" }).size;
@@ -4940,61 +5211,40 @@ function renderInspector(inspector) {
     : computeSignalTrace(setup, { deviceId: device.id, direction: "downstream" }).size;
   const isTraceActiveFor = (dir) =>
     state.traceConnectionIds.size > 0 && state.traceDirection === dir && state.traceRootId === device.id;
+
+  const traceBarMarkup = hasTransportOnlyTrace
+    ? `<button type="button" class="secondary-button compact-action-btn ${isTraceActiveFor("transport") ? "active-toggle" : ""}" data-trace="transport" aria-pressed="${isTraceActiveFor("transport")}">${device.category === "converter" ? "Trace converted" : "Trace transported"}</button>`
+    : `<div class="inspector-trace-group" role="group" aria-label="Trace signal direction">
+        <button type="button" class="trace-seg-btn ${isTraceActiveFor("upstream") ? "active-toggle" : ""}" data-trace="upstream" aria-pressed="${isTraceActiveFor("upstream")}" ${upstreamTraceCount === 0 ? `disabled title="No upstream connections"` : ""}>← Upstream</button>
+        <button type="button" class="trace-seg-btn ${isTraceActiveFor("downstream") ? "active-toggle" : ""}" data-trace="downstream" aria-pressed="${isTraceActiveFor("downstream")}" ${downstreamTraceCount === 0 ? `disabled title="No downstream connections"` : ""}>Downstream →</button>
+      </div>`;
+
   inspector.innerHTML = `
-    <div class="inspector-head"><div><p class="eyebrow">${escapeHtml(entityTitle)} · ${escapeHtml(device.id)}</p><h2>${escapeHtml(device.name)}</h2></div><span class="category-pill category-${safeClass(device.category)}">${escapeHtml(device.entityType === "device" ? getDeviceCategoryLabel(device.category) : titleCase(device.entityType))}</span></div>
-    <div class="detail-lines">
-      <div class="detail-line"><span>Zone</span><strong>${escapeHtml(device.zone)}</strong></div>
-      ${device.model ? `<div class="detail-line"><span>Model</span><strong>${escapeHtml(device.model)}</strong></div>` : ""}
-      ${quantityLine}
-      ${hostingLines}
-      ${placementLine}
-    </div>
-    ${device.notes ? `<p class="notes-block">${escapeHtml(device.notes)}</p>` : ""}
-    <div class="inspector-actions">
-      ${editorState.available && device.entityType === "device" ? `<button type="button" class="primary-button" data-action="edit-device">Edit device</button>` : ""}
-      ${editorState.available && device.entityType === "device" ? `<button type="button" class="secondary-button" data-action="duplicate-device">Duplicate</button>` : ""}
-      ${editorState.available && device.entityType === "device" && isPhysicalFloorPlanDevice(device) && state.page === "physical" ? `<button type="button" class="secondary-button" data-action="start-place-device">${devicePlacements.length ? "＋ Place another unit" : "Place on map"}</button>` : ""}
-      ${hasTransportOnlyTrace
-        ? `<button type="button" class="secondary-button ${isTraceActiveFor("transport") ? "active-toggle" : ""}" data-trace="transport" aria-pressed="${isTraceActiveFor("transport")}">${device.category === "converter" ? "Trace converted signals" : "Trace transported signals"}</button>`
-        : `<button type="button" class="secondary-button ${isTraceActiveFor("upstream") ? "active-toggle" : ""}" data-trace="upstream" aria-pressed="${isTraceActiveFor("upstream")}" ${upstreamTraceCount === 0 ? `disabled title="No upstream connections"` : ""}>Trace upstream</button>
-      <button type="button" class="secondary-button ${isTraceActiveFor("downstream") ? "active-toggle" : ""}" data-trace="downstream" aria-pressed="${isTraceActiveFor("downstream")}" ${downstreamTraceCount === 0 ? `disabled title="No downstream connections"` : ""}>Trace downstream</button>`}
-      ${state.page === "logical" && !(device.category === "converter" && transportedConnections.length && !connections.length) ? `<button type="button" class="secondary-button ${state.moveNode ? "active-toggle" : ""}" data-action="move-node" aria-pressed="${state.moveNode}">${state.moveNode ? "Finish move" : "Move node"}</button>` : ""}
-      ${editorState.available && device.entityType === "device" ? `<button type="button" class="danger-button" data-action="delete-device">Delete</button>` : ""}
-      ${state.traceConnectionIds.size ? `<button type="button" class="text-button" data-action="clear-trace">Clear trace</button>` : ""}
-    </div>
-    ${markerSectionMarkup}
-    ${connections.length || !transportedConnections.length ? `<div class="inspector-section"><div class="section-title"><h3>Connected signals</h3><span>${connections.length}</span></div>
-      ${connections.length ? `<ul class="connection-list">${connections.map((item) => {
-        const viaName = item.viaDeviceId ? deviceById.get(item.viaDeviceId)?.name : null;
-        return `
-        <li><button type="button" data-connection-select="${escapeHtml(item.id)}"${item.notes ? ` title="${escapeHtml(item.notes)}"` : ""}><span class="protocol-dot ${protocolClass(item.protocol)}"></span>
-          <span><strong>${escapeHtml(item.protocol)}${viaName ? ` · via ${escapeHtml(viaName)}` : ""}</strong><small>${escapeHtml(formatEndpointDisplay(item.from))} → ${escapeHtml(formatEndpointDisplay(item.to))}</small></span><span class="arrow">↗</span></button></li>
-      `;
-      }).join("")}</ul>` : `<p class="muted-copy">No connections configured.</p>`}
-    </div>` : ""}
-    ${transportedConnections.length ? `<div class="inspector-section"><div class="section-title"><h3>${device.category === "converter" ? "Converted signals" : "Transported signals"}</h3><span>${transportedConnections.length}</span></div>
-      <ul class="connection-list">${transportedConnections.map((item) => `
-        <li><button type="button" data-connection-select="${escapeHtml(item.id)}"${item.notes ? ` title="${escapeHtml(item.notes)}"` : ""}><span class="protocol-dot ${protocolClass(item.protocol)}"></span>
-          <span><strong>${escapeHtml(item.protocol)}</strong><small>${escapeHtml(formatEndpointDisplay(item.from))} → ${escapeHtml(formatEndpointDisplay(item.to))}</small></span><span class="arrow">↗</span></button></li>
-      `).join("")}</ul>
-    </div>` : ""}
-    <div class="inspector-section"><div class="section-title"><h3>Ports</h3><span>${visiblePorts.length === device.ports.length ? device.ports.length : `${visiblePorts.length} of ${device.ports.length}`}</span></div>
-      ${hasManyPorts ? `
-        <div class="inspector-port-controls">
-          <input type="search" class="inspector-port-search" data-inspector-port-search value="${escapeHtml(state.inspectorPortSearch)}" placeholder="Filter ${device.ports.length} ports…" aria-label="Filter device ports">
-          <div class="port-filter-pills" role="group" aria-label="Port filter">
-            ${connectedPortIds.size ? `<button type="button" class="filter-pill ${effectivePortFilter === "connected" ? "active" : ""}" data-inspector-port-filter="connected">Connected (${connectedPortIds.size})</button>` : ""}
-            <button type="button" class="filter-pill ${effectivePortFilter === "all" ? "active" : ""}" data-inspector-port-filter="all">All (${device.ports.length})</button>
-            <button type="button" class="filter-pill ${effectivePortFilter === "input" ? "active" : ""}" data-inspector-port-filter="input">In</button>
-            <button type="button" class="filter-pill ${effectivePortFilter === "output" ? "active" : ""}" data-inspector-port-filter="output">Out</button>
-          </div>
+    ${renderInspectorHeader(
+      `${entityTitle} · ${device.id}`,
+      device.name,
+      `<span class="category-pill category-${safeClass(device.category)}">${escapeHtml(device.entityType === "device" ? getDeviceCategoryLabel(device.category) : titleCase(device.entityType))}</span>`
+    )}
+    <div class="inspector-meta-strip">${metaChips}</div>
+    ${(hostingLine || placementLine) ? `<div class="detail-lines compact-detail-lines">${hostingLine}${placementLine}</div>` : ""}
+    ${device.notes ? `<p class="notes-block compact-notes-block">${escapeHtml(device.notes)}</p>` : ""}
+    <div class="inspector-actions compact-inspector-actions">
+      <div class="inspector-action-row">
+        ${traceBarMarkup}
+        ${state.page === "logical" && !(device.category === "converter" && transportedConnections.length && !directConnections.length) ? `<button type="button" class="secondary-button compact-action-btn ${state.moveNode ? "active-toggle" : ""}" data-action="move-node" aria-pressed="${state.moveNode}">${state.moveNode ? "Finish move" : "Move"}</button>` : ""}
+        ${state.traceConnectionIds.size ? `<button type="button" class="text-button" data-action="clear-trace">Clear</button>` : ""}
+      </div>
+      ${editorState.available && device.entityType === "device" ? `
+        <div class="inspector-action-row">
+          <button type="button" class="primary-button compact-action-btn" data-action="edit-device">Edit</button>
+          <button type="button" class="secondary-button compact-action-btn" data-action="duplicate-device">Duplicate</button>
+          ${isPhysicalFloorPlanDevice(device) && state.page === "physical" ? `<button type="button" class="secondary-button compact-action-btn" data-action="start-place-device">${devicePlacements.length ? "＋ Unit" : "Place"}</button>` : ""}
+          <button type="button" class="danger-button compact-action-btn" data-action="delete-device">Delete</button>
         </div>
       ` : ""}
-      ${visiblePorts.length ? `<ul class="port-list">${visiblePorts.map((port) => `
-        <li class="${connectedPortIds.has(port.id) ? "connected-port" : ""}"${port.notes ? ` title="${escapeHtml(port.notes)}"` : ""}><div><strong>${escapeHtml(port.label)}</strong><small>${escapeHtml(port.channel ?? port.id)}${port.hostPortId ? ` · Host port: ${escapeHtml(hostPortById.get(port.hostPortId)?.label ?? port.hostPortId)}` : ""}${port.notes ? ` · ${escapeHtml(port.notes)}` : ""}</small></div>
-          <span class="port-meta">${escapeHtml(titleCase(port.direction))}<br>${escapeHtml(port.protocol)}</span></li>
-      `).join("")}</ul>` : `<p class="muted-copy">${device.ports.length ? "No ports match this filter." : "No ports have been defined."}</p>`}
     </div>
+    ${markerSectionMarkup}
+    ${ioSectionMarkup}
   `;
   bindInspectorActions(inspector);
 }
@@ -5021,7 +5271,7 @@ function renderZoneInspector(zoneId) {
   const passiveCount = (state.physicalLayout.passiveObjects ?? []).filter((item) => item.parentId === zoneRecord.id).length;
   const units = state.physicalLayout.coordinateSystem.units;
   return `
-    <div class="inspector-head"><div><p class="eyebrow">PHYSICAL ZONE · ${escapeHtml(zoneRecord.id)}</p><h2>${escapeHtml(zoneRecord.label)}</h2></div><span class="category-pill">Zone</span></div>
+    ${renderInspectorHeader(`PHYSICAL ZONE · ${zoneRecord.id}`, zoneRecord.label, `<span class="category-pill">Zone</span>`)}
     <div class="detail-lines">
       <div class="detail-line"><span>Parent zone</span><strong data-live-parent="zone:${escapeHtml(zoneRecord.id)}">${escapeHtml(parent?.label ?? "Canvas (root)")}</strong></div>
       <div class="detail-line"><span>Center relative to parent</span><strong data-live-coords="zone:${escapeHtml(zoneRecord.id)}">x ${zoneRecord.x}, y ${zoneRecord.y} ${escapeHtml(units)}</strong></div>
@@ -5063,7 +5313,7 @@ function renderPassiveObjectInspector(passiveId) {
     ellipse: "Ellipse / Circle"
   }[item.shape ?? "rect"] ?? titleCase(item.shape ?? "rect");
   return `
-    <div class="inspector-head"><div><p class="eyebrow">PASSIVE OBJECT · ${escapeHtml(item.id)}</p><h2>${escapeHtml(item.label)}</h2></div><span class="category-pill category-passive">Passive</span></div>
+    ${renderInspectorHeader(`PASSIVE OBJECT · ${item.id}`, item.label, `<span class="category-pill category-passive">Passive</span>`)}
     <div class="detail-lines">
       <div class="detail-line"><span>Parent zone</span><strong data-live-parent="passive:${escapeHtml(item.id)}">${escapeHtml(parent?.label ?? item.parentId)}</strong></div>
       <div class="detail-line"><span>Center relative to parent</span><strong data-live-coords="passive:${escapeHtml(item.id)}">x ${item.x}, y ${item.y} ${escapeHtml(units)}</strong></div>
@@ -5128,7 +5378,7 @@ function renderMultiObjectInspector(objects) {
     return `<li><strong>${escapeHtml(device.name)}</strong><small>${escapeHtml(device.entityType === "device" ? getDeviceCategoryLabel(device.category) : titleCase(device.entityType))} · ${escapeHtml(location)} · Ports: ${escapeHtml(portProperties || "none")} · ${connectionCounts.get(id) ?? 0} connections${extraProperties ? ` · ${escapeHtml(extraProperties)}` : ""}</small></li>`;
   }).filter(Boolean).join("");
   return `
-    <div class="inspector-head"><div><p class="eyebrow">MULTI-SELECTION</p><h2>${objects.length} objects selected</h2></div></div>
+    ${renderInspectorHeader("MULTI-SELECTION", `${objects.length} objects selected`)}
     <p class="muted-copy">Properties are shown for every selected object.</p>
     <ul class="multi-object-list">${items}</ul>
     <div class="inspector-actions"><button type="button" class="text-button" data-action="clear-selection">Clear selection</button></div>
@@ -5145,7 +5395,7 @@ function renderConnectionInspector(connection) {
     )
   );
   return `
-    <div class="inspector-head"><div><p class="eyebrow">CONNECTION · ${escapeHtml(connection.id)}</p><h2>${escapeHtml(connection.protocol)}</h2></div><span class="protocol-dot ${protocolClass(connection.protocol)}"></span></div>
+    ${renderInspectorHeader(`CONNECTION · ${connection.id}`, connection.protocol, `<span class="protocol-dot ${protocolClass(connection.protocol)}"></span>`)}
     <div class="detail-lines">
       <div class="detail-line"><span>From</span><strong><button type="button" class="inline-jump-link" data-jump-entity="${escapeHtml(fromId)}" title="${escapeHtml(connection.from)}">${escapeHtml(formatEndpointDisplay(connection.from))} ↗</button></strong></div>
       <div class="detail-line"><span>To</span><strong><button type="button" class="inline-jump-link" data-jump-entity="${escapeHtml(toId)}" title="${escapeHtml(connection.to)}">${escapeHtml(formatEndpointDisplay(connection.to))} ↗</button></strong></div>
@@ -5177,6 +5427,8 @@ function bindInspectorActions(inspector) {
       selectDevice(targetId, { keepActiveTrace: state.page === "logical" && isEntityInActiveTrace(targetId) });
       if (state.page === "logical" || state.page === "physical") {
         ensureCanvasPointVisible(state.page, getCanvasPointForSelection(state.page, { deviceId: targetId }));
+      } else if (state.page === "inventory") {
+        scrollInventoryRowIntoContainer(targetId);
       }
     });
   });
@@ -5222,6 +5474,17 @@ function bindInspectorActions(inspector) {
       input.focus();
       if (caret !== null) input.setSelectionRange(caret, caret);
     }
+  });
+  inspector.querySelectorAll("[data-toggle-io-note]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const targetId = button.dataset.toggleIoNote;
+      const noteRow = targetId ? inspector.querySelector(`#${CSS.escape(targetId)}`) : null;
+      if (!noteRow) return;
+      const expanded = noteRow.hidden;
+      noteRow.hidden = !expanded;
+      button.setAttribute("aria-expanded", String(expanded));
+      button.classList.toggle("active", expanded);
+    });
   });
   inspector.querySelectorAll("[data-inspector-port-filter]").forEach((button) => {
     button.addEventListener("click", () => {

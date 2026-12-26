@@ -21,7 +21,7 @@
       "name": "Stage Laptop",
       "zone": "Stage",
       "category": "computer",
-      "notes": "Stage Laptop outputs HDMI video and embedded audio; no separate analog audio or Dante/network interface is configured.",
+      "notes": "Carries embedded HDMI audio; no separate analog or Dante audio output.",
       "ports": [
         {
           "id": "hdmi_out",
@@ -37,7 +37,6 @@
       "name": "HDMI-to-SDI Converter",
       "zone": "Inline",
       "category": "converter",
-      "notes": "Inline converter converting Stage Laptop HDMI video and embedded audio to SDI for ProPresenter.",
       "ports": [
         {
           "id": "hdmi_in",
@@ -60,7 +59,6 @@
       "name": "ProPresenter PC",
       "zone": "Control Booth",
       "category": "computer",
-      "notes": "Physical computer with an SDI input/output card (one SDI input plus two independent SDI outputs for Main Sanctuary TVs and Stage Display / Confidence TV) and Ethernet network link hosting the ProPresenter application.",
       "ports": [
         {
           "id": "sdi_in",
@@ -97,7 +95,8 @@
       "name": "Blackmagic Switcher",
       "zone": "Control Booth",
       "category": "video_switcher",
-      "notes": "Blackmagic Smart Videohub 12×12 (SDI inputs/outputs and Ethernet control only; does not encode NDI). Routes ProPresenter Main TV SDI output to the 5 Sanctuary TVs and ProPresenter's independent Stage Display SDI output to the Center Front Stage Display / Confidence TV (video only).",
+      "model": "Blackmagic Smart Videohub 12×12",
+      "notes": "SDI matrix only (Ethernet control; no NDI encoding). Video-only TV outputs.",
       "ports": [
         {
           "id": "in_stage",
@@ -141,7 +140,7 @@
       "name": "Sanctuary Network Switch",
       "zone": "Sanctuary",
       "category": "network",
-      "notes": "L2 sanctuary network switch carrying ProPresenter NDI A/V to OBS Studio and Dante primary audio traffic between Stage Box, Yamaha TF1, and OBS; modeled as shared transport metadata on logical IP connections rather than an inline signal-processing hop. NDI is not used for TV distribution.",
+      "notes": "L2 switch for NDI and Dante primary traffic (NDI is not used for TV distribution).",
       "ports": [
         {
           "id": "ndi_in",
@@ -172,7 +171,7 @@
       "zone": "Inline",
       "category": "converter",
       "quantity": 6,
-      "notes": "Six individual inline SDI-to-HDMI converters (one behind each of the 5 Sanctuary TVs plus 1 at the independent Center Front Stage Display / Confidence TV).",
+      "notes": "One mounted behind each of the 5 Sanctuary TVs and 1 at the Stage Display TV.",
       "ports": [
         {
           "id": "sdi_in",
@@ -196,7 +195,7 @@
       "zone": "Sanctuary",
       "category": "display",
       "quantity": 5,
-      "notes": "Five main audience sanctuary TVs (Front Left, Front Right, Center Top, Rear Left, Rear Right) receiving ProPresenter's main slides feed via Blackmagic Switcher (video only).",
+      "notes": "Main audience slides display (video only).",
       "ports": [
         {
           "id": "hdmi_in",
@@ -212,7 +211,7 @@
       "name": "Stage Display / Confidence TV",
       "zone": "Sanctuary",
       "category": "display",
-      "notes": "Center Front TV (TV3) facing the stage for worship and speaker cues, driven on an independent ProPresenter Stage Display SDI channel via Blackmagic Switcher (video only).",
+      "notes": "Stage-facing confidence monitor (TV3) for worship & speaker cues (video only).",
       "ports": [
         {
           "id": "hdmi_in",
@@ -229,7 +228,7 @@
       "zone": "Front Rack",
       "category": "stage_box",
       "model": "Yamaha Tio1608-D",
-      "notes": "Dante Device: Y002-aStageBox1 (16-in / 8-out). Active analog inputs IN 01–08 route 1-to-1 over Dante to TF1 CH 17–24 (IN 09–16 spare). Active analog outputs OUT 01–05 receive TF1 AUX 1–5 and OUT 06–08 receive TF1 MTRX 3 over Dante.",
+      "notes": "Dante ID: Y002-aStageBox1 (16-in / 8-out). IN 01–08 → TF1 CH 17–24; IN 09–16 spare.",
       "ports": [
         {
           "id": "in_vox",
@@ -272,8 +271,7 @@
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "OUT 01–05",
-          "notes": "Dante-fed from TF1 AUX 1–5 for stage monitor / floor amp feeds."
+          "channel": "OUT 01–05"
         },
         {
           "id": "out_mtrx_3",
@@ -281,8 +279,7 @@
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "OUT 06–08",
-          "notes": "Dante-fed from TF1 MTRX 3 (Mono) for main/house amplifier feeds."
+          "channel": "OUT 06–08"
         }
       ]
     },
@@ -292,7 +289,7 @@
       "zone": "Control Booth",
       "category": "mixer",
       "model": "Yamaha TF1",
-      "notes": "Dante Primary Leader Clock: Y000-aTF1 (Scene A07 chinese s). USB 1–2 carries PC L/R from Streaming PC; Dante SLOT 17–24 carries StageBox IN 01–08; local rear INPUT 9–16 carries Wireless Receivers (INPUT 9–10, 13–14) and Direct Mics (INPUT 11–12, 15–16). Outputs: MTRX 1/2 (stereo, fed by AUX 7/8) → Dante OBS Studio 1–2 (and OMNI 5–6); MTRX 3 → Dante StageBox OUT 06–08 (and OMNI 14–16); AUX 1–5 → Dante StageBox OUT 01–05.",
+      "notes": "Dante Primary Leader Clock: Y000-aTF1 · Scene \"A07 chinese s\".",
       "ports": [
         {
           "id": "dante_in",
@@ -894,7 +891,7 @@
       "zone": "Stage",
       "category": "microphone",
       "quantity": 4,
-      "notes": "Dynamic stage vocal microphones (Vox 1–4) plugged into Dante StageBox IN 01–04 → TF1 CH 17–20 (SLOT 17–20). Phantom power (+48V) OFF; HPF ON; DCA 1.",
+      "notes": "TF1 CH 17–20 (SLOT 17–20) · +48V OFF · HPF ON · DCA 1.",
       "ports": [
         {
           "id": "xlr_out",
@@ -913,7 +910,7 @@
       "zone": "Sanctuary",
       "category": "microphone",
       "quantity": 2,
-      "notes": "Grand Piano condenser microphones (Key L/R) plugged into Dante StageBox IN 07–08 → TF1 CH 23–24 (SLOT 23–24, stereo-linked). Requires +48V phantom power ON; HPF ON; DCA 3.",
+      "notes": "Grand Piano mics · TF1 CH 23–24 (stereo-linked) · +48V ON · HPF ON · DCA 3.",
       "ports": [
         {
           "id": "xlr_out",
@@ -932,7 +929,7 @@
       "zone": "Stage",
       "category": "microphone",
       "quantity": 2,
-      "notes": "Acoustic guitar inputs (Acc 1 & Acc 2) routed via Dante StageBox IN 05–06 → TF1 CH 21–22 (DCA 2). Acc 1 (CH 21 / SLOT 21) uses +48V ON (active DI).",
+      "notes": "TF1 CH 21–22 (DCA 2) · Acc 1 (CH 21) uses +48V ON (active DI).",
       "ports": [
         {
           "id": "xlr_out",
@@ -951,7 +948,7 @@
       "zone": "Stage",
       "category": "microphone",
       "quantity": 4,
-      "notes": "Wired analog stage microphones running directly into Yamaha TF1 local rear inputs (bypassing Dante StageBox): Vox 1 (INPUT 11 / CH 27), Stg 1 (INPUT 12 / CH 28), Stg 4 (INPUT 15 / CH 31), and Vox 2 (INPUT 16 / CH 32). +48V OFF; HPF ON.",
+      "notes": "Wired direct to TF1 rear XLR (bypasses StageBox) · +48V OFF · HPF ON.",
       "ports": [
         {
           "id": "xlr_out",
@@ -970,7 +967,7 @@
       "zone": "Stage",
       "category": "microphone",
       "quantity": 4,
-      "notes": "Analog wireless microphones (WL 1, RX 1, Rx 2, Rx 3) transmitting over RF to Wireless Mic Receivers at the AV bench (not via Dante).",
+      "notes": "Analog RF mics (not Dante) · TF1 CH 25, 26, 29, 30.",
       "ports": [
         {
           "id": "rf_out",
@@ -989,7 +986,7 @@
       "zone": "Control Booth",
       "category": "microphone",
       "quantity": 4,
-      "notes": "Analog wireless microphone receivers at the AV bench / Control Booth, feeding Yamaha TF1 local rear analog INPUT 9, 10, 13, 14 directly (not via Dante): WL 1 (CH 25), RX 1 (CH 26), Rx 2 (CH 29), Rx 3 (CH 30).",
+      "notes": "Wired direct to TF1 rear XLR (not Dante).",
       "ports": [
         {
           "id": "rf_in",
@@ -1015,7 +1012,6 @@
       "name": "Main Amplifier",
       "zone": "Front Rack",
       "category": "amplifier",
-      "notes": "Located in Front Rack alongside Dante StageBox and Monitor Amp. Fed by TF1 MTRX 3 via Dante StageBox OUT 06–08 and drives Main L/R, Backhall, and Entrance Hall speakers through the sanctuary Speakers Switch.",
       "ports": [
         {
           "id": "in",
@@ -1038,7 +1034,6 @@
       "name": "Monitor Amp",
       "zone": "Front Rack",
       "category": "amplifier",
-      "notes": "Located in Front Rack. Fed by TF1 AUX 1 via Dante StageBox OUT 01 and drives the two Stage Floor Monitors.",
       "ports": [
         {
           "id": "in",
@@ -1061,7 +1056,7 @@
       "name": "Speakers Switch",
       "zone": "Stage",
       "category": "speaker",
-      "notes": "Wall speaker selector panel on audience-right side of the sanctuary routing Main Amplifier speaker-level output independently to Main Speakers (L/R), Backhall Speakers, and Entrance Hall Speakers.",
+      "notes": "Wall selector panel (audience-right) for independent zone switching.",
       "ports": [
         {
           "id": "amp_in",
@@ -1099,7 +1094,6 @@
       "zone": "Sanctuary",
       "category": "speaker",
       "quantity": 2,
-      "notes": "Primary front sanctuary left and right speakers fed via Speakers Switch (Main & Main R).",
       "ports": [
         {
           "id": "in",
@@ -1115,7 +1109,6 @@
       "name": "Backhall Speakers",
       "zone": "Sanctuary",
       "category": "speaker",
-      "notes": "Rear sanctuary / backhall fill speakers independently switched at the Speakers Switch.",
       "ports": [
         {
           "id": "in",
@@ -1131,7 +1124,6 @@
       "name": "Entrance Hall Speakers",
       "zone": "Entrance Hall",
       "category": "speaker",
-      "notes": "Entrance hall speakers outside the audience-right sanctuary wall, independently switched at the Speakers Switch.",
       "ports": [
         {
           "id": "in",
@@ -1148,7 +1140,6 @@
       "zone": "Stage",
       "category": "speaker",
       "quantity": 2,
-      "notes": "Two stage floor monitor wedges driven directly by Monitor Amp (Front Rack).",
       "ports": [
         {
           "id": "in",
@@ -1165,15 +1156,14 @@
       "zone": "Sanctuary",
       "category": "camera",
       "quantity": 2,
-      "notes": "Two IP-based sanctuary PTZ cameras (Camera 1 & Camera 2) feeding the 4-input Camera Switcher for livestreaming.",
+      "notes": "IP-based PTZ cameras for livestreaming.",
       "ports": [
         {
           "id": "video_out",
           "label": "Video Out (Cam 1–2)",
           "direction": "output",
           "medium": "digital",
-          "protocol": "HDMI",
-          "notes": "Camera 1 & Camera 2 video feeds to Camera Switcher."
+          "protocol": "HDMI"
         }
       ]
     },
@@ -1182,7 +1172,6 @@
       "name": "Camera Switcher (4-Input)",
       "zone": "Control Booth",
       "category": "video_switcher",
-      "notes": "4-input camera switcher / controller on the AV bench selecting between Camera 1 and Camera 2 and sending a single switched program feed to the Magewell capture input on the Live Streaming PC.",
       "ports": [
         {
           "id": "in_cameras",
@@ -1212,7 +1201,6 @@
       "name": "Live Streaming PC",
       "zone": "Control Booth",
       "category": "computer",
-      "notes": "Physical Streaming PC hosting OBS Studio (receiving NDI A/V and Dante audio over Ethernet plus switched camera video via Magewell capture) and sending PC/monitored Stage Laptop audio over USB to TF1 CH 1/2.",
       "ports": [
         {
           "id": "ethernet",
@@ -1226,8 +1214,7 @@
           "label": "Magewell Capture In (PCIe / USB)",
           "direction": "input",
           "medium": "digital",
-          "protocol": "HDMI",
-          "notes": "Switched camera program capture input for OBS Studio."
+          "protocol": "HDMI"
         },
         {
           "id": "usb_audio_out",
@@ -1235,7 +1222,8 @@
           "direction": "output",
           "medium": "digital",
           "protocol": "USB Audio",
-          "channel": "CH 1/2"
+          "channel": "CH 1/2",
+          "notes": "Carries PC & monitored Stage Laptop playback audio."
         }
       ]
     }

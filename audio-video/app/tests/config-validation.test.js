@@ -36,6 +36,7 @@ import {
 } from "../src/layouts.js";
 import { validateSetupData } from "../src/validation-core.js";
 import {
+  buildEntitySignalIoModel,
   DEVICE_CATEGORIES,
   DEVICE_STARTER_TEMPLATES,
   getDeviceCategories,
@@ -1179,7 +1180,7 @@ test("logical card summaries surface channels, +48V, model, active I/O, optional
 
   assert.equal(summaryOf("stage_laptop"), "HDMI (A/V)");
   assert.equal(summaryOf("propresenter_app"), "SDI → SDI ×2, NDI");
-  assert.equal(summaryOf("blackmagic_switcher"), "SDI ×2 → SDI ×2");
+  assert.equal(summaryOf("blackmagic_switcher"), "Smart Videohub 12×12");
   assert.equal(summaryOf("sanctuary_cameras"), "HDMI out");
   assert.equal(summaryOf("camera_switcher"), "HDMI → HDMI");
   assert.equal(summaryOf("obs_pc"), "CH 1/2 · USB");
@@ -1376,4 +1377,101 @@ test("logical fit bounds frame downstream traces tightly without pulling empty l
     edgeMidpoints: [{ x: 1400, y: 20 }]
   });
   assert.ok(withMidpoint.minY <= -12, "edge midpoint should expand vertical fit bounds");
+});
+
+test("unified device Signal I/O model adapts by device role, deduplicates labels/notes, and groups parallel links", () => {
+  // Pure source device (Acoustic Guitars): redundant port note & echoed channel/Acc 1-2 stripped
+  const guitars = buildEntitySignalIoModel(setup, "dante_guitars");
+  assert.equal(guitars.role, "source");
+  assert.equal(guitars.inputRows.length, 0);
+  assert.equal(guitars.outputRows.length, 1);
+  assert.equal(guitars.unusedRows.length, 0);
+  assert.equal(guitars.outputRows[0].displayLabel, "DI / XLR Out");
+  assert.equal(guitars.outputRows[0].displayChannel, "IN 05–06");
+  assert.equal(guitars.outputRows[0].noteRedundant, true);
+  assert.equal(guitars.outputRows[0].links[0].peerEntityId, "yamaha_tio");
+  assert.equal(guitars.outputRows[0].links[0].peerPortSummary, "Acc 1–2 In");
+
+  // Pure destination device (Main Speakers): 1-port peer suppression & converter via suppression
+  const speakers = buildEntitySignalIoModel(setup, "main_speakers");
+  assert.equal(speakers.role, "destination");
+  assert.equal(speakers.inputRows.length, 1);
+  assert.equal(speakers.outputRows.length, 0);
+  assert.equal(speakers.inputRows[0].links[0].peerEntityId, "speakers_switch");
+  assert.equal(speakers.inputRows[0].links[0].peerPortSummary, "Main L/R Out");
+
+  const tvs = buildEntitySignalIoModel(setup, "sanctuary_tvs");
+  assert.equal(tvs.role, "destination");
+  assert.equal(tvs.inputRows[0].links[0].viaCompact, null); // SDI→HDMI pill already indicates converter
+
+  const laptop = buildEntitySignalIoModel(setup, "stage_laptop");
+  assert.equal(laptop.outputRows[0].links[0].viaCompact, null); // HDMI→SDI pill already indicates converter
+
+  // Complex mixer hub (Yamaha TF1: wired In + Out + unused spare channels + non-redundant pinout notes)
+  const tf1 = buildEntitySignalIoModel(setup, "yamaha_tf1");
+  assert.equal(tf1.role, "hub");
+  assert.equal(tf1.connectedPortCount, 9);
+  assert.equal(tf1.inputRows.length, 5);
+  assert.equal(tf1.outputRows.length, 4);
+  assert.equal(tf1.unusedPortCount, tf1.totalPorts - 9);
+  assert.equal(tf1.inputRows.find((r) => r.portId === "direct_analog_in").links[0].showPeerPort, false);
+  assert.equal(tf1.inputRows.find((r) => r.portId === "ch_1").links[0].peerPortSummary, "USB Audio Out (L/R)");
+  assert.equal(tf1.outputRows.find((r) => r.portId === "matrix_1").noteRedundant, false);
+
+  // Host PC (ProPresenter PC: all 4 physical ports wired via ProPresenter -> hoisted to allViaApp)
+  const proPc = buildEntitySignalIoModel(setup, "propresenter_pc");
+  assert.equal(proPc.role, "hub");
+  assert.equal(proPc.connectedPortCount, 4);
+  assert.equal(proPc.unusedPortCount, 0);
+  assert.equal(proPc.allViaApp?.id, "propresenter_app");
+  assert.equal(proPc.inputRows.length, 1);
+  assert.equal(proPc.outputRows.length, 3);
+  assert.equal(proPc.inputRows[0].links[0].peerEntityId, "stage_laptop");
+  assert.equal(proPc.inputRows[0].links[0].showPeerPort, false);
+  assert.equal(proPc.outputRows[0].links[0].peerPortSummary, "Input 2");
+
+  // Host PC with mixed OBS + direct USB ports: parallel links grouped, shared app & LAN hoisted
+  const obsPc = buildEntitySignalIoModel(setup, "obs_pc");
+  assert.equal(obsPc.role, "hub");
+  assert.equal(obsPc.connectedPortCount, 3);
+  assert.equal(obsPc.allViaApp, null);
+  const usbRow = obsPc.outputRows.find((r) => r.portId === "usb_audio_out");
+  assert.equal(usbRow.links.length, 2);
+  assert.equal(usbRow.linkGroups.length, 1);
+  assert.deepEqual(usbRow.linkGroups[0].links.map((l) => l.peerPortSummary), ["PC L", "PC R"]);
+  const ethIn = obsPc.inputRows.find((r) => r.portId === "ethernet");
+  assert.equal(ethIn.sharedViaApp?.id, "obs_studio");
+  assert.equal(ethIn.sharedViaCompact?.shortLabel, "LAN");
+  assert.equal(ethIn.linkGroups.length, 2); // ProPresenter + grouped TF1 (MTRX 1, MTRX 2)
+  const tf1Group = ethIn.linkGroups.find((g) => g.peerEntityId === "yamaha_tf1");
+  assert.deepEqual(tf1Group.links.map((l) => l.peerPortSummary), ["MTRX 1", "MTRX 2"]);
+  const ethOut = obsPc.outputRows.find((r) => r.portId === "ethernet");
+  assert.equal(ethOut.links[0].peerEntityId, "youtube_studio");
+  assert.equal(ethOut.links[0].showPeerPort, false);
+
+  // Transport & inline converter devices: parallel carried links grouped
+  const lan = buildEntitySignalIoModel(setup, "sanctuary_lan");
+  assert.equal(lan.role, "transport");
+  assert.equal(lan.carriedConnections.length, 4);
+  assert.equal(lan.carriedGroups.length, 3); // TF1 MTRX 1 & 2 -> OBS collapsed into 1 group
+
+  const conv = buildEntitySignalIoModel(setup, "sdi_to_hdmi_converters");
+  assert.equal(conv.role, "converter");
+  assert.equal(conv.carriedConnections.length, 2);
+  assert.equal(conv.carriedGroups.length, 2);
+
+  // Dante StageBox: return-via-StageBox connections matched directly onto analog output ports (0 unused, 0 duplicate carried section)
+  const tio = buildEntitySignalIoModel(setup, "yamaha_tio");
+  assert.equal(tio.role, "hub");
+  assert.equal(tio.inputRows.length, 3);
+  assert.equal(tio.outputRows.length, 3);
+  assert.equal(tio.unusedPortCount, 0);
+  assert.equal(tio.carriedConnections.length, 0);
+  const auxOut = tio.outputRows.find((r) => r.portId === "out_aux_1_5");
+  const mtrxOut = tio.outputRows.find((r) => r.portId === "out_mtrx_3");
+  assert.equal(auxOut.linkGroups[0].peerEntityId, "monitor_amp");
+  assert.equal(auxOut.linkGroups[0].returnFrom?.entityId, "yamaha_tf1");
+  assert.equal(auxOut.linkGroups[0].returnFrom?.portLabel, "AUX 1");
+  assert.equal(mtrxOut.linkGroups[0].peerEntityId, "main_amp");
+  assert.equal(mtrxOut.linkGroups[0].returnFrom?.portLabel, "MTRX 3");
 });
