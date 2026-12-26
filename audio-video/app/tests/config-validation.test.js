@@ -35,7 +35,7 @@ import {
   validateLogicalLayout
 } from "../src/layouts.js";
 import { validateSetupData, validateTf1PatchData } from "../src/validation-core.js";
-import { filterTf1PatchRows } from "../src/tf1-patch-modal.js";
+import { buildDanteMatrixModel, filterTf1PatchRows } from "../src/tf1-patch-modal.js";
 import {
   buildEntitySignalIoModel,
   DEVICE_CATEGORIES,
@@ -1521,4 +1521,24 @@ test("Yamaha TF1 & Dante StageBox channel patch sheet validates against schema, 
   const badStereo = structuredClone(tf1Patch);
   delete badStereo.inputs[1].stereoPair;
   assert.ok(validateTf1PatchData(badStereo, tf1PatchSchema, setup).some((e) => e.includes("stereo pair")));
+
+  // Dante Routing Matrix derived directly from tf1-patch.json (active vs showSpare)
+  const dmActive = buildDanteMatrixModel(tf1Patch, { showSpare: false });
+  assert.equal(dmActive.activeRouteCount, 18); // 8 StageBox->TF1 + 8 TF1->StageBox + 2 TF1->OBS
+  assert.equal(dmActive.mismatchCount, 1); // CH 22 Acc 2
+  assert.equal(dmActive.unpatchedWarningCount, 2); // OBS Studio:3 & :4
+  assert.deepEqual(dmActive.txGroups.map((g) => [g.id, g.channels.length]), [["stagebox", 8], ["tf1", 8]]);
+  assert.deepEqual(dmActive.rxGroups.map((g) => [g.id, g.channels.length]), [["tf1", 8], ["stagebox", 8], ["obs", 4]]);
+
+  // Verify MTRX 3 fans out to StageBox OUT 06, 07, 08
+  const sbRx = dmActive.rxGroups.find((g) => g.id === "stagebox").channels;
+  assert.deepEqual(
+    sbRx.filter((r) => r.txId === "tf1:matrix_3").map((r) => r.ch),
+    ["OUT 06", "OUT 07", "OUT 08"]
+  );
+
+  // Show spare exposes StageBox IN 09-16 and unsubscribed TF1 SLOT 3-16
+  const dmSpare = buildDanteMatrixModel(tf1Patch, { showSpare: true });
+  assert.equal(dmSpare.txGroups.find((g) => g.id === "stagebox").channels.length, 16);
+  assert.equal(dmSpare.rxGroups.find((g) => g.id === "tf1").channels.length, 22); // 8 StageBox + 14 unsubscribed SLOT 3-16
 });

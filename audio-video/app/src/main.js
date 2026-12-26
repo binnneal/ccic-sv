@@ -338,7 +338,7 @@ async function initializeApp() {
   await refreshRepositoryStatus();
   await commentsUi.initOnStartup();
   const initialPatch = new URLSearchParams(window.location.search).get("patch");
-  if (initialPatch === "yamaha_tf1" || initialPatch === "yamaha_tio") {
+  if (initialPatch === "yamaha_tf1" || initialPatch === "yamaha_tio" || initialPatch === "dante") {
     launchTf1PatchSheet(initialPatch, { syncUrl: false });
   }
   window.setInterval(refreshRepositoryStatus, 5000);
@@ -357,10 +357,11 @@ function setPatchUrlParam(targetId) {
 
 function launchTf1PatchSheet(targetId = "yamaha_tf1", { syncUrl = true } = {}) {
   const isStageBox = targetId === "yamaha_tio";
-  if (syncUrl) setPatchUrlParam(isStageBox ? "yamaha_tio" : "yamaha_tf1");
+  const isDante = targetId === "dante";
+  if (syncUrl) setPatchUrlParam(isDante ? "dante" : isStageBox ? "yamaha_tio" : "yamaha_tf1");
   openTf1PatchModal({
     container: app,
-    initialTab: isStageBox ? "both" : "inputs",
+    initialTab: isDante ? "dante" : isStageBox ? "both" : "inputs",
     initialFilter: isStageBox ? "stagebox" : "all",
     onJumpEntity: (entityId) => {
       const target = entityById.get(entityId);
@@ -5148,6 +5149,9 @@ function renderInspector(inspector) {
   let ioSectionMarkup = "";
   if (io.role === "converter" || io.role === "transport") {
     const carriedHeading = io.role === "converter" ? "Converted signals" : "Transported signals";
+    const danteMatrixBtn = device.id === "sanctuary_lan"
+      ? `<button type="button" class="io-patch-launch-btn" data-open-tf1-patch="dante" title="Open Dante Network Routing Matrix (StageBox ↔ Yamaha TF1 ↔ OBS Studio)">Dante matrix ↗</button>`
+      : "";
     const portChips = io.unusedRows.map((row) => {
       const labelLower = row.displayLabel.toLowerCase();
       const showProto = row.shortProtocol && !labelLower.includes(row.shortProtocol.toLowerCase());
@@ -5155,7 +5159,7 @@ function renderInspector(inspector) {
     }).join("");
     ioSectionMarkup = `
       <div class="inspector-section">
-        <div class="section-title"><h3>${escapeHtml(carriedHeading)}</h3><span>${io.carriedConnections.length}</span></div>
+        <div class="section-title"><h3>${escapeHtml(carriedHeading)}</h3><div class="section-title-right">${danteMatrixBtn}<span>${io.carriedConnections.length}</span></div></div>
         ${renderCarriedTable(io.carriedGroups)}
       </div>
       ${portChips ? `
@@ -5235,7 +5239,9 @@ function renderInspector(inspector) {
       ? `<button type="button" class="io-patch-launch-btn" data-open-tf1-patch="yamaha_tf1" title="Open full Yamaha TF1 channel-by-channel Input & Output patch sheet with Dante StageBox/OBS routing">Patch sheet (${tf1Patch.inputs.length + tf1Patch.outputs.length}) ↗</button>`
       : device.id === tf1Patch.stageBox.deviceId
         ? `<button type="button" class="io-patch-launch-btn" data-open-tf1-patch="yamaha_tio" title="Open Yamaha TF1 & Dante StageBox channel patch sheet filtered to StageBox IN 01–08 & OUT 01–08">Dante patch ↗</button>`
-        : "";
+        : device.id === tf1Patch.danteObs?.deviceId
+          ? `<button type="button" class="io-patch-launch-btn" data-open-tf1-patch="dante" title="Open Dante Network Routing Matrix (StageBox ↔ Yamaha TF1 ↔ OBS Studio)">Dante matrix ↗</button>`
+          : "";
 
     ioSectionMarkup = `
       <div class="inspector-section">

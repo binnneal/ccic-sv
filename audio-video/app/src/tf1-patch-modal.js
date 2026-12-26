@@ -179,6 +179,263 @@ export function getTf1PatchData() {
   return tf1PatchData;
 }
 
+export function buildDanteMatrixModel(patch = tf1PatchData, { showSpare = false, query = "" } = {}) {
+  const q = String(query ?? "").trim().toLowerCase();
+  const stageBoxId = patch.stageBox?.danteDevice ?? "Y002-aStageBox1";
+  const tf1Id = patch.danteDevice ?? "Y000-aTF1";
+  const obsHostId = patch.danteObs?.danteHost ?? "DESKTOP-NDK9AQJ";
+
+  // 1. Build Transmitters (columns)
+  const stageBoxTxByNum = new Map();
+  for (const row of patch.inputs ?? []) {
+    if (row.source?.kind !== "stagebox_dante") continue;
+    const match = String(row.source.stageBoxChannel ?? "").match(/(\d+)/);
+    const num = match ? Number(match[1]) : null;
+    if (!num) continue;
+    const numStr = String(num).padStart(2, "0");
+    stageBoxTxByNum.set(num, {
+      id: `stagebox:${numStr}`,
+      groupId: "stagebox",
+      shortLabel: numStr,
+      detailLabel: row.name,
+      entityId: row.source.entityId ?? patch.stageBox?.deviceId,
+      peerLabel: row.source.peerLabel ?? "",
+      active: true
+    });
+  }
+  const stageBoxTxChannels = [];
+  const sbCap = patch.stageBox?.inputCapacity ?? 16;
+  for (let n = 1; n <= sbCap; n += 1) {
+    if (stageBoxTxByNum.has(n)) {
+      stageBoxTxChannels.push(stageBoxTxByNum.get(n));
+    } else if (showSpare) {
+      const numStr = String(n).padStart(2, "0");
+      stageBoxTxChannels.push({
+        id: `stagebox:${numStr}`,
+        groupId: "stagebox",
+        shortLabel: numStr,
+        detailLabel: "Spare",
+        entityId: patch.stageBox?.deviceId,
+        peerLabel: "",
+        active: false
+      });
+    }
+  }
+
+  const tf1TxChannels = [];
+  for (const row of patch.outputs ?? []) {
+    const hasDanteDest = (row.destinations ?? []).some(
+      (d) => d.kind === "stagebox_dante" || d.kind === "obs_dante"
+    );
+    if (!hasDanteDest && !showSpare) continue;
+    tf1TxChannels.push({
+      id: `tf1:${row.portId}`,
+      groupId: "tf1",
+      shortLabel: row.ch,
+      detailLabel: row.name || row.ch,
+      slot: row.slot,
+      entityId: patch.deviceId,
+      active: hasDanteDest
+    });
+  }
+
+  // 2. Build Receivers (rows) & crosspoint subscriptions
+  const tf1RxChannels = [];
+  for (const row of patch.inputs ?? []) {
+    if (row.source?.kind === "stagebox_dante") {
+      const match = String(row.source.stageBoxChannel ?? "").match(/(\d+)/);
+      const numStr = match ? String(Number(match[1])).padStart(2, "0") : null;
+      tf1RxChannels.push({
+        id: `tf1-rx:${row.portId}`,
+        groupId: "tf1",
+        ch: row.ch,
+        name: row.name,
+        peerLabel: row.source.peerLabel ?? "",
+        entityId: row.source.entityId ?? null,
+        txId: numStr ? `stagebox:${numStr}` : null,
+        status: row.source.danteStatus === "mismatch" ? "mismatch" : "ok",
+        detail: row.source.detail ?? `${stageBoxId}:${numStr} → ${tf1Id}:${row.ch} (${row.name})`,
+        active: true
+      });
+    } else if (showSpare && row.inputSelect?.mode === "slot") {
+      tf1RxChannels.push({
+        id: `tf1-rx:${row.portId}`,
+        groupId: "tf1",
+        ch: row.ch,
+        name: row.name,
+        peerLabel: "",
+        entityId: null,
+        txId: null,
+        status: "unsubscribed",
+        detail: `${tf1Id}:${row.ch} (${row.name}) — SLOT ${row.inputSelect.slotLabel} unsubscribed`,
+        active: false
+      });
+    }
+  }
+
+  const stageBoxRxByNum = new Map();
+  for (const row of patch.outputs ?? []) {
+    for (const dest of row.destinations ?? []) {
+      if (dest.kind !== "stagebox_dante") continue;
+      for (const chStr of dest.stageBoxChannels ?? []) {
+        const match = String(chStr).match(/(\d+)/);
+        if (!match) continue;
+        const num = Number(match[1]);
+        const numStr = String(num).padStart(2, "0");
+        stageBoxRxByNum.set(num, {
+          id: `stagebox-rx:${numStr}`,
+          groupId: "stagebox",
+          ch: `OUT ${numStr}`,
+          name: dest.peerLabel || row.ch,
+          peerLabel: dest.peerLabel ?? "",
+          entityId: dest.entityId ?? null,
+          txId: `tf1:${row.portId}`,
+          status: dest.danteStatus === "mismatch" ? "mismatch" : "ok",
+          detail: `${tf1Id}:${row.ch} (SLOT ${row.slot}) → ${stageBoxId}:OUT ${numStr}${dest.peerLabel ? ` → ${dest.peerLabel}` : ""}`,
+          active: true
+        });
+      }
+    }
+  }
+  const stageBoxRxChannels = [];
+  const sbOutCap = patch.stageBox?.outputCapacity ?? 8;
+  for (let n = 1; n <= sbOutCap; n += 1) {
+    if (stageBoxRxByNum.has(n)) {
+      stageBoxRxChannels.push(stageBoxRxByNum.get(n));
+    } else if (showSpare) {
+      const numStr = String(n).padStart(2, "0");
+      stageBoxRxChannels.push({
+        id: `stagebox-rx:${numStr}`,
+        groupId: "stagebox",
+        ch: `OUT ${numStr}`,
+        name: "Spare",
+        peerLabel: "",
+        entityId: null,
+        txId: null,
+        status: "unsubscribed",
+        detail: `${stageBoxId}:OUT ${numStr} — unpatched`,
+        active: false
+      });
+    }
+  }
+
+  const obsRxChannels = [];
+  for (const row of patch.outputs ?? []) {
+    for (const dest of row.destinations ?? []) {
+      if (dest.kind !== "obs_dante") continue;
+      obsRxChannels.push({
+        id: `obs-rx:${dest.label}`,
+        groupId: "obs",
+        ch: dest.label,
+        name: row.name,
+        peerLabel: dest.peerLabel ?? "OBS Studio",
+        entityId: dest.entityId ?? patch.danteObs?.deviceId ?? null,
+        txId: `tf1:${row.portId}`,
+        status: "ok",
+        detail: `${tf1Id}:${row.ch} (SLOT ${row.slot}) → ${obsHostId}:${dest.label}${row.delayMeters ? ` · ${row.delayMeters} m delay` : ""}`,
+        active: true
+      });
+    }
+  }
+  for (const chLabel of patch.danteObs?.unpatchedChannels ?? []) {
+    obsRxChannels.push({
+      id: `obs-rx:${chLabel}`,
+      groupId: "obs",
+      ch: chLabel,
+      name: "Unpatched",
+      peerLabel: "",
+      entityId: patch.danteObs?.deviceId ?? null,
+      txId: null,
+      status: "unpatched",
+      detail: `${obsHostId}:${chLabel} — no Dante transmitter subscribed (warning in Dante Controller)`,
+      active: false
+    });
+  }
+
+  const txGroupsRaw = [
+    {
+      id: "stagebox",
+      label: stageBoxId,
+      shortName: "StageBox",
+      entityId: patch.stageBox?.deviceId,
+      channels: stageBoxTxChannels
+    },
+    {
+      id: "tf1",
+      label: tf1Id,
+      shortName: "Yamaha TF1",
+      entityId: patch.deviceId,
+      channels: tf1TxChannels
+    }
+  ];
+
+  const rxGroupsRaw = [
+    {
+      id: "tf1",
+      label: tf1Id,
+      shortName: "Yamaha TF1",
+      entityId: patch.deviceId,
+      channels: tf1RxChannels
+    },
+    {
+      id: "stagebox",
+      label: stageBoxId,
+      shortName: "StageBox",
+      entityId: patch.stageBox?.deviceId,
+      channels: stageBoxRxChannels
+    },
+    {
+      id: "obs",
+      label: obsHostId,
+      shortName: "OBS Studio",
+      entityId: patch.danteObs?.deviceId,
+      channels: obsRxChannels
+    }
+  ];
+
+  // Apply search query across rows (keeping matching Rx rows and any Tx connected to them or matching query)
+  const matchesText = (fields) =>
+    !q || fields.some((v) => String(v ?? "").toLowerCase().includes(q));
+
+  const rxGroups = rxGroupsRaw
+    .map((group) => {
+      const channels = group.channels.filter((r) =>
+        matchesText([group.label, group.shortName, r.ch, r.name, r.peerLabel, r.detail, r.status])
+      );
+      return { ...group, channels };
+    })
+    .filter((group) => group.channels.length > 0);
+
+  const referencedTxIds = new Set(
+    rxGroups.flatMap((g) => g.channels.map((r) => r.txId).filter(Boolean))
+  );
+  const txGroups = txGroupsRaw
+    .map((group) => {
+      const channels = q
+        ? group.channels.filter(
+            (c) =>
+              referencedTxIds.has(c.id) ||
+              matchesText([group.label, group.shortName, c.shortLabel, c.detailLabel, c.peerLabel, c.slot ? `slot ${c.slot}` : ""])
+          )
+        : group.channels;
+      return { ...group, channels };
+    })
+    .filter((group) => group.channels.length > 0);
+
+  const allRx = rxGroups.flatMap((g) => g.channels);
+  const activeRouteCount = allRx.filter((r) => Boolean(r.txId)).length;
+  const mismatchCount = allRx.filter((r) => r.status === "mismatch").length;
+  const unpatchedWarningCount = allRx.filter((r) => r.status === "unpatched").length;
+
+  return {
+    txGroups,
+    rxGroups,
+    activeRouteCount,
+    mismatchCount,
+    unpatchedWarningCount
+  };
+}
+
 export function openTf1PatchModal({
   container,
   patch = tf1PatchData,
@@ -190,8 +447,11 @@ export function openTf1PatchModal({
   container.querySelector(".tf-patch-backdrop")?.remove();
 
   const modalState = {
-    tab: initialTab, // "inputs" | "outputs" | "both"
+    tab: initialTab, // "inputs" | "outputs" | "dante" | "both"
     filter: initialFilter, // "all" | "stagebox" | "active" | "phantom" | "omni" | "mismatch"
+    danteShowSpare: false,
+    collapsedTxGroups: new Set(),
+    collapsedRxGroups: new Set(),
     query: ""
   };
 
@@ -301,11 +561,14 @@ export function openTf1PatchModal({
   const phantomCount = (patch.inputs ?? []).filter((r) => r.phantom48v === true).length;
   const omniCount = (patch.outputs ?? []).filter((r) => (r.omniOuts ?? []).length > 0).length;
 
+  const danteBase = buildDanteMatrixModel(patch, { showSpare: false });
+
   const renderControls = () => {
     tabGroup.replaceChildren();
     const tabs = [
       ["inputs", `Inputs (${patch.inputs.length})`],
       ["outputs", `Outputs (${patch.outputs.length})`],
+      ["dante", `Dante Matrix (${danteBase.activeRouteCount})`],
       ["both", `All (${patch.inputs.length + patch.outputs.length})`]
     ];
     for (const [id, label] of tabs) {
@@ -328,6 +591,39 @@ export function openTf1PatchModal({
     }
 
     filterGroup.replaceChildren();
+    if (modalState.tab === "dante") {
+      const activeBtn = createEl(
+        "button",
+        `filter-pill${!modalState.danteShowSpare ? " active" : ""}`,
+        `Active routes (${danteBase.activeRouteCount})`
+      );
+      activeBtn.type = "button";
+      activeBtn.dataset.danteScope = "active";
+      activeBtn.setAttribute("aria-pressed", String(!modalState.danteShowSpare));
+      activeBtn.addEventListener("click", () => {
+        modalState.danteShowSpare = false;
+        renderControls();
+        renderBody({ resetScroll: true });
+      });
+
+      const spareBtn = createEl(
+        "button",
+        `filter-pill${modalState.danteShowSpare ? " active" : ""}`,
+        "Show spare channels"
+      );
+      spareBtn.type = "button";
+      spareBtn.dataset.danteScope = "spare";
+      spareBtn.setAttribute("aria-pressed", String(modalState.danteShowSpare));
+      spareBtn.addEventListener("click", () => {
+        modalState.danteShowSpare = true;
+        renderControls();
+        renderBody({ resetScroll: true });
+      });
+
+      filterGroup.append(activeBtn, spareBtn);
+      return;
+    }
+
     const filters = [
       { id: "all", label: "All" },
       { id: "stagebox", label: `StageBox (${stageBoxTotal})` },
@@ -671,9 +967,244 @@ export function openTf1PatchModal({
     return section;
   };
 
+  const buildDanteMatrixSection = () => {
+    const model = buildDanteMatrixModel(patch, {
+      showSpare: modalState.danteShowSpare,
+      query: modalState.query
+    });
+    const section = createEl("section", "tf-table-section dm-section");
+    const secHead = createEl("div", "tf-section-head");
+    const summaryBits = [
+      `${model.activeRouteCount} active subscriptions`,
+      model.mismatchCount ? `${model.mismatchCount} TF1 input mismatch` : "",
+      model.unpatchedWarningCount ? `${model.unpatchedWarningCount} unpatched OBS warnings` : ""
+    ].filter(Boolean);
+    secHead.append(
+      createEl("h3", "", "Dante Network Routing Matrix (Transmitters → Receivers)"),
+      createEl("span", "tf-section-count", summaryBits.join(" · "))
+    );
+    section.append(secHead);
+
+    if (!model.rxGroups.length || !model.txGroups.length) {
+      section.append(createEl("p", "muted-copy tf-empty-msg", "No Dante routes match this filter."));
+      return section;
+    }
+
+    // Build flattened visible Tx columns (collapsing any collapsed Tx group into 1 summary col)
+    const txColumns = [];
+    for (const group of model.txGroups) {
+      if (modalState.collapsedTxGroups.has(group.id)) {
+        txColumns.push({ isGroupSummary: true, group, txIds: new Set(group.channels.map((c) => c.id)), isGroupEnd: true });
+      } else {
+        for (const [idx, ch] of group.channels.entries()) {
+          txColumns.push({ isGroupSummary: false, group, channel: ch, isGroupEnd: idx === group.channels.length - 1 });
+        }
+      }
+    }
+
+    const scroll = createEl("div", `tf-table-scroll dm-table-scroll${modalState.danteShowSpare ? " is-wide" : ""}`);
+    const table = createEl("table", "tf-patch-table dm-table");
+
+    const thead = document.createElement("thead");
+    const trGroup = document.createElement("tr");
+    const cornerTh = createEl("th", "dm-corner-th");
+    cornerTh.rowSpan = 2;
+    cornerTh.colSpan = 2;
+    const cornerInner = createEl("div", "dm-corner-inner");
+    cornerInner.append(
+      createEl("span", "dm-axis-tx", "Transmitters →"),
+      createEl("span", "dm-axis-rx", "↓ Receivers")
+    );
+    cornerTh.append(cornerInner);
+    trGroup.append(cornerTh);
+
+    for (const group of model.txGroups) {
+      const collapsed = modalState.collapsedTxGroups.has(group.id);
+      const th = createEl("th", `dm-tx-group-th${collapsed ? " is-collapsed" : ""}`);
+      th.colSpan = collapsed ? 1 : group.channels.length;
+      th.scope = "colgroup";
+      const wrap = createEl("div", "dm-group-head");
+      const toggle = createEl("button", "dm-collapse-btn", collapsed ? "+" : "−");
+      toggle.type = "button";
+      toggle.title = collapsed ? `Expand ${group.label} transmitters` : `Collapse ${group.label} transmitters`;
+      toggle.setAttribute("aria-expanded", String(!collapsed));
+      toggle.addEventListener("click", () => {
+        if (collapsed) modalState.collapsedTxGroups.delete(group.id);
+        else modalState.collapsedTxGroups.add(group.id);
+        renderBody();
+      });
+      const labelEl = createEl("span", "dm-group-name", collapsed ? group.shortName : `${group.label} (${group.channels.length})`);
+      wrap.append(toggle, labelEl);
+      th.append(wrap);
+      trGroup.append(th);
+    }
+
+    const trCols = document.createElement("tr");
+    for (const col of txColumns) {
+      const th = createEl(
+        "th",
+        `dm-tx-col-th${col.isGroupSummary ? " is-summary-col" : ""}${col.channel && !col.channel.active ? " is-spare-col" : ""}${col.isGroupEnd ? " is-group-end" : ""}`
+      );
+      th.scope = "col";
+      if (col.isGroupSummary) {
+        th.append(createEl("span", "dm-vlabel", `${col.group.channels.length} Tx`));
+        th.title = `${col.group.label} (${col.group.channels.length} transmitters collapsed)`;
+      } else {
+        const ch = col.channel;
+        const vWrap = createEl("div", "dm-vlabel");
+        vWrap.append(createEl("strong", "", ch.shortLabel));
+        const normShort = String(ch.shortLabel ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "").replace(/^mtrx/, "matrix");
+        const normDetail = String(ch.detailLabel ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "").replace(/^mtrx/, "matrix");
+        if (ch.detailLabel && normDetail !== normShort) {
+          vWrap.append(createEl("span", "dm-vsub", ch.detailLabel));
+        }
+        th.append(vWrap);
+        th.title = `${col.group.label}:${ch.shortLabel}${ch.detailLabel ? ` (${ch.detailLabel})` : ""}${ch.slot ? ` · SLOT ${ch.slot}` : ""}`;
+      }
+      trCols.append(th);
+    }
+    thead.append(trGroup, trCols);
+
+    const tbody = document.createElement("tbody");
+
+    const makeCrosspointCell = (status, tooltip, { isSummary = false, isSpare = false, isGroupEnd = false } = {}) => {
+      const td = createEl(
+        "td",
+        `dm-cell${isSummary ? " is-summary-cell" : ""}${isSpare ? " is-spare-cell" : ""}${isGroupEnd ? " is-group-end" : ""}${status ? ` is-${status}` : ""}`
+      );
+      if (tooltip) td.title = tooltip;
+      if (status === "ok") {
+        td.append(createEl("span", "dm-mark is-ok", "✓"));
+      } else if (status === "mismatch") {
+        td.append(createEl("span", "dm-mark is-warn", "⚠"));
+      }
+      return td;
+    };
+
+    for (const rxGroup of model.rxGroups) {
+      const collapsed = modalState.collapsedRxGroups.has(rxGroup.id);
+      const groupHasActive = rxGroup.channels.some((r) => Boolean(r.txId));
+      const groupHasWarn = rxGroup.channels.some((r) => r.status === "mismatch" || r.status === "unpatched");
+
+      // Receiver device group summary row (just like Dante Controller's device header row!)
+      const gTr = createEl("tr", `dm-rx-group-row${collapsed ? " is-collapsed" : ""}`);
+      const gLabelTd = createEl("td", "dm-rx-group-td");
+      const gWrap = createEl("div", "dm-group-head");
+      const gToggle = createEl("button", "dm-collapse-btn", collapsed ? "+" : "−");
+      gToggle.type = "button";
+      gToggle.title = collapsed ? `Expand ${rxGroup.label} receivers` : `Collapse ${rxGroup.label} receivers`;
+      gToggle.setAttribute("aria-expanded", String(!collapsed));
+      gToggle.addEventListener("click", () => {
+        if (collapsed) modalState.collapsedRxGroups.delete(rxGroup.id);
+        else modalState.collapsedRxGroups.add(rxGroup.id);
+        renderBody();
+      });
+      gWrap.append(
+        gToggle,
+        createEl("strong", "dm-group-name", rxGroup.label),
+        createEl("span", "dm-group-sub", `${rxGroup.shortName} · ${rxGroup.channels.length}`)
+      );
+      gLabelTd.append(gWrap);
+
+      const gStatusTd = createEl("td", "dm-status-cell");
+      if (groupHasWarn && !groupHasActive) {
+        gStatusTd.append(createEl("span", "dm-mark is-warn", "⚠"));
+      } else if (groupHasActive) {
+        gStatusTd.append(createEl("span", `dm-mark ${groupHasWarn ? "is-mixed" : "is-ok"}`, groupHasWarn ? "✓!" : "✓"));
+        gStatusTd.title = groupHasWarn
+          ? `${rxGroup.label}: active Dante subscriptions with warning/mismatch`
+          : `${rxGroup.label}: active Dante subscriptions`;
+      }
+      gTr.append(gLabelTd, gStatusTd);
+
+      for (const col of txColumns) {
+        const matchingRows = col.isGroupSummary
+          ? rxGroup.channels.filter((r) => r.txId && col.txIds.has(r.txId))
+          : rxGroup.channels.filter((r) => r.txId === col.channel.id);
+        const status = matchingRows.length
+          ? (matchingRows.some((r) => r.status === "mismatch") ? "mismatch" : "ok")
+          : "";
+        const tip = matchingRows.length
+          ? `${col.group.label}${col.channel ? `:${col.channel.shortLabel}` : ""} → ${rxGroup.label} (${matchingRows.map((r) => r.ch).join(", ")})`
+          : "";
+        gTr.append(makeCrosspointCell(status, tip, {
+          isSummary: true,
+          isSpare: Boolean(col.channel && !col.channel.active),
+          isGroupEnd: col.isGroupEnd
+        }));
+      }
+      tbody.append(gTr);
+
+      if (collapsed) continue;
+
+      for (const rx of rxGroup.channels) {
+        const rTr = createEl(
+          "tr",
+          `dm-rx-row${rx.status === "mismatch" ? " is-mismatch" : ""}${rx.status === "unpatched" ? " is-unpatched-warn" : ""}${rx.status === "unsubscribed" ? " is-unsubscribed" : ""}`
+        );
+        const labelTd = createEl("td", "dm-rx-label-td");
+        const labelWrap = createEl("div", "dm-rx-label-wrap");
+        labelWrap.append(createEl("span", "dm-rx-ch", rx.ch));
+        if (rx.peerLabel && rx.entityId) {
+          labelWrap.append(makePeerJump(rx.entityId, rx.name !== rx.peerLabel ? `${rx.name} · ${rx.peerLabel}` : rx.peerLabel));
+        } else if (rx.name) {
+          labelWrap.append(createEl("span", "dm-rx-name", rx.name));
+        }
+        labelTd.append(labelWrap);
+        if (rx.status === "mismatch") {
+          labelTd.append(createEl("div", "tf-mismatch-caption", "TF1 set to local INPUT 6 (verify)"));
+        }
+
+        const statusTd = createEl("td", "dm-status-cell");
+        if (rx.status === "ok") {
+          statusTd.append(createEl("span", "dm-mark is-ok", "✓"));
+          statusTd.title = rx.detail;
+        } else if (rx.status === "mismatch" || rx.status === "unpatched") {
+          statusTd.append(createEl("span", "dm-mark is-warn", "⚠"));
+          statusTd.title = rx.detail;
+        } else {
+          statusTd.append(createEl("span", "tf-dash", "–"));
+        }
+        rTr.append(labelTd, statusTd);
+
+        for (const col of txColumns) {
+          const hit = col.isGroupSummary
+            ? Boolean(rx.txId && col.txIds.has(rx.txId))
+            : rx.txId === col.channel.id;
+          const cellStatus = hit ? (rx.status === "mismatch" ? "mismatch" : "ok") : "";
+          rTr.append(makeCrosspointCell(cellStatus, hit ? rx.detail : "", {
+            isSummary: col.isGroupSummary,
+            isSpare: Boolean(col.channel && !col.channel.active),
+            isGroupEnd: col.isGroupEnd
+          }));
+        }
+        tbody.append(rTr);
+      }
+    }
+
+    table.append(thead, tbody);
+    scroll.append(table);
+    section.append(scroll);
+
+    const legend = createEl("div", "dm-legend");
+    const addLegend = (markClass, glyph, text) => {
+      const item = createEl("span", "dm-legend-item");
+      item.append(createEl("span", `dm-mark ${markClass}`, glyph), createEl("span", "", text));
+      legend.append(item);
+    };
+    addLegend("is-ok", "✓", "Active Dante subscription");
+    addLegend("is-warn", "⚠", "Mismatch / unpatched warning (CH 22 local INPUT 6; OBS Studio:3–4)");
+    section.append(legend);
+    return section;
+  };
+
   const renderBody = ({ resetScroll = false } = {}) => {
     body.replaceChildren();
     if (resetScroll) body.scrollTop = 0;
+    if (modalState.tab === "dante") {
+      body.append(buildDanteMatrixSection());
+      return;
+    }
     const { inputs, outputs } = filterTf1PatchRows(patch, modalState);
     if (modalState.tab === "inputs" || modalState.tab === "both") {
       body.append(buildInputsSection(inputs));
