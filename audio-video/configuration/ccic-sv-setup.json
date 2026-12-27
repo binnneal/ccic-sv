@@ -96,6 +96,7 @@
       "zone": "Control Booth",
       "category": "video_switcher",
       "model": "Blackmagic Smart Videohub 12×12",
+      "image": "blackmagic-smart-videohub-12x12.webp",
       "notes": "SDI matrix only (Ethernet control; no NDI encoding). Video-only TV outputs.",
       "ports": [
         {
@@ -139,7 +140,7 @@
       "id": "sanctuary_lan",
       "name": "Sanctuary Network Switch",
       "zone": "Sanctuary",
-      "category": "network",
+      "category": "network_switch",
       "notes": "L2 switch for NDI and Dante primary traffic (NDI is not used for TV distribution).",
       "ports": [
         {
@@ -228,6 +229,7 @@
       "zone": "Front Rack",
       "category": "stage_box",
       "model": "Yamaha Tio1608-D",
+      "image": "yamaha-tio1608-d.webp",
       "notes": "Dante ID: Y002-aStageBox1 (16-in / 8-out). IN 01–08 → TF1 CH 17–24; IN 09–16 spare.",
       "ports": [
         {
@@ -287,8 +289,9 @@
       "id": "yamaha_tf1",
       "name": "Yamaha TF1 Digital Mixing Console",
       "zone": "Control Booth",
-      "category": "mixer",
+      "category": "audio_mixer",
       "model": "Yamaha TF1",
+      "image": "yamaha-tf1.webp",
       "notes": "Dante Primary Leader Clock: Y000-aTF1 · Scene \"A07 chinese s\".",
       "ports": [
         {
@@ -889,7 +892,7 @@
       "id": "dante_dynamic_mics",
       "name": "Dynamic Mics (Dante)",
       "zone": "Stage",
-      "category": "microphone",
+      "category": "audio_input",
       "quantity": 4,
       "notes": "TF1 CH 17–20 (SLOT 17–20) · +48V OFF · HPF ON · DCA 1.",
       "ports": [
@@ -908,7 +911,7 @@
       "id": "dante_condenser_mics",
       "name": "Condenser Mics — Key L/R",
       "zone": "Sanctuary",
-      "category": "microphone",
+      "category": "audio_input",
       "quantity": 2,
       "notes": "Grand Piano mics · TF1 CH 23–24 (stereo-linked) · +48V ON · HPF ON · DCA 3.",
       "ports": [
@@ -927,7 +930,7 @@
       "id": "dante_guitars",
       "name": "Acoustic Guitars",
       "zone": "Stage",
-      "category": "microphone",
+      "category": "audio_input",
       "quantity": 2,
       "notes": "TF1 CH 21–22 (DCA 2) · Acc 1 (CH 21) uses +48V ON (active DI).",
       "ports": [
@@ -946,7 +949,7 @@
       "id": "direct_mics",
       "name": "Dynamic Mics (Direct)",
       "zone": "Stage",
-      "category": "microphone",
+      "category": "audio_input",
       "quantity": 4,
       "notes": "Wired direct to TF1 rear XLR (bypasses StageBox) · +48V OFF · HPF ON.",
       "ports": [
@@ -965,7 +968,7 @@
       "id": "wireless_mics",
       "name": "Wireless Mics",
       "zone": "Stage",
-      "category": "microphone",
+      "category": "audio_input",
       "quantity": 4,
       "notes": "Analog RF mics (not Dante) · TF1 CH 25, 26, 29, 30.",
       "ports": [
@@ -984,7 +987,7 @@
       "id": "wireless_receivers",
       "name": "Wireless Mic Receivers",
       "zone": "Control Booth",
-      "category": "microphone",
+      "category": "audio_input",
       "quantity": 4,
       "notes": "Wired direct to TF1 rear XLR (not Dante).",
       "ports": [

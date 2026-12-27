@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import test from "node:test";
 import {
   addDeviceCategory,
@@ -47,6 +47,7 @@ import {
   getPhysicalFloorPlanDevices,
   getPhysicalMarkerKind,
   isPhysicalFloorPlanDevice,
+  isValidDeviceImageName,
   wrapLogicalCardTitle
 } from "../src/configuration-model.js";
 
@@ -441,13 +442,13 @@ test("renaming a host updates software endpoint references", () => {
 
 test("batch editing patches only specified fields on selected physical groups", () => {
   const result = applyDeviceBatchEdit(setup, ["stage_laptop", "yamaha_tf1"], {
-    category: "mixer",
+    category: "audio_mixer",
     zone: "Control Booth"
   });
   const source = result.devices.find((device) => device.id === "stage_laptop");
   const mixer = result.devices.find((device) => device.id === "yamaha_tf1");
   const unselected = result.devices.find((device) => device.id === "obs_pc");
-  assert.equal(source.category, "mixer");
+  assert.equal(source.category, "audio_mixer");
   assert.equal(source.zone, "Control Booth");
   assert.deepEqual(source.ports, setup.devices.find((device) => device.id === "stage_laptop").ports);
   assert.equal(mixer.zone, "Control Booth");
@@ -692,17 +693,24 @@ test("zone and passive object place/move helpers compute valid parents, clamp ed
 
 test("UI device category list includes revised starter types, friendly labels, and supports adding and renaming types", () => {
   assert.ok(DEVICE_CATEGORIES.includes("computer"));
-  assert.ok(DEVICE_CATEGORIES.includes("microphone"));
+  assert.ok(DEVICE_CATEGORIES.includes("audio_input"));
   assert.ok(DEVICE_CATEGORIES.includes("camera"));
   assert.ok(DEVICE_CATEGORIES.includes("stage_box"));
+  assert.ok(DEVICE_CATEGORIES.includes("audio_mixer"));
   assert.ok(DEVICE_CATEGORIES.includes("video_switcher"));
-  assert.equal(DEVICE_CATEGORIES.includes("source"), false);
-  assert.equal(DEVICE_CATEGORIES.includes("streaming"), false);
+  assert.ok(DEVICE_CATEGORIES.includes("network_switch"));
+  assert.equal(DEVICE_CATEGORIES.includes("microphone"), false);
+  assert.equal(DEVICE_CATEGORIES.includes("mixer"), false);
+  assert.equal(DEVICE_CATEGORIES.includes("network"), false);
   assert.deepEqual(getDeviceCategories(setup), DEVICE_CATEGORIES);
-  assert.equal(getDeviceCategoryLabel("computer"), "Computer / PC");
-  assert.equal(getDeviceCategoryLabel("microphone"), "Mic / Audio Input");
-  assert.equal(getDeviceCategoryLabel("stage_box"), "Stage Box (I/O)");
+  assert.equal(getDeviceCategoryLabel("computer"), "Computer");
+  assert.equal(getDeviceCategoryLabel("audio_input"), "Audio Input");
+  assert.equal(getDeviceCategoryLabel("stage_box"), "Stage Box");
+  assert.equal(getDeviceCategoryLabel("audio_mixer"), "Audio Mixer");
   assert.equal(getDeviceCategoryLabel("video_switcher"), "Video Switcher");
+  assert.equal(getDeviceCategoryLabel("display"), "Display");
+  assert.equal(getDeviceCategoryLabel("converter"), "Converter");
+  assert.equal(getDeviceCategoryLabel("network_switch"), "Network Switch");
   assert.equal(getDeviceCategoryLabel("ptz_camera"), "PTZ Camera");
   assert.equal(getDeviceCategoryLabel("io_box"), "I/O Box");
 
@@ -721,7 +729,7 @@ test("UI device category list includes revised starter types, friendly labels, a
   assert.equal(getDeviceCategories(renamed.setup).includes("stage_box"), false);
   assert.ok(getDeviceCategories(renamed.setup).includes("io_box"));
   assert.deepEqual(validateSetupData(renamed.setup, schema), []);
-  assert.throws(() => renameDeviceCategory(renamed.setup, "io_box", "mixer"), /already exists/);
+  assert.throws(() => renameDeviceCategory(renamed.setup, "io_box", "audio_mixer"), /already exists/);
   assert.throws(() => renameDeviceCategory(renamed.setup, "io_box", "io_box"), /already named/);
 
   const invalidTypeSetup = structuredClone(renamed.setup);
@@ -867,7 +875,7 @@ test("physical floor plan skips logical, software, Inline, and Cloud devices and
   const physicalDevices = getPhysicalFloorPlanDevices(setup);
   assert.equal(physicalDevices.some((device) => device.zone === "Inline" || device.zone === "Cloud"), false);
   assert.equal(isPhysicalFloorPlanDevice({ id: "inline_x", zone: "Inline", category: "converter" }), false);
-  assert.equal(isPhysicalFloorPlanDevice({ id: "cloud_x", zone: "Cloud", category: "network" }), false);
+  assert.equal(isPhysicalFloorPlanDevice({ id: "cloud_x", zone: "Cloud", category: "network_switch" }), false);
   assert.equal(isPhysicalFloorPlanDevice({ id: "virt_x", zone: "Stage", category: "computer", logicalOnly: true }), false);
   assert.equal(isPhysicalFloorPlanDevice({ id: "app_x", entityType: "application", zone: "Control Booth" }), false);
   assert.equal(isPhysicalFloorPlanDevice(setup.devices.find((d) => d.id === "yamaha_tio")), true);
@@ -1148,7 +1156,7 @@ test("device duplication copies metadata and ports with smart numbering without 
     id: "wireless_mic_1",
     name: "Wireless Mic 1",
     zone: "Stage",
-    category: "microphone",
+    category: "audio_input",
     model: "Shure ULXD",
     notes: "Handheld",
     ports: [{ id: "xlr_out", label: "XLR Out", direction: "output", medium: "analog", protocol: "Analog Audio" }]
@@ -1541,4 +1549,28 @@ test("Yamaha TF1 & Dante StageBox channel patch sheet validates against schema, 
   const dmSpare = buildDanteMatrixModel(tf1Patch, { showSpare: true });
   assert.equal(dmSpare.txGroups.find((g) => g.id === "stagebox").channels.length, 16);
   assert.equal(dmSpare.rxGroups.find((g) => g.id === "tf1").channels.length, 22); // 8 StageBox + 14 unsubscribed SLOT 3-16
+});
+
+test("device product images validate safely, exist in bundled assets, and preserve across duplication", async () => {
+  const imagedDevices = setup.devices.filter((d) => d.image);
+  assert.deepEqual(
+    imagedDevices.map((d) => d.id).sort(),
+    ["blackmagic_switcher", "yamaha_tf1", "yamaha_tio"]
+  );
+  for (const device of imagedDevices) {
+    assert.equal(isValidDeviceImageName(device.image), true, `${device.id} image name valid`);
+    await access(new URL(`../src/assets/devices/${device.image}`, import.meta.url));
+  }
+
+  // Reject path traversal, remote URLs, and SVG files
+  for (const unsafe of ["../secret.webp", "https://example.com/a.jpg", "xss.svg", "sub/dir.png"]) {
+    assert.equal(isValidDeviceImageName(unsafe), false, `reject unsafe image "${unsafe}"`);
+    const bad = structuredClone(setup);
+    bad.devices[0].image = unsafe;
+    assert.ok(validateSetupData(bad, schema).some((e) => e.includes("/devices/0/image")));
+  }
+
+  // Duplicating preserves device product photo
+  const dup = createDuplicateDeviceDraft(setup, "yamaha_tf1");
+  assert.equal(dup.image, "yamaha-tf1.webp");
 });

@@ -14,7 +14,7 @@
 The initial CCIC-SV sanctuary inventory covers these physical groups (grouped quantities represent interchangeable units, not individually tracked IDs):
 
 - **Computers:** Stage Laptop, ProPresenter PC, Live Streaming Windows PC
-- **Mic / Audio Inputs:** Dynamic Mics (StageBox `IN 01–04`), Condenser Mics — Key L/R (StageBox `IN 07–08`, `+48V`), Acoustic Guitars — Acc 1 & 2 (StageBox `IN 05–06`), Direct Mics (TF1 local `INPUT 11–12, 15–16`), Wireless Mics (`WL 1`, `RX 1`, `Rx 2`, `Rx 3`) → Wireless Mic Receivers (AV bench → TF1 local `INPUT 9–10, 13–14`)
+- **Audio Inputs:** Dynamic Mics (StageBox `IN 01–04`), Condenser Mics — Key L/R (StageBox `IN 07–08`, `+48V`), Acoustic Guitars — Acc 1 & 2 (StageBox `IN 05–06`), Direct Mics (TF1 local `INPUT 11–12, 15–16`), Wireless Mics (`WL 1`, `RX 1`, `Rx 2`, `Rx 3`) → Wireless Mic Receivers (AV bench → TF1 local `INPUT 9–10, 13–14`)
 - **Converters:** HDMI-to-SDI Converter (`hdmi_to_sdi_converter`, inline), SDI-to-HDMI Converters (`sdi_to_hdmi_converters`, inline, `quantity: 6` — 5 for main Sanctuary TVs + 1 for Stage Display / Confidence TV)
 - **Switching & Network:** Blackmagic Smart Videohub 12×12 Switcher, Camera Switcher (4-Input, AV bench, provisional model), Sanctuary Network Switch
 - **Cameras:** Sanctuary Cameras (`quantity: 2`, IP-based PTZ cameras feeding the 4-input Camera Switcher for OBS livestreaming; provisional models/positions)

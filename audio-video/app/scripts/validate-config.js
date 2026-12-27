@@ -1,7 +1,11 @@
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
+import { basename, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { resolvePhysicalLayout, validateLogicalLayout } from "../src/layouts.js";
 import { validateSetupData, validateTf1PatchData } from "../src/validation-core.js";
-import { getLogicalEntities, isPhysicalFloorPlanDevice } from "../src/configuration-model.js";
+import { getLogicalEntities, isPhysicalFloorPlanDevice, isValidDeviceImageName } from "../src/configuration-model.js";
+
+const deviceImagesDir = fileURLToPath(new URL("../src/assets/devices/", import.meta.url));
 
 const [setupText, schemaText, physicalText, logicalText, tf1PatchText, tf1PatchSchemaText] = await Promise.all([
   readFile(new URL("../../configuration/ccic-sv-setup.json", import.meta.url), "utf8"),
@@ -21,6 +25,25 @@ const tf1PatchSchema = JSON.parse(tf1PatchSchemaText);
 const errors = validateSetupData(setup, schema);
 errors.push(...validateLogicalLayout(logicalLayout, getLogicalEntities(setup), setup.site.id, setup.connections));
 errors.push(...validateTf1PatchData(tf1Patch, tf1PatchSchema, setup));
+
+for (const [index, device] of (setup.devices ?? []).entries()) {
+  if (!device.image) continue;
+  if (!isValidDeviceImageName(device.image)) {
+    errors.push(`/devices/${index}/image: invalid device image filename "${device.image}"`);
+    continue;
+  }
+  const safeName = basename(device.image);
+  const candidatePath = resolve(deviceImagesDir, safeName);
+  if (!candidatePath.startsWith(resolve(deviceImagesDir) + "/")) {
+    errors.push(`/devices/${index}/image: image path escapes devices directory "${device.image}"`);
+    continue;
+  }
+  try {
+    await access(candidatePath);
+  } catch {
+    errors.push(`/devices/${index}/image: bundled image file not found at src/assets/devices/${safeName}`);
+  }
+}
 
 try {
   const resolved = resolvePhysicalLayout(physicalLayout);

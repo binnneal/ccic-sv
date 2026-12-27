@@ -204,6 +204,7 @@ export function createDuplicateDeviceDraft(setup, sourceDeviceId) {
     ports: structuredClone(source.ports ?? [])
   };
   if (source.model) draft.model = source.model;
+  if (source.image) draft.image = source.image;
   if (source.quantity !== undefined) draft.quantity = source.quantity;
   if (source.logicalOnly === true) draft.logicalOnly = true;
   if (source.summary) draft.summary = source.summary;

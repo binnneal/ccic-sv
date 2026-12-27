@@ -77,6 +77,13 @@
           "model": {
             "type": "string"
           },
+          "image": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 120,
+            "pattern": "^[a-z0-9][a-z0-9._-]*\\.(webp|png|jpe?g)$",
+            "description": "Optional bundled product photo filename inside audio-video/app/src/assets/devices/."
+          },
           "quantity": {
             "type": "integer",
             "minimum": 1,

@@ -45,12 +45,15 @@ import {
   getPhysicalFloorPlanDevices,
   getPhysicalMarkerKind,
   isPhysicalFloorPlanDevice,
+  isValidDeviceImageName,
   normalizeDeviceCategory,
   wrapLogicalCardTitle
 } from "./configuration-model.js";
 import { createCommentsController } from "./comments-ui.js";
 import { resolveCommentAnchor } from "./comments-model.js";
 import { getTf1PatchData, openTf1PatchModal } from "./tf1-patch-modal.js";
+import { resolveDeviceImageUrl } from "./device-images.js";
+import { mountDevicePhotoThumbnail } from "./device-photo-modal.js";
 
 const PHYSICAL_VIEWBOX_MARGIN = 4;
 const LOGICAL_LANE_HEADER_MARGIN = 48;
@@ -1314,7 +1317,7 @@ function showDeviceForm(deviceId = null, placement = null, { duplicateFromId = n
       ? `<p class="duplicate-banner">Duplicating from <strong>${escapeHtml(duplicateSource.name)}</strong> — metadata and ${draft.ports.length} port${draft.ports.length === 1 ? "" : "s"} copied (port IDs are editable; connections and hosted apps are not copied).</p>`
       : "";
   const modal = showModal(modalTitle, `
-    <form class="device-form" data-device-form>
+    <form class="device-form" data-device-form data-draft-image="${escapeHtml(draft?.image ?? "")}">
       <p class="form-intro">Changes are validated and saved to the local repository configuration. They are not submitted automatically.</p>
       ${startFromMarkup}
       <div class="form-grid">
@@ -1425,6 +1428,7 @@ function showDeviceForm(deviceId = null, placement = null, { duplicateFromId = n
       form.elements.quantity.value = copied.quantity ?? "";
       form.elements.logicalOnly.checked = Boolean(copied.logicalOnly);
       form.elements.notes.value = copied.notes ?? "";
+      form.dataset.draftImage = copied.image ?? "";
       replaceEditablePorts(copied.ports);
       syncFloorPlanCheckbox();
       statusLine.textContent = `Copied settings and ${copied.ports.length} port${copied.ports.length === 1 ? "" : "s"} from ${sourceObj?.name ?? sourceId} (connections are not copied).`;
@@ -1679,8 +1683,12 @@ async function saveDeviceForm(form, existingDevice, placement, { duplicateAnothe
     return;
   }
 
+  const draftImage = !existingDevice && isValidDeviceImageName(form.dataset.draftImage)
+    ? form.dataset.draftImage
+    : "";
   const device = {
     ...(existingDevice ?? {}),
+    ...(draftImage ? { image: draftImage } : {}),
     id: existingDevice?.id ?? id,
     name,
     zone: form.elements.zone.value,
@@ -2166,10 +2174,16 @@ function renderInventoryTable(workspace) {
   count.textContent = `${visible.length} of ${setup.devices.length} groups`;
   const selectionColumn = editorState.available && state.batchSelectMode;
   body.innerHTML = visible.length
-    ? visible.map((device) => `
-      <tr class="${state.selectedDeviceId === device.id ? "selected" : ""} ${selectionColumn && state.selectedDeviceIds.has(device.id) ? "batch-selected" : ""}" data-device-row="${escapeHtml(device.id)}" tabindex="0" aria-label="Inspect ${escapeHtml(device.name)}"${device.notes ? ` title="${escapeHtml(device.notes)}"` : ""}>
+    ? visible.map((device) => {
+      const distinctModel = device.model &&
+        !String(device.name ?? "").toLowerCase().includes(String(device.model).trim().toLowerCase())
+        ? String(device.model).trim()
+        : "";
+      const rowTooltip = [distinctModel, device.notes].filter(Boolean).join(" · ");
+      return `
+      <tr class="${state.selectedDeviceId === device.id ? "selected" : ""} ${selectionColumn && state.selectedDeviceIds.has(device.id) ? "batch-selected" : ""}" data-device-row="${escapeHtml(device.id)}" tabindex="0" aria-label="Inspect ${escapeHtml(device.name)}"${rowTooltip ? ` title="${escapeHtml(rowTooltip)}"` : ""}>
         ${selectionColumn ? `<td class="selection-column"><input type="checkbox" data-select-device="${escapeHtml(device.id)}" aria-label="Select ${escapeHtml(device.name)}" ${state.selectedDeviceIds.has(device.id) ? "checked" : ""}></td>` : ""}
-        <td><span class="device-name-cell">${escapeHtml(device.name)}</span><small>${escapeHtml(device.model ?? "Equipment group")}</small></td>
+        <td><span class="device-name-cell">${escapeHtml(device.name)}</span></td>
         <td><span class="category-pill category-${safeClass(device.category)}">${escapeHtml(getDeviceCategoryLabel(device.category))}</span></td>
         <td>${device.zone === "Inline"
           ? `<span class="inline-location">Inline</span>`
@@ -2177,7 +2191,8 @@ function renderInventoryTable(workspace) {
         <td>${device.quantity ?? "—"}</td>
         <td>${connectionCounts.get(device.id) ?? 0}</td>
       </tr>
-    `).join("")
+    `;
+    }).join("")
     : `<tr><td class="empty-cell" colspan="${selectionColumn ? 6 : 5}"><strong>No matching equipment</strong><span>Try another name or clear the filters.</span></td></tr>`;
 
   body.querySelectorAll("[data-device-row]").forEach((row) => {
@@ -2971,15 +2986,15 @@ function getPhysicalMarkerDomain(device) {
   const category = String(device?.category ?? "").trim().toLowerCase();
   if (category === "display" || category === "video_switcher" || category === "camera") return "video";
   if (
-    category === "microphone" ||
+    category === "audio_input" ||
     category === "stage_box" ||
-    category === "mixer" ||
+    category === "audio_mixer" ||
     category === "amplifier" ||
     category === "speaker"
   ) {
     return "audio";
   }
-  if (category === "network") return "stream";
+  if (category === "network_switch") return "stream";
   const hostsStreamingApp = (setup.softwareEndpoints ?? []).some((endpoint) =>
     endpoint.hostDeviceId === device?.id &&
     (endpoint.ports ?? []).some((port) => String(port.protocol ?? "").toLowerCase().includes("rtmp"))
@@ -3189,9 +3204,9 @@ function renderPhysical(workspace) {
           </div>
         </div>
         <div class="legend physical-legend">
-          <span class="legend-item"><svg class="legend-shape-svg domain-video" width="20" height="15" viewBox="-10 -8 20 15" aria-hidden="true"><rect class="marker-body" x="-8" y="-6" width="16" height="9" rx="1.4"></rect><line class="marker-detail" x1="0" y1="3" x2="0" y2="5.2"></line><line class="marker-detail marker-stand-foot" x1="-3.5" y1="5.2" x2="3.5" y2="5.2"></line></svg>Display / TV</span>
+          <span class="legend-item"><svg class="legend-shape-svg domain-video" width="20" height="15" viewBox="-10 -8 20 15" aria-hidden="true"><rect class="marker-body" x="-8" y="-6" width="16" height="9" rx="1.4"></rect><line class="marker-detail" x1="0" y1="3" x2="0" y2="5.2"></line><line class="marker-detail marker-stand-foot" x1="-3.5" y1="5.2" x2="3.5" y2="5.2"></line></svg>Display</span>
           <span class="legend-item"><svg class="legend-shape-svg domain-audio" width="18" height="15" viewBox="-9 -8 18 15" aria-hidden="true"><polygon class="marker-body" points="-4.8,-5.5 4.8,-5.5 7.4,5.5 -7.4,5.5" stroke-linejoin="round"></polygon><line class="marker-accent-line" x1="-5.6" y1="3.8" x2="5.6" y2="3.8"></line></svg>Speaker</span>
-          <span class="legend-item"><svg class="legend-shape-svg domain-audio" width="16" height="16" viewBox="-8 -8 16 16" aria-hidden="true"><circle class="marker-body" cy="-1" r="5.5"></circle><line class="marker-detail" x1="0" y1="4.5" x2="0" y2="6.6"></line><line class="marker-detail marker-stand-foot" x1="-2.4" y1="6.6" x2="2.4" y2="6.6"></line></svg>Mic / Input</span>
+          <span class="legend-item"><svg class="legend-shape-svg domain-audio" width="16" height="16" viewBox="-8 -8 16 16" aria-hidden="true"><circle class="marker-body" cy="-1" r="5.5"></circle><line class="marker-detail" x1="0" y1="4.5" x2="0" y2="6.6"></line><line class="marker-detail marker-stand-foot" x1="-2.4" y1="6.6" x2="2.4" y2="6.6"></line></svg>Audio Input</span>
           <span class="legend-item"><svg class="legend-shape-svg domain-neutral" width="18" height="14" viewBox="-9 -7 18 14" aria-hidden="true"><rect class="marker-body" x="-7.5" y="-5.5" width="15" height="11" rx="1.8"></rect><path class="marker-accent-bar" d="M-5.7 -5.5 H5.7 Q7.5 -5.5 7.5 -3.7 V-3.4 H-7.5 V-3.7 Q-7.5 -5.5 -5.7 -5.5 Z"></path></svg>Gear / Rack</span>
           <span class="legend-divider" aria-hidden="true"></span>
           <span class="legend-item"><i class="domain-dot domain-video"></i>Video</span>
@@ -5275,13 +5290,29 @@ function renderInspector(inspector) {
         <button type="button" class="trace-seg-btn ${isTraceActiveFor("downstream") ? "active-toggle" : ""}" data-trace="downstream" aria-pressed="${isTraceActiveFor("downstream")}" ${downstreamTraceCount === 0 ? `disabled title="No downstream connections"` : ""}>Downstream →</button>
       </div>`;
 
+  const categoryBadgeMarkup = `<span class="category-pill category-${safeClass(device.category)}">${escapeHtml(device.entityType === "device" ? getDeviceCategoryLabel(device.category) : titleCase(device.entityType))}</span>`;
+  const hasDevicePhoto = device.entityType === "device" && Boolean(resolveDeviceImageUrl(device.image));
+  const headerAndMetaMarkup = hasDevicePhoto
+    ? `
+      <div class="inspector-hero">
+        <div class="inspector-hero-main">
+          <p class="eyebrow inspector-eyebrow">${escapeHtml(`${entityTitle} · ${device.id}`)}</p>
+          <h2 class="inspector-hero-title">${escapeHtml(device.name)}</h2>
+          <div class="inspector-meta-strip">
+            ${categoryBadgeMarkup}
+            ${metaChips}
+          </div>
+        </div>
+        <div class="inspector-photo-slot" data-device-photo-slot></div>
+      </div>
+    `
+    : `
+      ${renderInspectorHeader(`${entityTitle} · ${device.id}`, device.name, categoryBadgeMarkup)}
+      <div class="inspector-meta-strip">${metaChips}</div>
+    `;
+
   inspector.innerHTML = `
-    ${renderInspectorHeader(
-      `${entityTitle} · ${device.id}`,
-      device.name,
-      `<span class="category-pill category-${safeClass(device.category)}">${escapeHtml(device.entityType === "device" ? getDeviceCategoryLabel(device.category) : titleCase(device.entityType))}</span>`
-    )}
-    <div class="inspector-meta-strip">${metaChips}</div>
+    ${headerAndMetaMarkup}
     ${(hostingLine || placementLine) ? `<div class="detail-lines compact-detail-lines">${hostingLine}${placementLine}</div>` : ""}
     ${device.notes ? `<p class="notes-block compact-notes-block">${escapeHtml(device.notes)}</p>` : ""}
     <div class="inspector-actions compact-inspector-actions">
@@ -5302,6 +5333,9 @@ function renderInspector(inspector) {
     ${markerSectionMarkup}
     ${ioSectionMarkup}
   `;
+  if (hasDevicePhoto) {
+    mountDevicePhotoThumbnail(inspector.querySelector("[data-device-photo-slot]"), device);
+  }
   bindInspectorActions(inspector);
 }
 

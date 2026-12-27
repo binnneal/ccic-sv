@@ -216,7 +216,7 @@ export function classifyLogicalLanes(devices, connections = []) {
     const protocols = (entity?.ports ?? []).map((port) => String(port.protocol ?? "").toLowerCase());
     const hasRtmp = protocols.some((p) => p.includes("rtmp"));
     if (
-      entity?.category === "network" ||
+      entity?.category === "network_switch" ||
       entity?.entityType === "service" ||
       hasRtmp ||
       (hasVideo && audioOnlyUnits.has(unitId))

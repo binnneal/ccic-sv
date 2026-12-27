@@ -1,30 +1,16 @@
 export const DEVICE_CATEGORIES = [
   "computer",
-  "microphone",
+  "audio_input",
   "camera",
   "stage_box",
-  "mixer",
+  "audio_mixer",
   "amplifier",
   "speaker",
   "video_switcher",
   "display",
   "converter",
-  "network"
+  "network_switch"
 ];
-
-export const DEVICE_CATEGORY_LABELS = {
-  computer: "Computer / PC",
-  microphone: "Mic / Audio Input",
-  camera: "Camera",
-  stage_box: "Stage Box (I/O)",
-  mixer: "Audio Mixer",
-  amplifier: "Amplifier",
-  speaker: "Speaker",
-  video_switcher: "Video Switcher",
-  display: "Display / TV",
-  converter: "Signal Converter",
-  network: "Network Switch"
-};
 
 const CATEGORY_ACRONYMS = {
   av: "A/V",
@@ -48,9 +34,6 @@ const CATEGORY_ACRONYMS = {
 export function getDeviceCategoryLabel(category) {
   const key = String(category ?? "").trim();
   if (!key) return "";
-  if (Object.hasOwn(DEVICE_CATEGORY_LABELS, key)) {
-    return DEVICE_CATEGORY_LABELS[key];
-  }
   return key
     .split(/[_-]+/)
     .filter(Boolean)
@@ -62,34 +45,11 @@ export function getDeviceCategoryLabel(category) {
     .join(" ");
 }
 
-export const DEVICE_CATEGORY_SHORT_LABELS = {
-  computer: "Computer",
-  microphone: "Mic / Input",
-  camera: "Camera",
-  stage_box: "Stage Box",
-  mixer: "Mixer",
-  amplifier: "Amplifier",
-  speaker: "Speaker",
-  video_switcher: "Switcher",
-  display: "Display",
-  converter: "Converter",
-  network: "Network"
-};
-
-export function getDeviceCategoryShortLabel(category) {
-  const key = String(category ?? "").trim();
-  if (!key) return "";
-  if (Object.hasOwn(DEVICE_CATEGORY_SHORT_LABELS, key)) {
-    return DEVICE_CATEGORY_SHORT_LABELS[key];
-  }
-  return getDeviceCategoryLabel(key);
-}
-
 export const DEVICE_STARTER_TEMPLATES = [
   {
-    id: "microphone",
-    label: "Microphone",
-    category: "microphone",
+    id: "audio_input",
+    label: "Audio Input",
+    category: "audio_input",
     zone: "Stage",
     ports: [
       { id: "xlr_out", label: "XLR Out", direction: "output", medium: "analog", protocol: "Analog Audio" }
@@ -116,7 +76,7 @@ export const DEVICE_STARTER_TEMPLATES = [
   },
   {
     id: "computer",
-    label: "Computer / PC",
+    label: "Computer",
     category: "computer",
     zone: "Control Booth",
     ports: [
@@ -126,7 +86,7 @@ export const DEVICE_STARTER_TEMPLATES = [
   },
   {
     id: "converter",
-    label: "Signal Converter",
+    label: "Converter",
     category: "converter",
     zone: "Inline",
     ports: [
@@ -136,7 +96,7 @@ export const DEVICE_STARTER_TEMPLATES = [
   },
   {
     id: "display",
-    label: "Display / TV",
+    label: "Display",
     category: "display",
     zone: "Sanctuary",
     ports: [
@@ -146,6 +106,14 @@ export const DEVICE_STARTER_TEMPLATES = [
 ];
 
 const DEVICE_CATEGORY_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
+export const DEVICE_IMAGE_PATTERN = /^[a-z0-9][a-z0-9._-]*\.(webp|png|jpe?g)$/;
+
+export function isValidDeviceImageName(value) {
+  return typeof value === "string" &&
+    value.length >= 5 &&
+    value.length <= 120 &&
+    DEVICE_IMAGE_PATTERN.test(value);
+}
 
 export function normalizeDeviceCategory(value) {
   return String(value ?? "")
@@ -196,7 +164,7 @@ export function getPhysicalMarkerKind(device) {
   if (category === "speaker") {
     return /switch/.test(idAndName) ? "gear" : "speaker";
   }
-  if (category === "microphone") {
+  if (category === "audio_input") {
     return /receiver/.test(idAndName) ? "gear" : "microphone";
   }
   return "gear";
@@ -589,7 +557,7 @@ function formatCompactViaDevice(viaDevice, shortProtocol) {
   if (viaDevice.id === "yamaha_tio") {
     return { id: viaDevice.id, shortLabel: "↺ StageBox", fullName: viaDevice.name };
   }
-  if (viaDevice.category === "network") {
+  if (viaDevice.category === "network_switch") {
     return { id: viaDevice.id, shortLabel: "LAN", fullName: viaDevice.name };
   }
   return {
