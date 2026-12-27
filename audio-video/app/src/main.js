@@ -54,6 +54,7 @@ import { resolveCommentAnchor } from "./comments-model.js";
 import { getTf1PatchData, openTf1PatchModal } from "./tf1-patch-modal.js";
 import { resolveDeviceImageUrl } from "./device-images.js";
 import { mountDevicePhotoThumbnail } from "./device-photo-modal.js";
+import { getLogicalHubSpec, resolveHubEndpointAnchor } from "./logical-submodules.js";
 
 const PHYSICAL_VIEWBOX_MARGIN = 4;
 const LOGICAL_LANE_HEADER_MARGIN = 48;
@@ -2500,6 +2501,28 @@ function getLogicalEntityFrame(entityId, hostedAppsByHost) {
   const box = getLogicalNodeBox(hostEntity, hostedApps.length);
   const isInsetApp = Boolean(entity?.hostDeviceId && hostedApps.some((app) => app.id === entityId));
   if (isInsetApp) {
+    const hubSpec = getLogicalHubSpec(hostEntity, hostedApps);
+    if (hubSpec?.appBox && hubSpec.appBox.entity?.id === entityId) {
+      const ab = hubSpec.appBox;
+      return {
+        x: pos.x + ab.x + ab.width / 2,
+        y: pos.y + ab.y + ab.height / 2,
+        unitX: pos.x,
+        unitY: pos.y,
+        width: ab.width,
+        height: ab.height,
+        unitWidth: box.width,
+        unitHeight: box.height,
+        topEdge: pos.y + ab.y,
+        bottomEdge: pos.y + ab.y + ab.height,
+        unitTopEdge: pos.y - box.height / 2,
+        unitBottomEdge: pos.y + box.height / 2,
+        leftEdge: pos.x + ab.x,
+        rightEdge: pos.x + ab.x + ab.width,
+        unitId,
+        isInsetApp: true
+      };
+    }
     const appIndex = hostedApps.findIndex((app) => app.id === entityId);
     const insetTop = -box.height / 2 + 67 + appIndex * 66;
     const insetHeight = 60;
@@ -2687,7 +2710,7 @@ function renderLogicalScene(workspace) {
       state.logicalFlowDirection,
       parallelIndex,
       parallelCount,
-      routingContext
+      { ...routingContext, connection }
     );
     if (routed.isBackwardLoop) hasBackwardLoop = true;
     lastLogicalEdgeMidpoints.set(connection.id, { x: routed.labelX, y: routed.labelY });
@@ -2743,10 +2766,11 @@ function renderLogicalScene(workspace) {
       `);
     } else if (!faded && viaInDiagram) {
       const viaText = `↺ ${shortViaLabel(viaDevice)}`;
-      const pillWidth = Math.max(54, viaText.length * 5.4 + 14);
+      const pillWidth = Math.max(48, Math.round(viaText.length * 4.9 + 11));
+      const pillX = state.logicalFlowDirection === "left-to-right" ? routed.labelX - 4 : routed.labelX;
       wireLabels.push(`
-        <g class="wire-payload-pill payload-via-return" data-payload-connection-id="${escapeHtml(connection.id)}" transform="translate(${routed.labelX} ${routed.labelY})">
-          <rect x="${-pillWidth / 2}" y="-8.5" width="${pillWidth}" height="17" rx="8.5"></rect>
+        <g class="wire-payload-pill payload-via-return" data-payload-connection-id="${escapeHtml(connection.id)}" transform="translate(${pillX} ${routed.labelY})">
+          <rect x="${-pillWidth / 2}" y="-8" width="${pillWidth}" height="16" rx="8"></rect>
           <text y="3">${escapeHtml(viaText)}</text>
         </g>
       `);
@@ -2854,6 +2878,99 @@ function renderLogicalScene(workspace) {
       </g>`;
     }
     const nodeLane = laneById.get(device.id) ?? "stream";
+    const hubSpec = getLogicalHubSpec(device, hostedApps);
+    if (hubSpec) {
+      const halfW = hubSpec.width / 2;
+      const halfH = hubSpec.height / 2;
+      const topY = -halfH;
+      const hdr = hubSpec.header;
+      const isLeftToRight = state.logicalFlowDirection === "left-to-right";
+      const activeEndpoints = new Set();
+      for (const conn of visibleConnections) {
+        activeEndpoints.add(conn.from);
+        activeEndpoints.add(conn.to);
+      }
+      const modMarkup = hubSpec.modules.map((mod) => {
+        const modActive = [...activeEndpoints].some((ep) => mod.matches(ep));
+        const modSelected = mod.targetEntityId === state.selectedDeviceId && mod.targetEntityId !== device.id;
+        const cx = mod.x + mod.width / 2;
+        const cy = mod.y + mod.height / 2;
+        const offsets = mod.portOffsets?.length ? mod.portOffsets : [0];
+        const connectorLead = isLeftToRight
+          ? offsets.map((offset) => {
+              if (mod.anchorSide === "left") {
+                const py = cy + offset;
+                return `<line class="hub-port-lead" x1="${-halfW}" y1="${py}" x2="${mod.x}" y2="${py}"></line><circle class="hub-port-dot tone-${escapeHtml(mod.tone)}" cx="${-halfW}" cy="${py}" r="2.5"></circle>`;
+              }
+              if (mod.anchorSide === "right") {
+                const py = cy + offset;
+                return `<line class="hub-port-lead" x1="${mod.x + mod.width}" y1="${py}" x2="${halfW}" y2="${py}"></line><circle class="hub-port-dot tone-${escapeHtml(mod.tone)}" cx="${halfW}" cy="${py}" r="2.5"></circle>`;
+              }
+              if (mod.anchorSide === "top") {
+                const px = cx + offset;
+                return `<line class="hub-port-lead" x1="${px}" y1="${-halfH}" x2="${px}" y2="${mod.y}"></line><circle class="hub-port-dot tone-${escapeHtml(mod.tone)}" cx="${px}" cy="${-halfH}" r="2.5"></circle>`;
+              }
+              const px = cx + offset;
+              return `<line class="hub-port-lead" x1="${px}" y1="${mod.y + mod.height}" x2="${px}" y2="${halfH}"></line><circle class="hub-port-dot tone-${escapeHtml(mod.tone)}" cx="${px}" cy="${halfH}" r="2.5"></circle>`;
+            }).join("")
+          : "";
+        return `<g class="hub-submodule tone-${escapeHtml(mod.tone)} ${modActive ? "" : "is-dimmed"} ${modSelected ? "is-selected" : ""}" data-device-id="${escapeHtml(mod.targetEntityId)}" data-hub-module="${escapeHtml(mod.id)}">
+          ${connectorLead}
+          <rect class="hub-submodule-rect" x="${mod.x}" y="${mod.y}" width="${mod.width}" height="${mod.height}" rx="7.5"></rect>
+          <text class="hub-submodule-label" x="${cx}" y="${cy - 2.5}">${escapeHtml(mod.label)}</text>
+          <text class="hub-submodule-sub" x="${cx}" y="${cy + 11.5}">${escapeHtml(mod.sublabel)}</text>
+          <title>${escapeHtml(mod.tooltip)}</title>
+        </g>`;
+      }).join("");
+      const internalFlows = (hubSpec.internalLinks ?? []).map((seg) => {
+        const d = seg.d ?? `M${seg.x1} ${seg.y1} L${seg.x2} ${seg.y2}`;
+        return `<path class="hub-internal-flow ${seg.dashed ? "is-dashed" : ""}" d="${d}" marker-end="url(#hub-arrow)"></path>`;
+      }).join("");
+      const appInsetMarkup = hubSpec.appBox
+        ? (() => {
+            const ab = hubSpec.appBox;
+            const app = ab.entity;
+            const appSelected = isCanvasObjectSelected("device", app.id) || state.selectedDeviceId === app.id;
+            const appFaded = state.traceConnectionIds.size && !isEntityRelated(app.id) && !appSelected;
+            const isNarrowApp = ab.width <= 112;
+            const rightDot = isLeftToRight && ab.matchesRightEdge
+              ? `<line class="hub-port-lead" x1="${ab.x + ab.width}" y1="${ab.y + ab.height / 2}" x2="${halfW}" y2="${ab.y + ab.height / 2}"></line><circle class="hub-port-dot tone-rtmp" cx="${halfW}" cy="${ab.y + ab.height / 2}" r="2.7"></circle>`
+              : "";
+            return `<g class="hosted-app-band hub-app-inset ${appSelected ? "selected-app" : ""} ${appFaded ? "faded" : ""}" data-device-id="${escapeHtml(app.id)}" data-host-device-id="${escapeHtml(device.id)}" tabindex="-1" role="button" aria-label="${escapeHtml(`${app.name} · application on ${device.name}`)}">
+              ${rightDot}
+              <rect class="hosted-app-rect" x="${ab.x}" y="${ab.y}" width="${ab.width}" height="${ab.height}" rx="9"></rect>
+              ${isNarrowApp
+                ? `
+                  <rect class="hosted-app-tag-bg" x="${ab.x + (ab.width - 32) / 2}" y="${ab.y + 11}" width="32" height="16" rx="4.5"></rect>
+                  <text class="hosted-app-tag" x="${ab.x + ab.width / 2}" y="${ab.y + 22.5}">${escapeHtml(ab.tag)}</text>
+                  <text class="hosted-app-name hub-app-name-centered" x="${ab.x + ab.width / 2}" y="${ab.y + 49}">${escapeHtml(ab.name)}</text>
+                  <text class="hosted-app-ports hub-app-sub-centered" x="${ab.x + ab.width / 2}" y="${ab.y + 68}">${escapeHtml(ab.subtitle ?? "")}</text>
+                `
+                : `
+                  <rect class="hosted-app-tag-bg" x="${ab.x + 10}" y="${ab.y + 15}" width="33" height="17" rx="4.5"></rect>
+                  <text class="hosted-app-tag" x="${ab.x + 26.5}" y="${ab.y + 27}">${escapeHtml(ab.tag)}</text>
+                  <text class="hosted-app-name" x="${ab.x + 49}" y="${ab.y + 29}">${escapeHtml(ab.name)}</text>
+                  <text class="hosted-app-ports" x="${ab.x + 10}" y="${ab.y + 53}">${escapeHtml(ab.subtitle ?? "")}</text>
+                `}
+              <title>${escapeHtml(`${app.name} · Application · hosted on ${device.name} · ${app.ports.length} ports`)}${app.notes ? ` · ${escapeHtml(app.notes)}` : ""}</title>
+            </g>`;
+          })()
+        : "";
+      const rightMetaMarkup = hdr.rightMeta
+        ? `<text class="hub-right-meta" x="${halfW - 12}" y="${hdr.eyebrowY}">${escapeHtml(hdr.rightMeta)}</text>`
+        : "";
+      return `<g class="device-node host-card hub-card lane-${nodeLane} ${selected ? "selected-node" : ""} ${viaRelated ? "via-related-node" : ""} ${faded ? "faded" : ""}" data-device-id="${escapeHtml(device.id)}" ${hostedApps.length ? 'data-compound-host="true"' : ""} transform="translate(${position.x} ${position.y})" tabindex="-1" role="button" aria-label="${escapeHtml(`${device.name} · ${categoryLabel}`)}">
+        <rect class="node-card host-card-shell hub-card-shell" x="${-halfW}" y="${topY}" width="${hubSpec.width}" height="${hubSpec.height}" rx="14"></rect>
+        <rect class="node-accent-bar" x="${-halfW + 7}" y="${hdr.accentY}" width="4" height="${hdr.accentHeight}" rx="2"></rect>
+        <text class="node-zone-label" x="${-halfW + 19}" y="${hdr.eyebrowY}">${escapeHtml(truncate(hdr.eyebrow, 20))}</text>
+        ${rightMetaMarkup}
+        <text class="node-name hub-title" x="${-halfW + 19}" y="${hdr.titleY}">${escapeHtml(hdr.title)}</text>
+        <title>${escapeHtml(`${device.name} · ${categoryLabel} · ${device.zone}${device.model ? ` · ${device.model}` : ""} · ${device.ports.length} ports`)}${device.notes ? ` · ${escapeHtml(device.notes)}` : ""}</title>
+        ${internalFlows}
+        ${appInsetMarkup}
+        ${modMarkup}
+      </g>`;
+    }
     if (hostedApps.length > 0) {
       const box = getLogicalNodeBox(device, hostedApps.length);
       const halfW = box.width / 2;
@@ -2928,6 +3045,9 @@ function renderLogicalScene(workspace) {
     <defs>
       <marker id="wire-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth">
         <path d="M0,0 L8,4 L0,8 z" fill="context-stroke"></path>
+      </marker>
+      <marker id="hub-arrow" markerWidth="5" markerHeight="5" refX="4.2" refY="2.5" orient="auto" markerUnits="strokeWidth">
+        <path d="M0,0 L5,2.5 L0,5 z" fill="context-stroke"></path>
       </marker>
     </defs>
     ${zones}
@@ -7233,6 +7353,7 @@ function connectionPath(
 ) {
   const hostedAppsByHost = routingContext?.hostedAppsByHost ?? null;
   const topLevelEntities = routingContext?.topLevelEntities ?? [];
+  const connection = routingContext?.connection ?? null;
   const srcFrame = hostedAppsByHost
     ? getLogicalEntityFrame(sourceId, hostedAppsByHost)
     : (() => {
@@ -7260,12 +7381,60 @@ function connectionPath(
         };
       })();
 
+  const srcHostEntity = entityById.get(srcFrame.unitId);
+  const dstHostEntity = entityById.get(dstFrame.unitId);
+  const srcAnchor = resolveHubEndpointAnchor(
+    srcHostEntity,
+    hostedAppsByHost?.get(srcFrame.unitId) ?? [],
+    { x: srcFrame.unitX, y: srcFrame.unitY },
+    connection?.from,
+    flowDirection
+  );
+  const dstAnchor = resolveHubEndpointAnchor(
+    dstHostEntity,
+    hostedAppsByHost?.get(dstFrame.unitId) ?? [],
+    { x: dstFrame.unitX, y: dstFrame.unitY },
+    connection?.to,
+    flowDirection
+  );
+
   const slot = parallelIndex - (parallelCount - 1) / 2;
   const isSameUnit = srcFrame.unitId === dstFrame.unitId;
   const isBackwardLoop = isLoop && (
     isSameUnit ||
     (flowDirection === "top-to-bottom" ? srcFrame.unitY >= dstFrame.unitY : srcFrame.unitX >= dstFrame.unitX)
   );
+
+  if (
+    flowDirection === "left-to-right" &&
+    !isSameUnit &&
+    srcAnchor &&
+    dstAnchor &&
+    ((srcAnchor.side === "bottom" && dstAnchor.side === "top" && dstFrame.unitY > srcFrame.unitY) ||
+      (srcAnchor.side === "top" && dstAnchor.side === "bottom" && dstFrame.unitY < srcFrame.unitY))
+  ) {
+    const xSpread = parallelCount > 1 ? slot * 14 : 0;
+    const startX = srcAnchor.x + xSpread;
+    const endX = dstAnchor.x + xSpread;
+    const startY = srcAnchor.y;
+    const endY = dstAnchor.y;
+    const t = parallelCount > 1 ? 0.5 + (slot / parallelCount) * 0.42 : 0.5;
+    if (Math.abs(startX - endX) < 1) {
+      return {
+        d: `M${startX} ${startY} L${endX} ${endY}`,
+        labelX: startX,
+        labelY: startY + (endY - startY) * t,
+        isBackwardLoop: false
+      };
+    }
+    const midY = (startY + endY) / 2;
+    const d = `M${startX} ${startY} C${startX} ${midY}, ${endX} ${midY}, ${endX} ${endY}`;
+    return {
+      d,
+      ...cubicMidpoint(startX, startY, startX, midY, endX, midY, endX, endY),
+      isBackwardLoop: false
+    };
+  }
 
   if (isBackwardLoop) {
     if (isSameUnit) {
@@ -7389,17 +7558,20 @@ function connectionPath(
     return { d, ...cubicMidpoint(startX, startY, cX1, startY + bend * direction, cX2, endY - bend * direction, endX, endY), isBackwardLoop: false };
   }
   const direction = dstFrame.unitX >= srcFrame.unitX ? 1 : -1;
-  const startX = direction > 0 ? srcFrame.rightEdge : srcFrame.leftEdge;
-  const endX = direction > 0 ? dstFrame.leftEdge : dstFrame.rightEdge;
-  const ySpread = parallelCount > 1 ? slot * Math.min(11, 56 / (parallelCount - 1)) : 0;
-  const startY = srcFrame.y + (srcFrame.height > 30 ? ySpread : 0);
-  const endY = dstFrame.y + (dstFrame.height > 30 ? ySpread : 0);
+  const useSrcAnchor = srcAnchor && (srcAnchor.side === "left" || srcAnchor.side === "right");
+  const useDstAnchor = dstAnchor && (dstAnchor.side === "left" || dstAnchor.side === "right");
+  const startX = useSrcAnchor ? srcAnchor.x : (direction > 0 ? srcFrame.rightEdge : srcFrame.leftEdge);
+  const endX = useDstAnchor ? dstAnchor.x : (direction > 0 ? dstFrame.leftEdge : dstFrame.rightEdge);
+  const maxParallelSpan = (useSrcAnchor || useDstAnchor) ? 22 : 56;
+  const ySpread = parallelCount > 1 ? slot * Math.min(11, maxParallelSpan / (parallelCount - 1)) : 0;
+  const startY = useSrcAnchor ? srcAnchor.y + ySpread : srcFrame.y + (srcFrame.height > 30 ? ySpread : 0);
+  const endY = useDstAnchor ? dstAnchor.y + ySpread : dstFrame.y + (dstFrame.height > 30 ? ySpread : 0);
   const bend = Math.max(40, Math.abs(endX - startX) * 0.42);
-  const cY1 = startY + slot * 12;
-  const cY2 = endY + slot * 12;
+  const cY1 = startY + slot * 10;
+  const cY2 = endY + slot * 10;
   const d = `M${startX} ${startY} C${startX + bend * direction} ${cY1}, ${endX - bend * direction} ${cY2}, ${endX} ${endY}`;
   const mid = cubicMidpoint(startX, startY, startX + bend * direction, cY1, endX - bend * direction, cY2, endX, endY);
-  const centerY = (srcFrame.y + dstFrame.y) / 2;
+  const centerY = (startY + endY) / 2;
   const labelY = parallelCount > 1 ? centerY + slot * 26 : mid.labelY;
   return { d, labelX: mid.labelX, labelY, centerY, isBackwardLoop: false };
 }

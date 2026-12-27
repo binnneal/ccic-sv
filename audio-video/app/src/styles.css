@@ -939,7 +939,7 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: none;
 .wire-payload-pill.payload-video-only rect { fill: #f2f6fb; stroke: #9bb8d6; }
 .wire-payload-pill.payload-video-only text { fill: #29517a; }
 .wire-payload-pill.payload-via-return rect { fill: #eef6f2; stroke: #6ea68f; stroke-dasharray: 3 2; }
-.wire-payload-pill.payload-via-return text { fill: #1f5946; }
+.wire-payload-pill.payload-via-return text { fill: #1f5946; font-size: 9px; }
 .hosting-link { fill: none; stroke: #8d9790; stroke-width: 1.6; stroke-dasharray: 3 5; opacity: 0.85; }
 .node-card { fill: #fffefa; stroke: #cdd8ce; stroke-width: 1.5; }
 .host-card-shell { fill: #fffefa; stroke: #bfc9c1; stroke-width: 1.6; }
@@ -959,6 +959,40 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: none;
 .hosted-app-band.selected-app .hosted-app-tag { fill: #1d5747; }
 .hosted-app-name { fill: #292338; font: 700 16px var(--font-heading); }
 .hosted-app-ports { fill: #555163; font: 500 12px var(--font-ui); }
+.hub-title { font-size: 16.5px; }
+.hub-right-meta { fill: #697770; font: 600 10.5px var(--font-ui); text-anchor: end; }
+.hub-app-name-centered { font-size: 13.5px; text-anchor: middle; }
+.hub-app-sub-centered { font-size: 10.5px; text-anchor: middle; }
+.hub-internal-flow { stroke: #94a198; stroke-width: 1.25; fill: none; pointer-events: none; }
+.hub-internal-flow.is-dashed { stroke-dasharray: 2.5 2; stroke: #6a8d60; }
+.hub-port-lead { stroke: #9eab9f; stroke-width: 1.2; pointer-events: none; }
+.hub-port-dot { stroke: #ffffff; stroke-width: 1.1; pointer-events: none; }
+.hub-port-dot.tone-sdi { fill: #b57c2c; }
+.hub-port-dot.tone-ndi { fill: #2c8374; }
+.hub-port-dot.tone-hdmi { fill: #3f6ea6; }
+.hub-port-dot.tone-usb { fill: #4f7e38; }
+.hub-port-dot.tone-dante { fill: #7c58a6; }
+.hub-port-dot.tone-analog { fill: #b45e4c; }
+.hub-port-dot.tone-rtmp { fill: #b84266; }
+.hub-submodule { cursor: pointer; }
+.hub-submodule.is-dimmed { opacity: 0.36; }
+.hub-submodule-rect { fill: #f6f8f5; stroke: #ccd5ce; stroke-width: 1.15; transition: fill 120ms ease, stroke 120ms ease; }
+.hub-submodule:hover .hub-submodule-rect { filter: brightness(0.97); }
+.hub-submodule-label { fill: #1f2e28; font: 700 11px var(--font-ui); text-anchor: middle; pointer-events: none; }
+.hub-submodule-sub { fill: #54635b; font: 500 9.5px var(--font-ui); text-anchor: middle; pointer-events: none; }
+.hub-submodule.tone-sdi .hub-submodule-rect { fill: #fdf6ea; stroke: #dfc08d; }
+.hub-submodule.tone-sdi .hub-submodule-label { fill: #7c5115; }
+.hub-submodule.tone-ndi .hub-submodule-rect { fill: #edf7f5; stroke: #a8d4cb; }
+.hub-submodule.tone-ndi .hub-submodule-label { fill: #1b5c50; }
+.hub-submodule.tone-hdmi .hub-submodule-rect { fill: #eef4fb; stroke: #b4cce6; }
+.hub-submodule.tone-hdmi .hub-submodule-label { fill: #244f82; }
+.hub-submodule.tone-usb .hub-submodule-rect { fill: #eff6ec; stroke: #b7d3ad; }
+.hub-submodule.tone-usb .hub-submodule-label { fill: #335c22; }
+.hub-submodule.tone-dante .hub-submodule-rect { fill: #f4effa; stroke: #cbbbe2; }
+.hub-submodule.tone-dante .hub-submodule-label { fill: #51357a; }
+.hub-submodule.tone-analog .hub-submodule-rect { fill: #fbf0ee; stroke: #e0b7ae; }
+.hub-submodule.tone-analog .hub-submodule-label { fill: #843d2f; }
+.hub-submodule.is-selected .hub-submodule-rect { stroke: #2f7a64; stroke-width: 1.8; }
 .converter-node { cursor: grab; }
 .converter-node.inline-wire-converter { cursor: pointer; }
 .converter-node-disc { fill: #f3f2ed; stroke: #949a91; stroke-width: 1.3; }

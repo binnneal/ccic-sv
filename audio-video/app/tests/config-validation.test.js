@@ -36,6 +36,7 @@ import {
 } from "../src/layouts.js";
 import { validateSetupData, validateTf1PatchData } from "../src/validation-core.js";
 import { buildDanteMatrixModel, filterTf1PatchRows } from "../src/tf1-patch-modal.js";
+import { getLogicalHubSpec, resolveHubEndpointAnchor } from "../src/logical-submodules.js";
 import {
   buildEntitySignalIoModel,
   DEVICE_CATEGORIES,
@@ -1573,4 +1574,47 @@ test("device product images validate safely, exist in bundled assets, and preser
   // Duplicating preserves device product photo
   const dup = createDuplicateDeviceDraft(setup, "yamaha_tf1");
   assert.equal(dup.image, "yamaha-tf1.webp");
+});
+
+test("expanded logical hub submodules anchor every TF1, Streaming PC, and ProPresenter PC signal cleanly", () => {
+  const entities = getLogicalEntities(setup);
+  const entityById = new Map(entities.map((e) => [e.id, e]));
+  const hostedApps = {
+    propresenter_pc: [entityById.get("propresenter_app")],
+    obs_pc: [entityById.get("obs_studio")],
+    yamaha_tf1: []
+  };
+
+  for (const hubId of ["propresenter_pc", "obs_pc", "yamaha_tf1"]) {
+    const spec = getLogicalHubSpec(entityById.get(hubId), hostedApps[hubId]);
+    assert.ok(spec, `${hubId} returns expanded hub spec`);
+    assert.equal(spec.width, 280);
+    assert.ok(spec.modules.length >= 3, `${hubId} exposes distinct interface submodules`);
+  }
+
+  // Streaming PC USB Out and TF1 USB In share exact X anchor; TF1 MTRX 1/2 and Dante Via share exact X anchor
+  const obsPos = logicalLayout.positions.obs_pc;
+  const tf1Pos = logicalLayout.positions.yamaha_tf1;
+  const usbOut = resolveHubEndpointAnchor(entityById.get("obs_pc"), hostedApps.obs_pc, obsPos, "obs_pc.usb_audio_out");
+  const usbIn = resolveHubEndpointAnchor(entityById.get("yamaha_tf1"), [], tf1Pos, "yamaha_tf1.ch_1");
+  assert.equal(usbOut.side, "bottom");
+  assert.equal(usbIn.side, "top");
+  assert.equal(usbOut.x, usbIn.x);
+
+  const mtrxOut = resolveHubEndpointAnchor(entityById.get("yamaha_tf1"), [], tf1Pos, "yamaha_tf1.matrix_1");
+  const danteVia = resolveHubEndpointAnchor(entityById.get("obs_pc"), hostedApps.obs_pc, obsPos, "obs_studio.dante_rx");
+  assert.equal(mtrxOut.side, "top");
+  assert.equal(danteVia.side, "bottom");
+  assert.equal(mtrxOut.x, danteVia.x);
+  assert.ok(mtrxOut.x > usbOut.x, "Dante Rx and USB Out occupy distinct non-crossing vertical lanes");
+
+  // ProPresenter PC anchors SDI Capture on left and SDI Out / NDI Out on right
+  const ppPos = logicalLayout.positions.propresenter_pc;
+  const ppSdiIn = resolveHubEndpointAnchor(entityById.get("propresenter_pc"), hostedApps.propresenter_pc, ppPos, "propresenter_app.sdi_in");
+  const ppSdiOut = resolveHubEndpointAnchor(entityById.get("propresenter_pc"), hostedApps.propresenter_pc, ppPos, "propresenter_app.sdi_out");
+  const ppNdiOut = resolveHubEndpointAnchor(entityById.get("propresenter_pc"), hostedApps.propresenter_pc, ppPos, "propresenter_app.ndi_out");
+  assert.equal(ppSdiIn.side, "left");
+  assert.equal(ppSdiOut.side, "right");
+  assert.equal(ppNdiOut.side, "right");
+  assert.ok(ppNdiOut.y > ppSdiOut.y, "NDI Out sits below SDI Out to flow cleanly down toward Stream lane");
 });

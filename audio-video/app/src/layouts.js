@@ -1,8 +1,16 @@
-export const logicalCanvas = { width: 1840, height: 1000 };
-export const logicalCanvasTopToBottom = { width: 1920, height: 1120 };
+import { getLogicalHubBox } from "./logical-submodules.js";
+
+export const logicalCanvas = { width: 1920, height: 1050 };
+export const logicalCanvasTopToBottom = { width: 1980, height: 1180 };
 const LEGACY_LOGICAL_CANVASES = {
-  "left-to-right": [{ width: 1920, height: 1440 }],
-  "top-to-bottom": [{ width: 1440, height: 1920 }]
+  "left-to-right": [
+    { width: 1840, height: 1000 },
+    { width: 1920, height: 1440 }
+  ],
+  "top-to-bottom": [
+    { width: 1920, height: 1120 },
+    { width: 1440, height: 1920 }
+  ]
 };
 export const logicalFlowDirections = ["left-to-right", "top-to-bottom"];
 export const LOGICAL_LANES = [
@@ -15,6 +23,8 @@ export function getLogicalNodeBox(entity, hostedCount = 0) {
   if (entity?.entityType === "device" && entity?.category === "converter") {
     return { width: 32, height: 32 };
   }
+  const hubBox = getLogicalHubBox(entity, hostedCount);
+  if (hubBox) return hubBox;
   if (hostedCount > 0) {
     return { width: 228, height: 74 + hostedCount * 66 };
   }
@@ -295,8 +305,8 @@ export function createLogicalPositions(devices, connections = [], flowDirection 
   const laneGap = 14;
   const minGap = horizontal ? 126 : 250;
   const maxSpacing = horizontal ? 142 : 268;
-  const flowMargin = horizontal ? 124 : 92;
-  const minCenter = horizontal ? 66 : 128;
+  const flowMargin = horizontal ? 128 : 112;
+  const minCenter = horizontal ? 72 : 148;
   const maxCenter = crossLength - minCenter;
   const byRank = new Map();
   const disconnectedUnits = [];
