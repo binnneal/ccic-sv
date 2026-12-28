@@ -195,6 +195,7 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: none;
 .category-display { color: #416031; background: #ebf3e4; }
 .category-converter { color: #785320; background: #f7eedc; }
 .category-network_switch { color: #2b6572; background: #e5f2f4; }
+.category-power { color: #6c4f28; background: #f4efe4; }
 .table-foot { display: flex; justify-content: space-between; gap: 12px; padding: 11px 18px; border-top: 1px solid #ecede7; color: var(--muted); font-size: 12px; flex: none; }
 .empty-cell { text-align: center; padding: 45px 20px !important; color: var(--muted) !important; }
 .empty-cell strong, .empty-cell span { display: block; }
@@ -297,19 +298,19 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: none;
   z-index: 1200;
   display: grid;
   place-items: center;
-  padding: 20px;
-  background: rgba(18, 28, 24, 0.62);
+  padding: 14px;
+  background: rgba(18, 28, 24, 0.66);
   backdrop-filter: blur(2px);
 }
 .device-photo-dialog {
   display: flex;
   flex-direction: column;
-  width: min(860px, 92vw);
-  max-height: 90vh;
+  width: min(1380px, 96vw);
+  max-height: 94vh;
   border: 1px solid #d5ddd6;
   border-radius: 16px;
   background: #fafbf8;
-  box-shadow: 0 20px 56px rgba(15, 25, 21, 0.34);
+  box-shadow: 0 24px 64px rgba(15, 25, 21, 0.38);
   overflow: hidden;
 }
 .device-photo-header {
@@ -317,7 +318,7 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: none;
   align-items: flex-start;
   justify-content: space-between;
   gap: 14px;
-  padding: 14px 18px 12px;
+  padding: 12px 18px 10px;
   border-bottom: 1px solid #e7ece7;
 }
 .device-photo-title-group {
@@ -339,6 +340,34 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: none;
 }
 .device-photo-model-chip {
   font-weight: 600;
+}
+.device-photo-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.device-photo-zoom-btn,
+.device-photo-manual-link {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid #d6ded8;
+  border-radius: 9px;
+  background: #ffffff;
+  color: #244035;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.device-photo-zoom-btn:hover,
+.device-photo-zoom-btn[aria-pressed="true"],
+.device-photo-manual-link:hover {
+  border-color: #467963;
+  background: #e8f1ec;
+  color: #17342b;
 }
 .device-photo-close {
   flex: none;
@@ -363,17 +392,32 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: 16px 20px;
   background: #ffffff;
   overflow: auto;
+  min-height: 320px;
+  max-height: 80vh;
+}
+.device-photo-stage.is-zoomed {
+  display: block;
+  padding: 16px;
 }
 .device-photo-stage-img {
   display: block;
+  width: 100%;
   max-width: 100%;
-  max-height: 68vh;
-  width: auto;
+  max-height: 76vh;
   height: auto;
   object-fit: contain;
+  cursor: zoom-in;
+}
+.device-photo-stage-img.is-zoomed {
+  width: max(165%, 1400px);
+  max-width: none;
+  max-height: none;
+  height: auto;
+  margin: 0 auto;
+  cursor: zoom-out;
 }
 .device-photo-caption {
   margin: 0;
@@ -416,6 +460,8 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: none;
   font-weight: 600;
 }
 .meta-chip-zone { background: #e8f1ec; border-color: #cde0d6; color: #1e5241; }
+.meta-chip-active { background: #fdf3dc; border-color: #ebd096; color: #7a4f08; }
+.meta-chip-passive { background: #eef1f4; border-color: #d3dbe3; color: #3d4f60; }
 .meta-chip-qty { background: #f3eff9; border-color: #dcd2ec; color: #4f3a74; }
 .compact-detail-lines { margin: 6px 0 8px; }
 .compact-detail-line { padding: 5px 0; }
@@ -1148,8 +1194,8 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: none;
 .marker-stand-foot { stroke-width: 0.18; }
 .marker-accent-line { fill: none; stroke: #3f7b60; stroke-width: 0.11; stroke-linecap: round; opacity: 0.65; pointer-events: none; }
 .marker-accent-bar { fill: #3f7b60; stroke: none; pointer-events: none; }
-.marker-label { fill: #234e3b; font: 700 0.54px var(--font-ui); text-anchor: middle; pointer-events: none; }
-.marker-sublabel { fill: #2a473a; font: 700 0.44px var(--font-ui); text-anchor: middle; paint-order: stroke; stroke: rgba(248, 248, 243, 0.92); stroke-width: 0.22px; stroke-linejoin: round; pointer-events: none; }
+.marker-label { fill: #234e3b; font-family: var(--font-ui); font-weight: 800; text-anchor: middle; pointer-events: none; }
+.marker-sublabel { fill: #2a473a; font: 700 0.62px var(--font-ui); text-anchor: middle; paint-order: stroke; stroke: rgba(248, 248, 243, 0.94); stroke-width: 0.26px; stroke-linejoin: round; pointer-events: none; }
 .domain-video .marker-body { fill: #f4f8fd; stroke: #3f6ea6; }
 .domain-video .marker-detail, .domain-video .marker-accent-line { stroke: #3f6ea6; }
 .domain-video .marker-accent-bar { fill: #3f6ea6; }

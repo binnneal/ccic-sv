@@ -1,3 +1,4 @@
+import { getManualLinkLabel, isValidExternalHttpsUrl } from "./configuration-model.js";
 import { resolveDeviceImageUrl } from "./device-images.js";
 
 let activePhotoBackdrop = null;
@@ -67,6 +68,25 @@ export function openDevicePhotoModal(device, imageUrl = null, returnFocusEl = nu
     titleGroup.appendChild(modelChip);
   }
 
+  const headerActions = document.createElement("div");
+  headerActions.className = "device-photo-actions";
+
+  if (isValidExternalHttpsUrl(device?.manualUrl)) {
+    const manualLink = document.createElement("a");
+    manualLink.className = "device-photo-manual-link";
+    manualLink.href = device.manualUrl.trim();
+    manualLink.target = "_blank";
+    manualLink.rel = "noopener noreferrer";
+    manualLink.textContent = `${getManualLinkLabel(device.manualUrl)} ↗`;
+    headerActions.appendChild(manualLink);
+  }
+
+  const zoomBtn = document.createElement("button");
+  zoomBtn.type = "button";
+  zoomBtn.className = "device-photo-zoom-btn";
+  zoomBtn.setAttribute("aria-pressed", "false");
+  zoomBtn.textContent = "Zoom in";
+
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
   closeBtn.className = "device-photo-close";
@@ -74,8 +94,11 @@ export function openDevicePhotoModal(device, imageUrl = null, returnFocusEl = nu
   closeBtn.textContent = "×";
   closeBtn.addEventListener("click", closeDevicePhotoModal);
 
+  headerActions.appendChild(zoomBtn);
+  headerActions.appendChild(closeBtn);
+
   header.appendChild(titleGroup);
-  header.appendChild(closeBtn);
+  header.appendChild(headerActions);
   dialog.appendChild(header);
 
   const stage = document.createElement("div");
@@ -86,6 +109,24 @@ export function openDevicePhotoModal(device, imageUrl = null, returnFocusEl = nu
   img.src = resolvedUrl;
   img.alt = modelText || displayName;
   img.decoding = "async";
+  img.title = "Click to zoom in for panel labels";
+
+  let zoomed = false;
+  const setZoomed = (nextZoomed) => {
+    zoomed = Boolean(nextZoomed);
+    stage.classList.toggle("is-zoomed", zoomed);
+    img.classList.toggle("is-zoomed", zoomed);
+    zoomBtn.setAttribute("aria-pressed", zoomed ? "true" : "false");
+    zoomBtn.textContent = zoomed ? "Fit view" : "Zoom in";
+    img.title = zoomed ? "Click to fit photo to window" : "Click to zoom in for panel labels";
+    if (!zoomed) {
+      stage.scrollTop = 0;
+      stage.scrollLeft = 0;
+    }
+  };
+  zoomBtn.addEventListener("click", () => setZoomed(!zoomed));
+  img.addEventListener("click", () => setZoomed(!zoomed));
+
   stage.appendChild(img);
   dialog.appendChild(stage);
 

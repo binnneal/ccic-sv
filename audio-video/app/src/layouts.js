@@ -237,7 +237,10 @@ export function classifyLogicalLanes(devices, connections = []) {
     } else if (hasAudio) {
       laneByUnit.set(unitId, "audio");
     } else {
-      if (protocols.some((p) => p.includes("sdi") || p.includes("hdmi") || p.includes("video"))) {
+      if (
+        entity?.category === "camera" ||
+        protocols.some((p) => p.includes("sdi") || p.includes("hdmi") || p.includes("video"))
+      ) {
         laneByUnit.set(unitId, "video");
       } else if (protocols.some((p) => p.includes("audio") || p.includes("speaker") || p.includes("dante"))) {
         laneByUnit.set(unitId, "audio");
@@ -319,21 +322,35 @@ export function createLogicalPositions(devices, connections = [], flowDirection 
     if (!byRank.has(rank)) byRank.set(rank, []);
     byRank.get(rank).push(device);
   }
-  // Place disconnected devices (e.g. inline converters, off-diagram transport switches) in ranks
-  // with the fewest units in the same swimlane so off-diagram entries never push active cards off-rail.
-  for (const device of disconnectedUnits) {
+  // Place disconnected devices (e.g. inline converters, off-diagram transport/power/control gear) in ranks
+  // with zero connected units in the same swimlane so off-diagram entries never push active cards off-rail.
+  const sortedDisconnected = [...disconnectedUnits].sort((a, b) => {
+    const aConv = a.category === "converter" ? 1 : 0;
+    const bConv = b.category === "converter" ? 1 : 0;
+    return aConv - bConv;
+  });
+  for (const device of sortedDisconnected) {
     const deviceLane = laneById.get(device.id);
     let bestRank = 0;
+    let bestConnectedInLane = Infinity;
+    let bestFullCardsInLane = Infinity;
     let bestSameLaneCount = Infinity;
     let bestTotalCount = Infinity;
     for (let r = 0; r < layerCount; r += 1) {
       const rankList = byRank.get(r) ?? [];
-      const sameLaneCount = rankList.filter((item) => laneById.get(item.id) === deviceLane).length;
+      const sameLane = rankList.filter((item) => laneById.get(item.id) === deviceLane);
+      const connectedInLane = sameLane.filter((item) => connectedUnitIds.has(item.id)).length;
+      const fullCardsInLane = sameLane.filter((item) => item.category !== "converter").length;
+      const sameLaneCount = sameLane.length;
       const totalCount = rankList.length;
       if (
-        sameLaneCount < bestSameLaneCount ||
-        (sameLaneCount === bestSameLaneCount && totalCount < bestTotalCount)
+        connectedInLane < bestConnectedInLane ||
+        (connectedInLane === bestConnectedInLane && fullCardsInLane < bestFullCardsInLane) ||
+        (connectedInLane === bestConnectedInLane && fullCardsInLane === bestFullCardsInLane && sameLaneCount < bestSameLaneCount) ||
+        (connectedInLane === bestConnectedInLane && fullCardsInLane === bestFullCardsInLane && sameLaneCount === bestSameLaneCount && totalCount < bestTotalCount)
       ) {
+        bestConnectedInLane = connectedInLane;
+        bestFullCardsInLane = fullCardsInLane;
         bestSameLaneCount = sameLaneCount;
         bestTotalCount = totalCount;
         bestRank = r;
@@ -913,9 +930,9 @@ function chooseBestZoneGrid(width, height, count) {
 }
 
 export function getZoneMarkerRadius(zone, countInZone = 1) {
-  if (!zone) return 0.76;
+  if (!zone) return 1;
   const { cell } = chooseBestZoneGrid(zone.width, zone.height, Math.max(1, countInZone));
-  return Math.round(Math.min(0.76, Math.max(0.42, cell * 0.36)) * 100) / 100;
+  return Math.round(Math.min(1, Math.max(0.48, cell * 0.42)) * 100) / 100;
 }
 
 export function computeTidyZonePlacements(zone, deviceIds) {

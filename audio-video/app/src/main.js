@@ -38,11 +38,15 @@ import {
 import {
   buildEntitySignalIoModel,
   DEVICE_STARTER_TEMPLATES,
+  getAmplificationLabel,
   getDeviceCategories,
   getDeviceCategoryLabel,
   getLogicalCardSummary,
   getLogicalEntities,
+  getManualLinkLabel,
   getPhysicalFloorPlanDevices,
+  isValidAmplification,
+  isValidExternalHttpsUrl,
   getPhysicalMarkerKind,
   isPhysicalFloorPlanDevice,
   isValidDeviceImageName,
@@ -1334,6 +1338,12 @@ function showDeviceForm(deviceId = null, placement = null, { duplicateFromId = n
         <label>Zone<select name="zone" required>${zones.map((item) => `<option value="${escapeHtml(item)}" ${item === zone ? "selected" : ""}>${escapeHtml(item)}</option>`).join("")}</select></label>
         <label>Model<input name="model" value="${escapeHtml(draft?.model ?? "")}" maxlength="120"></label>
         <label>Grouped quantity<input name="quantity" type="number" min="1" step="1" value="${draft?.quantity ?? ""}" placeholder="Optional"></label>
+        <label>Power / amplification<select name="amplification">
+          <option value="" ${!draft?.amplification ? "selected" : ""}>Unspecified</option>
+          <option value="active" ${draft?.amplification === "active" ? "selected" : ""}>Active (Powered)</option>
+          <option value="passive" ${draft?.amplification === "passive" ? "selected" : ""}>Passive</option>
+        </select></label>
+        <label class="form-span-2">User manual URL (HTTPS)<input name="manualUrl" type="url" value="${escapeHtml(draft?.manualUrl ?? "")}" placeholder="https://.../manual.pdf" maxlength="512"></label>
         <label class="checkbox-field form-span-2"><input type="checkbox" name="logicalOnly" ${draft?.logicalOnly ? "checked" : ""}><span>Logical / non-physical only <small>(skip on Physical floor plan; Inline and Cloud zones are always skipped)</small></span></label>
         ${showFloorPlanCheckbox ? `<label class="checkbox-field form-span-2" data-floor-plan-toggle><input type="checkbox" name="placeOnFloorPlan" ${canPlaceInitially ? "checked" : ""} ${canPlaceInitially ? "" : "disabled"}><span>Place on floor plan in <strong>${escapeHtml(placementZoneRecord.label)}</strong> <small>(auto-placed in a non-overlapping slot)</small></span></label>` : ""}
       </div>
@@ -1427,6 +1437,8 @@ function showDeviceForm(deviceId = null, placement = null, { duplicateFromId = n
       if (zones.includes(copied.zone)) form.elements.zone.value = copied.zone;
       form.elements.model.value = copied.model ?? "";
       form.elements.quantity.value = copied.quantity ?? "";
+      if (form.elements.amplification) form.elements.amplification.value = copied.amplification ?? "";
+      if (form.elements.manualUrl) form.elements.manualUrl.value = copied.manualUrl ?? "";
       form.elements.logicalOnly.checked = Boolean(copied.logicalOnly);
       form.elements.notes.value = copied.notes ?? "";
       form.dataset.draftImage = copied.image ?? "";
@@ -1451,6 +1463,8 @@ function showDeviceForm(deviceId = null, placement = null, { duplicateFromId = n
           form.elements.zone.value = template.zone;
         }
         form.elements.logicalOnly.checked = false;
+        if (form.elements.amplification) form.elements.amplification.value = "";
+        if (form.elements.manualUrl) form.elements.manualUrl.value = "";
         replaceEditablePorts(structuredClone(template.ports));
         syncFloorPlanCheckbox();
         statusLine.textContent = `Applied ${template.label} starter template (${template.ports.length} port${template.ports.length === 1 ? "" : "s"}). Edit freely before saving.`;
@@ -1706,6 +1720,20 @@ async function saveDeviceForm(form, existingDevice, placement, { duplicateAnothe
   const quantity = form.elements.quantity.value.trim();
   if (quantity) device.quantity = Number(quantity);
   else delete device.quantity;
+  const amplification = form.elements.amplification?.value?.trim() ?? "";
+  if (isValidAmplification(amplification)) device.amplification = amplification;
+  else delete device.amplification;
+  const manualUrl = form.elements.manualUrl?.value?.trim() ?? "";
+  if (manualUrl) {
+    if (!isValidExternalHttpsUrl(manualUrl)) {
+      errorBox.textContent = "Manual URL must be a valid HTTPS link (starting with https://).";
+      errorBox.hidden = false;
+      return;
+    }
+    device.manualUrl = manualUrl;
+  } else {
+    delete device.manualUrl;
+  }
   if (form.elements.logicalOnly?.checked) device.logicalOnly = true;
   else delete device.logicalOnly;
 
@@ -2304,6 +2332,8 @@ function getVisibleDevices({ physicalOnly = false } = {}) {
         device.zone,
         device.category,
         getDeviceCategoryLabel(device.category),
+        device.amplification,
+        getAmplificationLabel(device.amplification),
         device.notes,
         ...device.ports.flatMap((port) => [port.label, port.channel, port.protocol, port.notes])
       ];
@@ -3137,14 +3167,14 @@ function getPhysicalMarkerCanvasLabel(device, placement, siblings, kind) {
 function physicalMarkerShapeMarkup(kind, radius, label) {
   const r = radius;
   if (kind === "display") {
-    const w = r * 2.24;
-    const h = r * 1.24;
+    const w = r * 2.4;
+    const h = r * 1.38;
     const rx = r * 0.16;
     const top = -h / 2 - r * 0.12;
     const bottom = top + h;
     const footY = bottom + r * 0.24;
-    const fontSize = (r * (label.length >= 5 ? 0.39 : 0.48)).toFixed(2);
-    const labelY = (top + h * 0.47 + Number(fontSize) * 0.34).toFixed(2);
+    const fontSize = (r * (label.length >= 5 ? 0.54 : 0.66)).toFixed(2);
+    const labelY = (top + h * 0.48 + Number(fontSize) * 0.34).toFixed(2);
     return {
       shape: `
         <rect class="marker-body" x="${(-w / 2).toFixed(3)}" y="${top.toFixed(3)}" width="${w.toFixed(3)}" height="${h.toFixed(3)}" rx="${rx.toFixed(3)}"></rect>
@@ -3153,58 +3183,58 @@ function physicalMarkerShapeMarkup(kind, radius, label) {
         <line class="marker-detail marker-stand-foot" x1="${(-r * 0.44).toFixed(3)}" y1="${footY.toFixed(3)}" x2="${(r * 0.44).toFixed(3)}" y2="${footY.toFixed(3)}"></line>
       `,
       labelMarkup: label ? `<text class="marker-label" x="0" y="${labelY}" font-size="${fontSize}px">${escapeHtml(label)}</text>` : "",
-      sublabelY: (footY + r * 0.54).toFixed(2)
+      sublabelY: (footY + r * 0.62).toFixed(2)
     };
   }
   if (kind === "speaker") {
-    const topHalf = r * 0.68;
-    const botHalf = r * 1.0;
-    const yTop = -r * 0.72;
-    const yBot = r * 0.74;
+    const topHalf = r * 0.8;
+    const botHalf = r * 1.12;
+    const yTop = -r * 0.76;
+    const yBot = r * 0.78;
     const grilleY = yBot - r * 0.2;
-    const fontSize = (r * (label.length >= 4 ? 0.49 : 0.56)).toFixed(2);
-    const labelY = (r * 0.1).toFixed(2);
+    const fontSize = (r * (label.length >= 4 ? 0.56 : 0.66)).toFixed(2);
+    const labelY = (r * 0.14).toFixed(2);
     return {
       shape: `
         <polygon class="marker-body" points="${(-topHalf).toFixed(3)},${yTop.toFixed(3)} ${topHalf.toFixed(3)},${yTop.toFixed(3)} ${botHalf.toFixed(3)},${yBot.toFixed(3)} ${(-botHalf).toFixed(3)},${yBot.toFixed(3)}" stroke-linejoin="round"></polygon>
         <line class="marker-accent-line" x1="${(-botHalf + r * 0.22).toFixed(3)}" y1="${grilleY.toFixed(3)}" x2="${(botHalf - r * 0.22).toFixed(3)}" y2="${grilleY.toFixed(3)}"></line>
       `,
       labelMarkup: label ? `<text class="marker-label" x="0" y="${labelY}" font-size="${fontSize}px">${escapeHtml(label)}</text>` : "",
-      sublabelY: (yBot + r * 0.58).toFixed(2)
+      sublabelY: (yBot + r * 0.66).toFixed(2)
     };
   }
   if (kind === "microphone") {
-    const bodyR = r * 0.9;
-    const footY = bodyR + r * 0.19;
-    const fontSize = (r * (label.length >= 4 ? 0.53 : 0.62)).toFixed(2);
+    const bodyR = r * 0.96;
+    const footY = bodyR + r * 0.2;
+    const fontSize = (r * (label.length >= 4 ? 0.58 : 0.68)).toFixed(2);
     const labelY = (Number(fontSize) * 0.35).toFixed(2);
     return {
       shape: `
         <circle class="marker-body" r="${bodyR.toFixed(3)}"></circle>
         <line class="marker-detail" x1="0" y1="${bodyR.toFixed(3)}" x2="0" y2="${footY.toFixed(3)}"></line>
-        <line class="marker-detail marker-stand-foot" x1="${(-r * 0.3).toFixed(3)}" y1="${footY.toFixed(3)}" x2="${(r * 0.3).toFixed(3)}" y2="${footY.toFixed(3)}"></line>
+        <line class="marker-detail marker-stand-foot" x1="${(-r * 0.32).toFixed(3)}" y1="${footY.toFixed(3)}" x2="${(r * 0.32).toFixed(3)}" y2="${footY.toFixed(3)}"></line>
       `,
       labelMarkup: label ? `<text class="marker-label" x="0" y="${labelY}" font-size="${fontSize}px">${escapeHtml(label)}</text>` : "",
-      sublabelY: (footY + r * 0.52).toFixed(2)
+      sublabelY: (footY + r * 0.6).toFixed(2)
     };
   }
-  const w = r * 2.0;
-  const h = r * 1.46;
+  const w = r * 2.2;
+  const h = r * 1.56;
   const rx = r * 0.22;
   const x = -w / 2;
   const top = -h / 2;
   const bottom = h / 2;
   const barH = r * 0.26;
   const barPath = `M${(x + rx).toFixed(3)} ${top.toFixed(3)} H${(x + w - rx).toFixed(3)} Q${(x + w).toFixed(3)} ${top.toFixed(3)} ${(x + w).toFixed(3)} ${(top + rx).toFixed(3)} V${(top + barH).toFixed(3)} H${x.toFixed(3)} V${(top + rx).toFixed(3)} Q${x.toFixed(3)} ${top.toFixed(3)} ${(x + rx).toFixed(3)} ${top.toFixed(3)} Z`;
-  const fontSize = (r * (label.length >= 4 ? 0.54 : 0.63)).toFixed(2);
-  const labelY = (r * 0.12 + Number(fontSize) * 0.35).toFixed(2);
+  const fontSize = (r * (label.length >= 4 ? 0.62 : 0.72)).toFixed(2);
+  const labelY = (r * 0.13 + Number(fontSize) * 0.35).toFixed(2);
   return {
     shape: `
       <rect class="marker-body" x="${x.toFixed(3)}" y="${top.toFixed(3)}" width="${w.toFixed(3)}" height="${h.toFixed(3)}" rx="${rx.toFixed(3)}"></rect>
       <path class="marker-accent-bar" d="${barPath}"></path>
     `,
     labelMarkup: label ? `<text class="marker-label" x="0" y="${labelY}" font-size="${fontSize}px">${escapeHtml(label)}</text>` : "",
-    sublabelY: (bottom + r * 0.56).toFixed(2)
+    sublabelY: (bottom + r * 0.64).toFixed(2)
   };
 }
 
@@ -3691,8 +3721,8 @@ function renderPhysicalScene(workspace) {
     const canvasLabel = getPhysicalMarkerCanvasLabel(device, placement, siblings, kind);
     const displayTitle = getPlacementDisplayTitle(device, placement, siblings);
     const parentZone = zoneById.get(placement.parentId);
-    const radius = placementRadiusById.get(placement.id) ?? 0.76;
-    const hitRadius = Math.max(radius + 0.16, 0.78);
+    const radius = placementRadiusById.get(placement.id) ?? 1;
+    const hitRadius = Math.max(radius + 0.18, 1);
     const { shape, labelMarkup, sublabelY } = physicalMarkerShapeMarkup(kind, radius, canvasLabel);
     const countMeta = device.quantity > 1
       ? `${siblings.length} of ${device.quantity} placed`
@@ -5106,9 +5136,11 @@ function renderInspector(inspector) {
     !String(device.name ?? "").toLowerCase().includes(String(device.model).trim().toLowerCase())
     ? String(device.model).trim()
     : "";
+  const amplificationLabel = getAmplificationLabel(device.amplification);
   const metaChips = [
     `<span class="meta-chip meta-chip-zone">${escapeHtml(device.zone)}</span>`,
     distinctModel ? `<span class="meta-chip">${escapeHtml(distinctModel)}</span>` : "",
+    amplificationLabel ? `<span class="meta-chip meta-chip-${safeClass(device.amplification)}" title="${device.amplification === "active" ? "Self-powered (built-in amplifier; takes line-level signal + AC power)" : "Passive (requires external amplifier; speaker-level input)"}">${escapeHtml(amplificationLabel)}</span>` : "",
     device.quantity > 1 ? `<span class="meta-chip meta-chip-qty">×${device.quantity} units</span>` : "",
     device.entityType === "service" ? `<span class="meta-chip">External service</span>` : ""
   ].filter(Boolean).join("");
@@ -5431,9 +5463,14 @@ function renderInspector(inspector) {
       <div class="inspector-meta-strip">${metaChips}</div>
     `;
 
+  const manualUrl = isValidExternalHttpsUrl(device.manualUrl) ? device.manualUrl.trim() : "";
+  const manualLine = manualUrl
+    ? `<div class="detail-line compact-detail-line"><span>Manual</span><strong><a class="inline-jump-link" href="${escapeHtml(manualUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(getManualLinkLabel(manualUrl))} ↗</a></strong></div>`
+    : "";
+
   inspector.innerHTML = `
     ${headerAndMetaMarkup}
-    ${(hostingLine || placementLine) ? `<div class="detail-lines compact-detail-lines">${hostingLine}${placementLine}</div>` : ""}
+    ${(hostingLine || placementLine || manualLine) ? `<div class="detail-lines compact-detail-lines">${hostingLine}${placementLine}${manualLine}</div>` : ""}
     ${device.notes ? `<p class="notes-block compact-notes-block">${escapeHtml(device.notes)}</p>` : ""}
     <div class="inspector-actions compact-inspector-actions">
       <div class="inspector-action-row">
@@ -7584,7 +7621,8 @@ function physicalShortLabel(device) {
     sdi_to_hdmi_converters: "SDI",
     propresenter_pc: "PP",
     blackmagic_switcher: "SW",
-    camera_switcher: "CSW",
+    camera_switcher: "V1HD",
+    camera_controller: "PTZ",
     sanctuary_cameras: "CAM",
     sanctuary_lan: "LAN",
     sanctuary_tvs: "TV",
@@ -7596,12 +7634,14 @@ function physicalShortLabel(device) {
     direct_mics: "DIR",
     wireless_mics: "WLM",
     wireless_receivers: "RX",
-    main_amp: "AMP",
-    monitor_amp: "AUX1",
+    monitor_amp: "AMP1",
+    rear_side_amp: "AMP2",
+    furman_power: "PWR",
     speakers_switch: "SSW",
-    main_speakers: "SPK",
-    backhall_speakers: "BKH",
-    entrance_hall_speakers: "ENT",
+    main_speakers: "MAIN",
+    rear_speakers: "REAR",
+    backhall_speakers: "HALL",
+    entrance_hall_speakers: "FOY",
     stage_monitors: "MON",
     obs_pc: "OBS"
   };

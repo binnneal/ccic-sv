@@ -9,7 +9,8 @@ export const DEVICE_CATEGORIES = [
   "video_switcher",
   "display",
   "converter",
-  "network_switch"
+  "network_switch",
+  "power"
 ];
 
 const CATEGORY_ACRONYMS = {
@@ -142,6 +143,40 @@ export function getDeviceCategories(setup) {
     result.push(item);
   }
   return result;
+}
+
+export const DEVICE_AMPLIFICATION_VALUES = ["active", "passive"];
+
+export function isValidAmplification(value) {
+  return value === "active" || value === "passive";
+}
+
+export function getAmplificationLabel(value) {
+  if (value === "active") return "Active (Powered)";
+  if (value === "passive") return "Passive";
+  return "";
+}
+
+export function isValidExternalHttpsUrl(value) {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 512 || /\s/.test(trimmed)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" && Boolean(parsed.hostname) && parsed.hostname.includes(".");
+  } catch {
+    return false;
+  }
+}
+
+export function getManualLinkLabel(url) {
+  if (!isValidExternalHttpsUrl(url)) return "";
+  try {
+    const { pathname } = new URL(url);
+    return /\.pdf$/i.test(pathname) ? "User Manual (PDF)" : "Product Specs & Guide";
+  } catch {
+    return "User Manual";
+  }
 }
 
 export function isPhysicalFloorPlanDevice(device) {

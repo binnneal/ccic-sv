@@ -97,6 +97,7 @@
       "category": "video_switcher",
       "model": "Blackmagic Smart Videohub 12×12",
       "image": "blackmagic-smart-videohub-12x12.webp",
+      "manualUrl": "https://documents.blackmagicdesign.com/UserManuals/VideohubInstallation.pdf",
       "notes": "SDI matrix only (Ethernet control; no NDI encoding). Video-only TV outputs.",
       "ports": [
         {
@@ -230,7 +231,8 @@
       "category": "stage_box",
       "model": "Yamaha Tio1608-D",
       "image": "yamaha-tio1608-d.webp",
-      "notes": "Dante ID: Y002-aStageBox1 (16-in / 8-out). IN 01–08 → TF1 CH 17–24; IN 09–16 spare.",
+      "manualUrl": "https://data.yamaha.com/files/download/other_assets/2/614002/tio1608d_en_om_c0.pdf",
+      "notes": "Dante ID: Y002-aStageBox1 (UNIT ID 2, +48V MASTER ON). Physically wired outputs: OUT 01 (AUX 1) & OUT 06–08 (MTRX 3); OUT 02–05 unplugged.",
       "ports": [
         {
           "id": "in_vox",
@@ -248,7 +250,7 @@
           "medium": "analog",
           "protocol": "Analog Audio",
           "channel": "IN 05–06",
-          "notes": "IN 05 Acc 1 → CH 21 (+48V ON), IN 06 Acc 2 → CH 22."
+          "notes": "IN 05 Acc 1 (1/4\" TRS/TS) → CH 21 (+48V ON), IN 06 Acc 2 → CH 22."
         },
         {
           "id": "in_keys",
@@ -265,15 +267,16 @@
           "direction": "bidirectional",
           "medium": "ip",
           "protocol": "IP (Dante Audio)",
-          "notes": "Tx 01–08 → Y000-aTF1 CH 17–24; Rx 01–05 ← TF1 AUX 1–5, Rx 06–08 ← TF1 MTRX 3."
+          "notes": "Tx 01–08 → Y000-aTF1 CH 17–24; Rx 01–05 ← TF1 AUX 1–5 (only OUT 01 physically wired), Rx 06–08 ← TF1 MTRX 3."
         },
         {
           "id": "out_aux_1_5",
-          "label": "Analog Out 01–05 (AUX 1–5)",
+          "label": "Analog Out 01 (AUX 1; 02–05 spare)",
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "OUT 01–05"
+          "channel": "OUT 01–05",
+          "notes": "Physical XLR plugged into OUT 01 only; OUT 02–05 are Dante-patched to AUX 2–5 but confirmed physically unplugged."
         },
         {
           "id": "out_mtrx_3",
@@ -281,7 +284,8 @@
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "OUT 06–08"
+          "channel": "OUT 06–08",
+          "notes": "3 physical XLRs plugged in: OUT 06 (Neutrik) + OUT 07–08 (matched black pair), carrying TF1 MTRX 3."
         }
       ]
     },
@@ -292,6 +296,7 @@
       "category": "audio_mixer",
       "model": "Yamaha TF1",
       "image": "yamaha-tf1.webp",
+      "manualUrl": "https://data.yamaha.com/files/download/other_assets/8/392718/tf5_en_rm_v45_j0.pdf",
       "notes": "Dante Primary Leader Clock: Y000-aTF1 · Scene \"A07 chinese s\".",
       "ports": [
         {
@@ -830,7 +835,7 @@
           "medium": "ip",
           "protocol": "IP (Dante Audio)",
           "channel": "MTRX3",
-          "notes": "Mono · OMNI OUT 14, 15, 16 · SLOT 55 → Dante StageBox OUT 06, 07, 08."
+          "notes": "Mono (fed post-fader from Stereo MASTER; verify MTRX 3 SEND FROM) · OMNI OUT 14, 15, 16 · SLOT 55 → Dante StageBox OUT 06, 07, 08."
         },
         {
           "id": "matrix_4",
@@ -848,7 +853,7 @@
           "medium": "analog",
           "protocol": "Analog Audio",
           "channel": "ST L",
-          "notes": "SLOT 57 · Not currently patched to OMNI OUT or Dante Tx."
+          "notes": "SLOT 57 · Controlled by red MASTER fader (no AUX selected); feeds MTRX 3 internally (verify SEND FROM); not patched directly to OMNI OUT or Dante Tx."
         },
         {
           "id": "st_r",
@@ -857,7 +862,7 @@
           "medium": "analog",
           "protocol": "Analog Audio",
           "channel": "ST R",
-          "notes": "SLOT 58 · Not currently patched to OMNI OUT or Dante Tx."
+          "notes": "SLOT 58 · Controlled by red MASTER fader (no AUX selected); feeds MTRX 3 internally (verify SEND FROM); not patched directly to OMNI OUT or Dante Tx."
         },
         {
           "id": "sub",
@@ -1011,14 +1016,18 @@
       ]
     },
     {
-      "id": "main_amp",
-      "name": "Main Amplifier",
+      "id": "rear_side_amp",
+      "name": "Rear & Side Speakers Amp",
       "zone": "Front Rack",
       "category": "amplifier",
+      "model": "GTD Audio Q-3000",
+      "image": "gtd-audio-q3000.webp",
+      "manualUrl": "https://gtdaudio.com/on-sale-items/gtd-audio-2x150-watts-professional-stereo-power-amplifier-q-3000.html",
+      "notes": "Front Rack 2U amp (2×150 W RMS @ 8 Ω / 3000W peak, labeled 'Rear & Side Speakers'). Provisional: fed by StageBox OUT 07–08 (MTRX 3) → 4-Zone Speakers Switch AMP INPUT (A); confirm rear amp & OUT 06 wiring.",
       "ports": [
         {
           "id": "in",
-          "label": "Input",
+          "label": "Input (CH A/B)",
           "direction": "input",
           "medium": "analog",
           "protocol": "Analog Audio"
@@ -1037,6 +1046,10 @@
       "name": "Monitor Amp",
       "zone": "Front Rack",
       "category": "amplifier",
+      "model": "Gemini XGA-4000",
+      "image": "gemini-xga-4000.webp",
+      "manualUrl": "https://www.geminisound.com/cdn/shop/files/XGA_Manual_update_with_translation.pdf",
+      "notes": "Front Rack 2U amp (2×250 W RMS @ 8 Ω / 4000W peak). Provisional (Option 2): fed by StageBox OUT 01 (AUX 1) → passive Stage Floor Monitors only; confirm rear rack wiring.",
       "ports": [
         {
           "id": "in",
@@ -1055,36 +1068,66 @@
       ]
     },
     {
+      "id": "furman_power",
+      "name": "Furman Power Conditioner",
+      "zone": "Front Rack",
+      "category": "power",
+      "model": "Furman M-8x2",
+      "image": "furman-m8x2.webp",
+      "manualUrl": "https://cdn.shopify.com/s/files/1/0884/1006/3168/files/pdf_M-8X2_manual.pdf",
+      "notes": "1U AC power conditioner at bottom of Front Rack (powers Tio1608-D and rack amplifiers). Skipped in Logical A/V signal view.",
+      "ports": [
+        {
+          "id": "ac_out",
+          "label": "AC Power Outlets (×8)",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "AC Power"
+        }
+      ]
+    },
+    {
       "id": "speakers_switch",
       "name": "Speakers Switch",
       "zone": "Stage",
       "category": "speaker",
-      "notes": "Wall selector panel (audience-right) for independent zone switching.",
+      "model": "4-Zone Stereo Speaker Selector",
+      "image": "speakers-switch.webp",
+      "amplification": "passive",
+      "notes": "Passive 4-zone speaker selector ('Speaker Equalization Control Box'; NOT power-only). Do not adjust calibrated volume dials — use TF1 main fader.",
       "ports": [
         {
           "id": "amp_in",
-          "label": "Main Amp In",
+          "label": "AMP INPUT (A)",
           "direction": "input",
           "medium": "analog",
           "protocol": "Speaker/Amp"
         },
         {
           "id": "out_main",
-          "label": "Main L/R Out",
+          "label": "(1) MAIN Out",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Speaker/Amp",
+          "notes": "Calibrated zone (1) MAIN on selector box (MAX, ON, AMP INPUT A); feeds Main Speakers (L/R) — confirm physical trace on site."
+        },
+        {
+          "id": "out_rear",
+          "label": "(2) REAR Out",
           "direction": "output",
           "medium": "analog",
           "protocol": "Speaker/Amp"
         },
         {
           "id": "out_backhall",
-          "label": "Backhall Out",
+          "label": "(3) BACK HALL Out",
           "direction": "output",
           "medium": "analog",
           "protocol": "Speaker/Amp"
         },
         {
           "id": "out_entrance",
-          "label": "Entrance Hall Out",
+          "label": "(4) FOYER Out",
           "direction": "output",
           "medium": "analog",
           "protocol": "Speaker/Amp"
@@ -1097,6 +1140,8 @@
       "zone": "Sanctuary",
       "category": "speaker",
       "quantity": 2,
+      "amplification": "passive",
+      "notes": "Provisional: passive main speakers fed from Speakers Switch (1) MAIN (calibrated MAX, ON, AMP INPUT A); confirm passive vs. active and trace StageBox OUT 06–08 on site.",
       "ports": [
         {
           "id": "in",
@@ -1108,10 +1153,29 @@
       ]
     },
     {
-      "id": "backhall_speakers",
-      "name": "Backhall Speakers",
+      "id": "rear_speakers",
+      "name": "Rear Speakers",
       "zone": "Sanctuary",
       "category": "speaker",
+      "amplification": "passive",
+      "notes": "Fed from Speakers Switch (2) REAR (provisional — confirm physical placement vs. Back Hall Speakers).",
+      "ports": [
+        {
+          "id": "in",
+          "label": "Speaker In",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Speaker/Amp"
+        }
+      ]
+    },
+    {
+      "id": "backhall_speakers",
+      "name": "Back Hall Speakers",
+      "zone": "Sanctuary",
+      "category": "speaker",
+      "amplification": "passive",
+      "notes": "Fed from Speakers Switch (3) BACK HALL.",
       "ports": [
         {
           "id": "in",
@@ -1124,9 +1188,11 @@
     },
     {
       "id": "entrance_hall_speakers",
-      "name": "Entrance Hall Speakers",
+      "name": "Foyer Speakers",
       "zone": "Entrance Hall",
       "category": "speaker",
+      "amplification": "passive",
+      "notes": "Entrance Hall / Foyer speaker fed from Speakers Switch (4) FOYER.",
       "ports": [
         {
           "id": "in",
@@ -1143,6 +1209,8 @@
       "zone": "Stage",
       "category": "speaker",
       "quantity": 2,
+      "amplification": "passive",
+      "notes": "Provisional (Option 2): passive floor wedges driven by Monitor Amp (Gemini XGA-4000) from TF1 AUX 1 only.",
       "ports": [
         {
           "id": "in",
@@ -1159,7 +1227,7 @@
       "zone": "Sanctuary",
       "category": "camera",
       "quantity": 2,
-      "notes": "IP-based PTZ cameras for livestreaming.",
+      "notes": "PTZ cameras feeding Roland V-1HD via HDMI (IN 1–2); controlled via HuddleCamHD serial VISCA (9600 baud).",
       "ports": [
         {
           "id": "video_out",
@@ -1172,30 +1240,61 @@
     },
     {
       "id": "camera_switcher",
-      "name": "Camera Switcher (4-Input)",
+      "name": "Camera Switcher",
       "zone": "Control Booth",
       "category": "video_switcher",
+      "model": "Roland V-1HD",
+      "image": "roland-v1hd.webp",
+      "manualUrl": "https://static.roland.com/assets/media/pdf/V-1HD_eng03_W.pdf",
+      "notes": "4-input HDMI switcher (AV bench, left of HuddleCamHD joystick). IN 1 (Cam1) & IN 2 active; PGM feeds OBS Magewell capture, PVW feeds a local preview monitor (not modeled separately).",
       "ports": [
         {
           "id": "in_cameras",
-          "label": "Inputs 1–2 (Cameras)",
+          "label": "HDMI IN 1–2 (Cam 1–2)",
           "direction": "input",
           "medium": "digital",
           "protocol": "HDMI"
         },
         {
           "id": "in_spare",
-          "label": "Inputs 3–4 (Spare)",
+          "label": "HDMI IN 3–4 (Spare)",
           "direction": "input",
           "medium": "digital",
           "protocol": "HDMI"
         },
         {
           "id": "pgm_out",
-          "label": "Program Out (to Magewell)",
+          "label": "HDMI OUT — PGM (to Magewell)",
           "direction": "output",
           "medium": "digital",
           "protocol": "HDMI"
+        },
+        {
+          "id": "pvw_out",
+          "label": "HDMI OUT — PVW (Preview Monitor)",
+          "direction": "output",
+          "medium": "digital",
+          "protocol": "HDMI",
+          "notes": "Connected to local AV-bench preview monitor (intentionally not modeled as a separate device)."
+        }
+      ]
+    },
+    {
+      "id": "camera_controller",
+      "name": "PTZ Camera Controller",
+      "zone": "Control Booth",
+      "category": "camera",
+      "model": "HuddleCamHD HC-JOY-G3",
+      "image": "huddlecamhd-joystick.webp",
+      "manualUrl": "https://res.cloudinary.com/iwh/image/upload/q_auto,g_center/assets/1/26/Huddlecam_HC-JOY-G3_-_User_Manual.pdf",
+      "notes": "Serial PTZ joystick controller (VISCA 9600 baud, CAM 1–6) on AV bench right of Roland V-1HD. Preset save: Esc > Set > # > Enter > Esc.",
+      "ports": [
+        {
+          "id": "visca_out",
+          "label": "VISCA Control Out (9600 baud)",
+          "direction": "output",
+          "medium": "digital",
+          "protocol": "Serial VISCA"
         }
       ]
     },
@@ -1492,22 +1591,22 @@
     {
       "id": "c17",
       "from": "yamaha_tf1.matrix_3",
-      "to": "main_amp.in",
+      "to": "rear_side_amp.in",
       "medium": "ip",
       "protocol": "IP (Dante Audio)",
       "viaDeviceId": "yamaha_tio",
-      "notes": "TF1 MTRX 3 (Mono) returns over Dante to the same upstream Dante StageBox (OUT 06–08) in Front Rack to drive Main Amplifier (also mirrored on TF1 local OMNI OUT 14–16).",
+      "notes": "Provisional: TF1 MTRX 3 (mono sum fed post-fader from Stereo MASTER) returns via StageBox OUT 07–08 (matched black XLR pair) to GTD Audio Q-3000 amp; trace StageBox OUT 06 (silver Neutrik) on site.",
       "domains": [
         "audio"
       ]
     },
     {
       "id": "c18",
-      "from": "main_amp.spk_out",
+      "from": "rear_side_amp.spk_out",
       "to": "speakers_switch.amp_in",
       "medium": "analog",
       "protocol": "Speaker/Amp",
-      "notes": "Speaker-level feed from Front Rack Main Amplifier to the audience-right Speakers Switch panel.",
+      "notes": "Provisional: speaker-level feed from GTD Audio Q-3000 into 4-Zone Speakers Switch AMP INPUT (A).",
       "domains": [
         "audio"
       ]
@@ -1518,7 +1617,18 @@
       "to": "main_speakers.in",
       "medium": "analog",
       "protocol": "Speaker/Amp",
-      "notes": "Switched speaker feed to Main Sanctuary Left and Right speakers.",
+      "notes": "Provisional: switched calibrated speaker feed from Speakers Switch (1) MAIN (MAX, ON, AMP INPUT A) to Main Speakers (L/R).",
+      "domains": [
+        "audio"
+      ]
+    },
+    {
+      "id": "c18d",
+      "from": "speakers_switch.out_rear",
+      "to": "rear_speakers.in",
+      "medium": "analog",
+      "protocol": "Speaker/Amp",
+      "notes": "Switched calibrated speaker feed from Speakers Switch (2) REAR to Rear Speakers.",
       "domains": [
         "audio"
       ]
@@ -1529,7 +1639,7 @@
       "to": "backhall_speakers.in",
       "medium": "analog",
       "protocol": "Speaker/Amp",
-      "notes": "Switched speaker feed to Backhall fill speakers.",
+      "notes": "Switched calibrated speaker feed from Speakers Switch (3) BACK HALL to Back Hall Speakers.",
       "domains": [
         "audio"
       ]
@@ -1540,7 +1650,7 @@
       "to": "entrance_hall_speakers.in",
       "medium": "analog",
       "protocol": "Speaker/Amp",
-      "notes": "Switched speaker feed to Entrance Hall / foyer speakers.",
+      "notes": "Switched calibrated speaker feed from Speakers Switch (4) FOYER to Foyer Speakers.",
       "domains": [
         "audio"
       ]
@@ -1552,7 +1662,7 @@
       "medium": "ip",
       "protocol": "IP (Dante Audio)",
       "viaDeviceId": "yamaha_tio",
-      "notes": "TF1 AUX 1 returns over Dante to the same upstream Dante StageBox (OUT 01) in Front Rack to drive Monitor Amp for Stage Floor Monitors.",
+      "notes": "Provisional (Option 2): TF1 AUX 1 returns via StageBox OUT 01 to Monitor Amp (Gemini XGA-4000) in Front Rack for Stage Floor Monitors only.",
       "domains": [
         "audio"
       ]
@@ -1563,7 +1673,7 @@
       "to": "stage_monitors.in",
       "medium": "analog",
       "protocol": "Speaker/Amp",
-      "notes": "Speaker-level feed from Monitor Amp to the two Stage Floor Monitors.",
+      "notes": "Provisional (Option 2): speaker-level feed from Monitor Amp (Gemini XGA-4000) to the two passive Stage Floor Monitors.",
       "domains": [
         "audio"
       ]
@@ -1713,15 +1823,16 @@
       "Audio-Eq-Layout (sanctuary block diagram: Front Rack amps, Speakers Switch, Main L/R, Backhall, Entrance Hall, Wired & Wireless mics)",
       "Streaming-Setup-OBS.png, CCIC-SV-Audio-Video.drawio, and OBSOverlay.png (Camera 1 & 2 -> Camera Controller + Switcher -> Magewell source in OBS)",
       "TF1 63-port JSON map (pasted)",
-      "User confirmations (Streaming PC USB audio to TF1 CH 1/2; Yamaha Tio1608-D stage box; Blackmagic Smart Videohub 12×12; 5 audio input groups with 2-node wireless chain; Speakers Switch + AUX 1 Amp driving 2 Stage Floor Monitors; independent ProPresenter 2nd SDI Stage Display channel via Blackmagic to Center Front Stage Display / Confidence TV; 2 IP sanctuary cameras feeding OBS via 4-input switcher and Magewell PCIe or USB capture)"
+      "On-site hardware photos (2026-12-27: HuddleCamHD serial VISCA PTZ controller, Roland V-1HD HDMI switcher, 4-zone Speaker Equalization Control Box, Front Rack stack: Yamaha Tio1608-D, Gemini XGA-4000, GTD Audio Q-3000, Furman M-8x2)",
+      "User confirmations (Streaming PC USB audio to TF1 CH 1/2; Yamaha Tio1608-D stage box; Blackmagic Smart Videohub 12×12; 5 audio input groups with 2-node wireless chain; Speakers Switch + AUX 1 Amp driving 2 Stage Floor Monitors; independent ProPresenter 2nd SDI Stage Display channel via Blackmagic to Center Front Stage Display / Confidence TV; 2 sanctuary cameras feeding OBS via Roland V-1HD HDMI switcher and Magewell capture)"
     ],
     "sourcesUnreadable": [],
     "pendingConfirmations": [
       "Verify TF1 CH 22 (Acc 2) Input Select (local INPUT 6 vs Dante StageBox IN 06 / SLOT 22)",
-      "Verify TF1 CH 3–16 (SLOT 3–16) Dante source (MC 1, TLK BK, Violin, bass, str egtr, KICK in/out)",
-      "Verify whether StageBox OUT 02–05 (AUX 2–5) or TF1 OMNI OUT 7 (Floor) have additional physical cables attached",
+      "Verify TF1 CH 3–16 (SLOT 3–16) Dante source (MC 1, TLK BK, Violin, bass, str egtr, KICK in/out) and whether TF1 OMNI OUT 7 (Floor) has a physical cable attached",
+      "Verify Front Rack amp-to-speaker wiring and TF1 MTRX 3 SEND FROM (provisional: ST L/R post-fader -> MTRX 3 -> StageBox OUT 07-08 -> GTD Audio Q-3000 -> 4-Zone Speakers Switch (1) MAIN, (2) REAR, (3) BACK HALL, (4) FOYER; AUX 1 -> OUT 01 -> Gemini XGA-4000 -> Stage Floor Monitors; trace StageBox OUT 06 silver Neutrik XLR and confirm which amp feeds Speakers Switch AMP INPUT A)",
       "Verify Blackmagic SDI output assignments/fan-out to TVs",
-      "Verify 2 IP sanctuary cameras (models, mounting positions, and HDMI/SDI vs IP/NDI video transport), 4-input Camera Switcher model, and whether Magewell capture into OBS is an internal PCIe card or external USB HDMI dongle"
+      "Verify exact sanctuary PTZ camera models, mounting positions, and whether Magewell capture into OBS is an internal PCIe card or external USB HDMI dongle"
     ]
   }
 }

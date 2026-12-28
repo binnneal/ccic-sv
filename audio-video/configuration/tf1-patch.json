@@ -460,7 +460,7 @@
         {
           "kind": "stagebox_dante",
           "label": "StageBox OUT 01",
-          "peerLabel": "Monitor Amp",
+          "peerLabel": "Monitor Amp (Gemini XGA-4000)",
           "entityId": "monitor_amp",
           "stageBoxChannels": ["OUT 01"],
           "danteStatus": "ok"
@@ -478,7 +478,7 @@
       "destinations": [
         {
           "kind": "stagebox_dante",
-          "label": "StageBox OUT 02",
+          "label": "StageBox OUT 02 (unplugged)",
           "entityId": "yamaha_tio",
           "stageBoxChannels": ["OUT 02"],
           "danteStatus": "ok"
@@ -496,7 +496,7 @@
       "destinations": [
         {
           "kind": "stagebox_dante",
-          "label": "StageBox OUT 03",
+          "label": "StageBox OUT 03 (unplugged)",
           "entityId": "yamaha_tio",
           "stageBoxChannels": ["OUT 03"],
           "danteStatus": "ok"
@@ -514,7 +514,7 @@
       "destinations": [
         {
           "kind": "stagebox_dante",
-          "label": "StageBox OUT 04",
+          "label": "StageBox OUT 04 (unplugged)",
           "entityId": "yamaha_tio",
           "stageBoxChannels": ["OUT 04"],
           "danteStatus": "ok"
@@ -532,7 +532,7 @@
       "destinations": [
         {
           "kind": "stagebox_dante",
-          "label": "StageBox OUT 05",
+          "label": "StageBox OUT 05 (unplugged)",
           "entityId": "yamaha_tio",
           "stageBoxChannels": ["OUT 05"],
           "danteStatus": "ok"
@@ -759,13 +759,21 @@
       "color": "orange",
       "omniOuts": [14, 15, 16],
       "slot": 55,
+      "fedBy": "ST L/R (post-fader — verify MTRX 3 SEND FROM)",
       "destinations": [
         {
           "kind": "stagebox_dante",
-          "label": "StageBox OUT 06–08",
-          "peerLabel": "Main Amplifier",
-          "entityId": "main_amp",
-          "stageBoxChannels": ["OUT 06", "OUT 07", "OUT 08"],
+          "label": "StageBox OUT 07–08",
+          "peerLabel": "Rear & Side Amp (GTD Q-3000)",
+          "entityId": "rear_side_amp",
+          "stageBoxChannels": ["OUT 07", "OUT 08"],
+          "danteStatus": "ok"
+        },
+        {
+          "kind": "stagebox_dante",
+          "label": "StageBox OUT 06 (trace on site)",
+          "entityId": "yamaha_tio",
+          "stageBoxChannels": ["OUT 06"],
           "danteStatus": "ok"
         }
       ]
@@ -789,7 +797,9 @@
       "stereoPair": { "id": "st_lr", "position": "start" },
       "omniOuts": [],
       "slot": 57,
-      "destinations": []
+      "destinations": [
+        { "kind": "internal_bus", "label": "Feeds MTRX 3 (post-fader, verify SEND FROM)" }
+      ]
     },
     {
       "ch": "ST R",
@@ -800,7 +810,9 @@
       "stereoPair": { "id": "st_lr", "position": "end" },
       "omniOuts": [],
       "slot": 58,
-      "destinations": []
+      "destinations": [
+        { "kind": "internal_bus", "label": "Feeds MTRX 3 (post-fader, verify SEND FROM)" }
+      ]
     },
     {
       "ch": "SUB",

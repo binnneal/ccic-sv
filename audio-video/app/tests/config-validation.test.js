@@ -41,8 +41,12 @@ import {
   buildEntitySignalIoModel,
   DEVICE_CATEGORIES,
   DEVICE_STARTER_TEMPLATES,
+  getAmplificationLabel,
   getDeviceCategories,
   getDeviceCategoryLabel,
+  getManualLinkLabel,
+  isValidAmplification,
+  isValidExternalHttpsUrl,
   getLogicalCardSummary,
   getLogicalEntities,
   getPhysicalFloorPlanDevices,
@@ -235,11 +239,12 @@ test("ingested Yamaha Tio1608-D stage-box inventory, TF1 audio input groups, and
   ));
   assert.ok(setup.connections.some((connection) =>
     connection.from === "yamaha_tf1.matrix_3" &&
-    connection.to === "main_amp.in" &&
+    connection.to === "rear_side_amp.in" &&
     connection.viaDeviceId === "yamaha_tio"
   ));
-  assert.ok(routes.has("main_amp.spk_out -> speakers_switch.amp_in"));
+  assert.ok(routes.has("rear_side_amp.spk_out -> speakers_switch.amp_in"));
   assert.ok(routes.has("speakers_switch.out_main -> main_speakers.in"));
+  assert.ok(routes.has("speakers_switch.out_rear -> rear_speakers.in"));
   assert.ok(routes.has("speakers_switch.out_backhall -> backhall_speakers.in"));
   assert.ok(routes.has("speakers_switch.out_entrance -> entrance_hall_speakers.in"));
   assert.ok(setup.connections.some((connection) =>
@@ -249,6 +254,7 @@ test("ingested Yamaha Tio1608-D stage-box inventory, TF1 audio input groups, and
   ));
   assert.ok(routes.has("monitor_amp.spk_out -> stage_monitors.in"));
   assert.equal(setup.devices.find((d) => d.id === "monitor_amp").category, "amplifier");
+  assert.equal(setup.devices.find((d) => d.id === "monitor_amp").model, "Gemini XGA-4000");
   assert.equal(setup.devices.find((d) => d.id === "stage_monitors").quantity, 2);
   assert.ok(setup.ingestionMetadata.pendingConfirmations.some((item) => item.includes("CH 22")));
 });
@@ -970,12 +976,13 @@ test("physical immediate wiring resolves inline converters, hosted apps, multi-u
 
   // Speakers Switch fans out across sanctuary & exterior Entrance Hall
   const switchWiring = resolvePhysicalImmediateWiring(setup, resolved, { deviceId: "speakers_switch" });
-  assert.deepEqual([...switchWiring.upstreamDeviceIds], ["main_amp"]);
+  assert.deepEqual([...switchWiring.upstreamDeviceIds], ["rear_side_amp"]);
   assert.deepEqual(
     [...switchWiring.downstreamDeviceIds].sort(),
-    ["backhall_speakers", "entrance_hall_speakers", "main_speakers"]
+    ["backhall_speakers", "entrance_hall_speakers", "main_speakers", "rear_speakers"]
   );
-  assert.equal(switchWiring.links.filter((l) => l.toDeviceId === "main_speakers").length, 2);
+  const monitorAmpWiring = resolvePhysicalImmediateWiring(setup, resolved, { deviceId: "monitor_amp" });
+  assert.equal(monitorAmpWiring.links.filter((l) => l.toDeviceId === "stage_monitors").length, 2);
 
   // Yamaha TF1 highlights viaDeviceIds (StageBox + Network Switch) and respects active domain filters
   const tf1Wiring = resolvePhysicalImmediateWiring(setup, resolved, { deviceId: "yamaha_tf1" });
@@ -987,12 +994,12 @@ test("physical immediate wiring resolves inline converters, hosted apps, multi-u
   });
   assert.equal(tf1VideoOnly.links.length, 0);
 
-  // Clicking Dante StageBox itself reveals both stage inputs AND Front Rack via-return amp feeds
+  // Clicking Dante StageBox itself reveals both stage inputs AND Front Rack via-return feeds
   const tioWiring = resolvePhysicalImmediateWiring(setup, resolved, { deviceId: "yamaha_tio" });
   assert.ok(tioWiring.upstreamDeviceIds.has("dante_dynamic_mics"));
   assert.ok(tioWiring.upstreamDeviceIds.has("yamaha_tf1"));
   assert.ok(tioWiring.downstreamDeviceIds.has("yamaha_tf1"));
-  assert.ok(tioWiring.downstreamDeviceIds.has("main_amp"));
+  assert.ok(tioWiring.downstreamDeviceIds.has("rear_side_amp"));
   assert.ok(tioWiring.downstreamDeviceIds.has("monitor_amp"));
 });
 
@@ -1001,10 +1008,10 @@ test("multi-device zone placement arranges compact racks cleanly and avoids over
   const resolved = resolvePhysicalLayout(layout);
   const frontRack = resolved.zones.find((zone) => zone.id === "front_rack");
 
-  // Place 2 more devices into compact 4x4 Front Rack (4 devices total) -> tidy 2x2 inside border with zero overlap
+  // Place 1 more device into Front Rack (5 devices total) -> tidy grid inside border with zero overlap
   const rackUpdates = computeZoneDevicePlacements(resolved, "front_rack", ["yamaha_tio", "stage_laptop"]);
-  assert.equal(Object.keys(rackUpdates).length, 4);
-  const rackRadius = getZoneMarkerRadius(frontRack, 4);
+  assert.equal(Object.keys(rackUpdates).length, 5);
+  const rackRadius = getZoneMarkerRadius(frontRack, 5);
   const rackCoords = Object.values(rackUpdates);
   for (const pt of rackCoords) {
     assert.equal(pt.parentId, "front_rack");
@@ -1128,16 +1135,16 @@ test("grouped devices support multiple individual physical placements across zon
 
 test("device duplication copies metadata and ports with smart numbering without copying connections", () => {
   // Copy existing unnumbered device -> "(Copy)" suffix and unique ID
-  const dupAmp = createDuplicateDeviceDraft(setup, "main_amp");
-  assert.equal(dupAmp.id, "main_amp_2");
-  assert.equal(dupAmp.name, "Main Amplifier (Copy)");
+  const dupAmp = createDuplicateDeviceDraft(setup, "monitor_amp");
+  assert.equal(dupAmp.id, "monitor_amp_2");
+  assert.equal(dupAmp.name, "Monitor Amp (Copy)");
   assert.equal(dupAmp.category, "amplifier");
   assert.equal(dupAmp.zone, "Front Rack");
-  assert.deepEqual(dupAmp.ports, setup.devices.find((d) => d.id === "main_amp").ports);
+  assert.deepEqual(dupAmp.ports, setup.devices.find((d) => d.id === "monitor_amp").ports);
 
   // Deep copy guarantee: mutating draft ports does not mutate source device
   dupAmp.ports[0].label = "Modified Input";
-  assert.notEqual(setup.devices.find((d) => d.id === "main_amp").ports[0].label, "Modified Input");
+  assert.notEqual(setup.devices.find((d) => d.id === "monitor_amp").ports[0].label, "Modified Input");
 
   // Resulting device validates cleanly and does not clone connections or softwareEndpoints
   const withDup = structuredClone(setup);
@@ -1147,9 +1154,9 @@ test("device duplication copies metadata and ports with smart numbering without 
   assert.equal(withDup.softwareEndpoints.length, setup.softwareEndpoints.length);
 
   // Duplicating a "(Copy)" increments to "(Copy 2)" and unique ID
-  const dupAmpAgain = createDuplicateDeviceDraft(withDup, "main_amp_2");
-  assert.equal(dupAmpAgain.id, "main_amp_3");
-  assert.equal(dupAmpAgain.name, "Main Amplifier (Copy 2)");
+  const dupAmpAgain = createDuplicateDeviceDraft(withDup, "monitor_amp_2");
+  assert.equal(dupAmpAgain.id, "monitor_amp_3");
+  assert.equal(dupAmpAgain.name, "Monitor Amp (Copy 2)");
 
   // Smart trailing number increment (e.g., Wireless Mic 1 -> Wireless Mic 2 -> skips taken 2 -> Wireless Mic 3)
   const micSetup = structuredClone(setup);
@@ -1196,7 +1203,7 @@ test("logical card summaries surface channels, +48V, model, active I/O, optional
   assert.equal(summaryOf("propresenter_app"), "SDI → SDI ×2, NDI");
   assert.equal(summaryOf("blackmagic_switcher"), "Smart Videohub 12×12");
   assert.equal(summaryOf("sanctuary_cameras"), "HDMI out");
-  assert.equal(summaryOf("camera_switcher"), "HDMI → HDMI");
+  assert.equal(summaryOf("camera_switcher"), "Roland V-1HD · HDMI → HDMI");
   assert.equal(summaryOf("obs_pc"), "CH 1/2 · USB");
   assert.equal(summaryOf("obs_studio"), "NDI, Dante, HDMI → RTMP");
   assert.equal(summaryOf("youtube_studio"), "RTMP ingest");
@@ -1208,8 +1215,9 @@ test("logical card summaries surface channels, +48V, model, active I/O, optional
   assert.equal(summaryOf("wireless_receivers"), "RF → Analog");
   assert.equal(summaryOf("yamaha_tio"), "Tio1608-D · Analog → Dante");
   assert.equal(summaryOf("yamaha_tf1"), "USB, Analog, Dante → Dante");
-  assert.equal(summaryOf("main_amp"), "Analog → Speaker");
-  assert.equal(summaryOf("speakers_switch"), "Speaker · 1 → 3 out");
+  assert.equal(summaryOf("monitor_amp"), "XGA-4000 · Analog → Speaker");
+  assert.equal(summaryOf("rear_side_amp"), "GTD Audio Q-3000");
+  assert.equal(summaryOf("speakers_switch"), "Speaker · 1 → 4 out");
 
   // Single-input leaf sinks suppress redundant "HDMI In" / "Speaker In" noise
   assert.equal(summaryOf("sanctuary_tvs"), "");
@@ -1343,7 +1351,7 @@ test("logical fit bounds frame downstream traces tightly without pulling empty l
   assert.equal(fullBounds.minX, -54);
 
   // Downstream traces omit the far-left lane-header margin so right-side subgraphs zoom in tightly
-  for (const deviceId of ["blackmagic_switcher", "yamaha_tf1", "main_amp", "monitor_amp", "speakers_switch", "obs_studio"]) {
+  for (const deviceId of ["blackmagic_switcher", "yamaha_tf1", "rear_side_amp", "monitor_amp", "speakers_switch", "obs_studio"]) {
     const downEdges = computeSignalTrace(setup, { deviceId, direction: "downstream" });
     assert.ok(downEdges.size > 0, `${deviceId} should have downstream edges`);
     const downBounds = computeLogicalFitBounds({
@@ -1374,7 +1382,7 @@ test("logical fit bounds frame downstream traces tightly without pulling empty l
 
   const ampDownTb = computeLogicalFitBounds({
     visibleNodes: buildNodes(
-      computeSignalTrace(setup, { deviceId: "main_amp", direction: "downstream" }),
+      computeSignalTrace(setup, { deviceId: "rear_side_amp", direction: "downstream" }),
       tbPositions
     ),
     flowDirection: "top-to-bottom",
@@ -1406,13 +1414,13 @@ test("unified device Signal I/O model adapts by device role, deduplicates labels
   assert.equal(guitars.outputRows[0].links[0].peerEntityId, "yamaha_tio");
   assert.equal(guitars.outputRows[0].links[0].peerPortSummary, "Acc 1–2 In");
 
-  // Pure destination device (Main Speakers): 1-port peer suppression & converter via suppression
+  // Pure destination device (Main Speakers via Speakers Switch (1) MAIN): 1-port peer suppression & converter via suppression
   const speakers = buildEntitySignalIoModel(setup, "main_speakers");
   assert.equal(speakers.role, "destination");
   assert.equal(speakers.inputRows.length, 1);
   assert.equal(speakers.outputRows.length, 0);
   assert.equal(speakers.inputRows[0].links[0].peerEntityId, "speakers_switch");
-  assert.equal(speakers.inputRows[0].links[0].peerPortSummary, "Main L/R Out");
+  assert.equal(speakers.inputRows[0].links[0].peerPortSummary, "(1) MAIN Out");
 
   const tvs = buildEntitySignalIoModel(setup, "sanctuary_tvs");
   assert.equal(tvs.role, "destination");
@@ -1486,7 +1494,7 @@ test("unified device Signal I/O model adapts by device role, deduplicates labels
   assert.equal(auxOut.linkGroups[0].peerEntityId, "monitor_amp");
   assert.equal(auxOut.linkGroups[0].returnFrom?.entityId, "yamaha_tf1");
   assert.equal(auxOut.linkGroups[0].returnFrom?.portLabel, "AUX 1");
-  assert.equal(mtrxOut.linkGroups[0].peerEntityId, "main_amp");
+  assert.equal(mtrxOut.linkGroups[0].peerEntityId, "rear_side_amp");
   assert.equal(mtrxOut.linkGroups[0].returnFrom?.portLabel, "MTRX 3");
 });
 
@@ -1556,7 +1564,17 @@ test("device product images validate safely, exist in bundled assets, and preser
   const imagedDevices = setup.devices.filter((d) => d.image);
   assert.deepEqual(
     imagedDevices.map((d) => d.id).sort(),
-    ["blackmagic_switcher", "yamaha_tf1", "yamaha_tio"]
+    [
+      "blackmagic_switcher",
+      "camera_controller",
+      "camera_switcher",
+      "furman_power",
+      "monitor_amp",
+      "rear_side_amp",
+      "speakers_switch",
+      "yamaha_tf1",
+      "yamaha_tio"
+    ]
   );
   for (const device of imagedDevices) {
     assert.equal(isValidDeviceImageName(device.image), true, `${device.id} image name valid`);
@@ -1617,4 +1635,58 @@ test("expanded logical hub submodules anchor every TF1, Streaming PC, and ProPre
   assert.equal(ppSdiOut.side, "right");
   assert.equal(ppNdiOut.side, "right");
   assert.ok(ppNdiOut.y > ppSdiOut.y, "NDI Out sits below SDI Out to flow cleanly down toward Stream lane");
+});
+
+test("speaker amplification (active/passive) validates against schema, formats labels, and preserves on duplicate", () => {
+  const byId = new Map(setup.devices.map((d) => [d.id, d]));
+  for (const passiveId of ["main_speakers", "stage_monitors", "rear_speakers", "backhall_speakers", "entrance_hall_speakers", "speakers_switch"]) {
+    assert.equal(byId.get(passiveId).amplification, "passive", `${passiveId} should be tagged passive`);
+  }
+
+  assert.equal(isValidAmplification("active"), true);
+  assert.equal(isValidAmplification("passive"), true);
+  assert.equal(isValidAmplification("powered"), false);
+  assert.equal(getAmplificationLabel("active"), "Active (Powered)");
+  assert.equal(getAmplificationLabel("passive"), "Passive");
+  assert.equal(getAmplificationLabel(""), "");
+
+  const bad = structuredClone(setup);
+  bad.devices.find((d) => d.id === "main_speakers").amplification = "powered";
+  assert.ok(validateSetupData(bad, schema).some((e) => e.includes("/amplification")));
+
+  const dup = createDuplicateDeviceDraft(setup, "main_speakers");
+  assert.equal(dup.amplification, "passive");
+});
+
+test("device manual URLs enforce strict HTTPS allowlist, label PDFs, and preserve on duplicate", () => {
+  const manualDevices = setup.devices.filter((d) => d.manualUrl);
+  assert.deepEqual(
+    manualDevices.map((d) => d.id).sort(),
+    [
+      "blackmagic_switcher",
+      "camera_controller",
+      "camera_switcher",
+      "furman_power",
+      "monitor_amp",
+      "rear_side_amp",
+      "yamaha_tf1",
+      "yamaha_tio"
+    ]
+  );
+  for (const device of manualDevices) {
+    assert.equal(isValidExternalHttpsUrl(device.manualUrl), true, `${device.id} manualUrl is valid HTTPS`);
+  }
+  assert.equal(getManualLinkLabel(setup.devices.find((d) => d.id === "yamaha_tf1").manualUrl), "User Manual (PDF)");
+  assert.equal(getManualLinkLabel(setup.devices.find((d) => d.id === "rear_side_amp").manualUrl), "Product Specs & Guide");
+
+  // Reject unsafe schemes (XSS / non-HTTPS / malformed)
+  for (const unsafe of ["javascript:alert(1)", "http://example.com/manual.pdf", "data:text/html,hi", "file:///etc/passwd", "not a url"]) {
+    assert.equal(isValidExternalHttpsUrl(unsafe), false, `reject unsafe URL "${unsafe}"`);
+    const bad = structuredClone(setup);
+    bad.devices[0].manualUrl = unsafe;
+    assert.ok(validateSetupData(bad, schema).some((e) => e.includes("/manualUrl")));
+  }
+
+  const dup = createDuplicateDeviceDraft(setup, "yamaha_tf1");
+  assert.equal(dup.manualUrl, setup.devices.find((d) => d.id === "yamaha_tf1").manualUrl);
 });

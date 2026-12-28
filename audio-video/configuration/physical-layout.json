@@ -75,10 +75,10 @@
       "id": "front_rack",
       "label": "Front Rack",
       "parentId": "stage",
-      "x": -14.3,
+      "x": -14.2,
       "y": -5.8,
-      "width": 4,
-      "height": 4,
+      "width": 7.2,
+      "height": 4.8,
       "zone": "Front Rack"
     },
     {
@@ -86,9 +86,9 @@
       "label": "AV bench",
       "parentId": "seating",
       "x": -11.1,
-      "y": -23.6,
+      "y": -23.2,
       "width": 16,
-      "height": 4,
+      "height": 6.6,
       "zone": "Control Booth"
     }
   ],
@@ -130,45 +130,53 @@
       "id": "propresenter_pc",
       "deviceId": "propresenter_pc",
       "parentId": "av_bench",
-      "x": -5.9,
-      "y": 0.1
+      "x": -6,
+      "y": 1.55
     },
     {
       "id": "blackmagic_switcher",
       "deviceId": "blackmagic_switcher",
       "parentId": "av_bench",
-      "x": -3.8,
-      "y": 0.1
+      "x": -6,
+      "y": -1.55
     },
     {
       "id": "camera_switcher",
       "deviceId": "camera_switcher",
       "parentId": "av_bench",
-      "x": -0.8,
-      "y": 0.1,
-      "note": "4-input Camera Switcher / Controller on the AV bench feeding Magewell capture into OBS."
+      "x": -2.2,
+      "y": 1.55,
+      "note": "Roland V-1HD 4-input HDMI switcher on the AV bench (paired above HuddleCamHD PTZ controller)."
     },
     {
-      "id": "yamaha_tf1",
-      "deviceId": "yamaha_tf1",
+      "id": "camera_controller",
+      "deviceId": "camera_controller",
       "parentId": "av_bench",
-      "x": 5.9,
-      "y": 0.1
+      "x": -2.2,
+      "y": -1.55,
+      "note": "HuddleCamHD serial VISCA PTZ joystick controller paired with Roland V-1HD."
     },
     {
       "id": "obs_pc",
       "deviceId": "obs_pc",
       "parentId": "av_bench",
-      "x": 2.2,
-      "y": 0.1
+      "x": 1.2,
+      "y": 0
     },
     {
       "id": "wireless_receivers",
       "deviceId": "wireless_receivers",
       "parentId": "av_bench",
-      "x": 4,
-      "y": 0.1,
+      "x": 3.9,
+      "y": 0,
       "note": "Analog wireless mic receivers on the AV bench feeding TF1 local INPUT 9–10, 13–14."
+    },
+    {
+      "id": "yamaha_tf1",
+      "deviceId": "yamaha_tf1",
+      "parentId": "av_bench",
+      "x": 6.5,
+      "y": 0
     },
     {
       "id": "sanctuary_lan",
@@ -267,7 +275,7 @@
       "deviceId": "dante_guitars",
       "label": "Acc 1–2",
       "parentId": "stage",
-      "x": -8.4,
+      "x": -7.5,
       "y": 0.8,
       "note": "Acoustic guitars routed to Dante StageBox IN 05–06 (Acc 1 +48V ON)."
     },
@@ -285,23 +293,33 @@
       "deviceId": "wireless_mics",
       "label": "WL1 / RX1–3",
       "parentId": "stage",
-      "x": 2,
+      "x": 3.5,
       "y": 0,
       "note": "Analog wireless mics transmitting over RF to Wireless Mic Receivers at the AV bench."
-    },
-    {
-      "id": "main_amp",
-      "deviceId": "main_amp",
-      "parentId": "front_rack",
-      "x": -1,
-      "y": 1
     },
     {
       "id": "monitor_amp",
       "deviceId": "monitor_amp",
       "parentId": "front_rack",
-      "x": 1,
-      "y": 1
+      "x": 1.8,
+      "y": 1.15,
+      "note": "Gemini XGA-4000 2U power amp (2nd unit from top in Front Rack; provisional Option 2: AUX 1 Stage Floor Monitor Amp)."
+    },
+    {
+      "id": "rear_side_amp",
+      "deviceId": "rear_side_amp",
+      "parentId": "front_rack",
+      "x": -1.8,
+      "y": -1.15,
+      "note": "GTD Audio Q-3000 2U power amp labeled 'Rear & Side Speakers' (3rd unit from top in Front Rack)."
+    },
+    {
+      "id": "furman_power",
+      "deviceId": "furman_power",
+      "parentId": "front_rack",
+      "x": 1.8,
+      "y": -1.15,
+      "note": "Furman M-8x2 1U power conditioner at bottom of Front Rack."
     },
     {
       "id": "speakers_switch",
@@ -310,7 +328,7 @@
       "parentId": "stage",
       "x": 20,
       "y": -3.5,
-      "note": "Wall Speakers Switch on audience-right side feeding Main L/R, Backhall, and Entrance Hall."
+      "note": "4-Zone Stereo Speaker Selector ('Speaker Equalization Control Box') feeding (1) MAIN, (2) REAR, (3) BACK HALL, (4) FOYER."
     },
     {
       "id": "main_speakers_1",
@@ -331,21 +349,31 @@
       "note": "Front-right main sanctuary speaker."
     },
     {
+      "id": "rear_speakers",
+      "deviceId": "rear_speakers",
+      "label": "Rear",
+      "parentId": "seating",
+      "x": 0,
+      "y": -14,
+      "note": "Rear sanctuary speakers fed by Speakers Switch (2) REAR (provisional placement)."
+    },
+    {
       "id": "backhall_speakers",
       "deviceId": "backhall_speakers",
-      "label": "Backhall",
+      "label": "Back Hall",
       "parentId": "rear_foyer",
       "x": 0,
       "y": 3,
-      "note": "Rear sanctuary / backhall fill speaker."
+      "note": "Back Hall speaker fed by Speakers Switch (3) BACK HALL."
     },
     {
       "id": "entrance_hall_speakers",
       "deviceId": "entrance_hall_speakers",
+      "label": "Foyer",
       "parentId": "entrance_hall",
       "x": 0,
       "y": 0,
-      "note": "Entrance hall speaker outside the audience-right sanctuary wall."
+      "note": "Entrance Hall / Foyer speaker fed by Speakers Switch (4) FOYER."
     },
     {
       "id": "stage_monitors_1",
@@ -376,8 +404,9 @@
       "id": "yamaha_tio",
       "deviceId": "yamaha_tio",
       "parentId": "front_rack",
-      "x": 0,
-      "y": -1
+      "x": -1.8,
+      "y": 1.15,
+      "note": "Yamaha Tio1608-D Dante StageBox (top 2U of Front Rack; UNIT ID 2, +48V MASTER ON)."
     }
   ]
 }

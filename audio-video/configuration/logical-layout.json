@@ -82,7 +82,7 @@
       "x": 1126,
       "y": 399
     },
-    "main_amp": {
+    "rear_side_amp": {
       "x": 1126,
       "y": 714
     },
@@ -90,7 +90,7 @@
       "x": 1126,
       "y": 856
     },
-    "hdmi_to_sdi_converter": {
+    "camera_controller": {
       "x": 1459,
       "y": 140
     },
@@ -106,21 +106,33 @@
       "x": 1459,
       "y": 856
     },
+    "hdmi_to_sdi_converter": {
+      "x": 1792,
+      "y": 73
+    },
     "sdi_to_hdmi_converters": {
       "x": 1792,
-      "y": 140
+      "y": 206
+    },
+    "furman_power": {
+      "x": 1792,
+      "y": 399
     },
     "main_speakers": {
       "x": 1792,
-      "y": 643
+      "y": 592
+    },
+    "rear_speakers": {
+      "x": 1792,
+      "y": 720
     },
     "backhall_speakers": {
       "x": 1792,
-      "y": 785
+      "y": 849
     },
     "entrance_hall_speakers": {
       "x": 1792,
-      "y": 927
+      "y": 977
     },
     "propresenter_app": {
       "x": 461,
