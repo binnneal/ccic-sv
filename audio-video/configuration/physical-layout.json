@@ -160,23 +160,23 @@
       "id": "obs_pc",
       "deviceId": "obs_pc",
       "parentId": "av_bench",
-      "x": 1.2,
-      "y": 0
+      "x": 2.1,
+      "y": -1.5
     },
     {
       "id": "wireless_receivers",
       "deviceId": "wireless_receivers",
       "parentId": "av_bench",
-      "x": 3.9,
-      "y": 0,
+      "x": 3.8,
+      "y": 1.6,
       "note": "Analog wireless mic receivers on the AV bench feeding TF1 local INPUT 9–10, 13–14."
     },
     {
       "id": "yamaha_tf1",
       "deviceId": "yamaha_tf1",
       "parentId": "av_bench",
-      "x": 6.5,
-      "y": 0
+      "x": 5.7,
+      "y": -1.5
     },
     {
       "id": "sanctuary_lan",
