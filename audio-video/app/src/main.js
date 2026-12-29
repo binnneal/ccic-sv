@@ -769,8 +769,6 @@ const commentsUi = createCommentsController({
   }
 });
 
-initializeApp();
-
 function renderFatal(title, errors) {
   app.innerHTML = `
     <main class="fatal-screen">
@@ -7865,3 +7863,6 @@ function escapeHtml(value) {
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[character]);
 }
+
+// Must stay last: hosted builds render immediately, so every top-level const has to be initialized first.
+initializeApp();
