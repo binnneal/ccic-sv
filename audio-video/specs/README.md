@@ -14,6 +14,12 @@ Build a data-driven configuration model, interactive web application, and lightw
 - **Safe local authoring:** Provide a local-only editing mode from a maintainer's Git checkout that validates and saves configuration files directly, emulates the comments API locally with SQLite, surfaces unsubmitted repository diffs, and supports an explicit, config-only GitHub pull request workflow.
 - **Reviewable history:** Validate schema and cross-references before rendering, saving, or merging so every change to devices, ports, connections, notes, and layouts has a clean, reviewable Git history.
 
+### Project Walkthrough Video (3 Minutes)
+
+Covers the project goals and approach. Recorded December 2026, so some screens look different in the current app; for the latest features, see the [1-Minute Tour](../README.md#1-minute-tour).
+
+https://github.com/user-attachments/assets/61a7fc4a-a81d-48f9-96b4-56c8ef9ddacd
+
 ## 2. Hosting & Operating Modes
 
 The application runs in three distinct operating modes from the same frontend codebase (`audio-video/app/`) plus the comments backend (`audio-video/worker/`):
