@@ -14,7 +14,7 @@
 The initial CCIC-SV sanctuary inventory covers these physical groups (grouped quantities represent interchangeable units, not individually tracked IDs):
 
 - **Computers:** Stage Laptop, ProPresenter PC, Live Streaming Windows PC
-- **Audio Inputs:** Dynamic Mics (StageBox `IN 01–04`), Condenser Mics (Key L/R; StageBox `IN 07–08`, `+48V`), Acoustic Guitars — Acc 1 & 2 (StageBox `IN 05–06`), Direct Mics (TF1 local `INPUT 11–12, 15–16`), Wireless Mics (`WL 1`, `RX 1`, `Rx 2`, `Rx 3`) → Wireless Mic Receivers (AV bench → TF1 local `INPUT 9–10, 13–14`)
+- **Audio Inputs:** Dynamic Mics (StageBox `IN 01–04`), Condenser Mics (Key L/R; StageBox `IN 07–08`, `+48V`), Acoustic Guitar — Acc 1 (StageBox `IN 05`), Direct Mics (TF1 local `INPUT 11–12, 15–16`), Wireless Mics (`WL 1`, `RX 1`, `Rx 2`, `Rx 3`) → Wireless Mic Receivers (AV bench → TF1 local `INPUT 9–10, 13–14`)
 - **Converters:** HDMI-to-SDI Converter (`hdmi_to_sdi_converter`, inline), SDI-to-HDMI Converters (`sdi_to_hdmi_converters`, inline, `quantity: 6` — 5 for main Sanctuary TVs + 1 for Stage Display / Confidence TV)
 - **Switching & Network:** Blackmagic Smart Videohub 12×12 Switcher, Camera Switcher (**Roland V-1HD**, 4-input HDMI switcher on AV bench), Sanctuary Network Switch
 - **Cameras & Control:** Sanctuary Cameras (`quantity: 2`, PTZ cameras feeding Roland V-1HD HDMI IN 1–2 for OBS livestreaming; models/positions provisional), PTZ Camera Controller (**HuddleCamHD Serial PTZ Joystick**, VISCA 9600 baud, AV bench right of V-1HD)
@@ -57,7 +57,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  danteIn["Dante Mics & Guitars"] --> tio["Dante StageBox"]
+  danteIn["Dante Mics & Guitar"] --> tio["Dante StageBox"]
   directIn["Direct Mics (x4)"] --> tf1["Yamaha TF1"]
   wlMics["Wireless Mics (x4)"] -- "RF" --> wlRx["Wireless Receivers"] --> tf1
   tio -- "Dante" --> tf1
@@ -66,7 +66,8 @@ flowchart TD
   tf1 -- "Dante MTRX 1/2" --> obsLoop
 
   tf1 -- "MTRX 3 (OUT 07–08)" --> rearAmp["Rear & Side Amp (GTD Q-3000)"]
-  rearAmp --> spkSw["Speakers Switch"] --> spks["Main, Rear, Back Hall & Foyer"]
+  rearAmp --> mainSpk["Main Speakers (L/R)"]
+  rearAmp -. "unconfirmed" .-> spkSw["Speakers Switch"] --> spks["Rear, Back Hall & Foyer"]
   tf1 -- "AUX 1 (OUT 01)" --> monAmp["Monitor Amp (Gemini XGA-4000)"]
   monAmp --> mons["Stage Monitors (x2)"]
 ```
@@ -87,7 +88,8 @@ flowchart TD
    - **Streaming PC USB (`CH 1/2` — `PC L` / `PC R`):** Streaming PC provides USB audio (`USB 1–2`, stereo-linked, DCA 1) to TF1 (carrying PC/monitored Stage Laptop audio to the sanctuary PA). Because TF1 simultaneously returns `Matrix 1/2` over Dante to OBS Studio on the same Streaming PC, this forms a **bidirectional Streaming PC ↔ TF1 audio loop** requiring mix-minus/monitoring discipline to avoid echo—and is a candidate for future refactoring so TF1 acts as the single audio master and TF1 → OBS becomes strictly one-way.
    - **StageBox via Dante (`Y002-aStageBox1` `IN 01–08` → TF1 `CH 17–24`):**
      - Dynamic vocal mics (`Vox 1–4`, `+48V` OFF) → `IN 01–04` → `CH 17–20` (`SLOT 17–20`, DCA 1).
-     - Acoustic guitars (`Acc 1–2`, DCA 2) → `IN 05–06` → `CH 21–22` (`Acc 1` has `+48V` ON; note TF1 `CH 22` Input Select is currently switched to local `INPUT 6` while Dante also subscribes `IN 06` → `CH 22` — pending verification).
+     - Acoustic guitar (`Acc 1`, DCA 2) → `IN 05` → `CH 21` (`+48V` ON).
+     - `CH 22` (still labeled `Acc 2` on TF1) is now a wireless mic (per Enoch, 2026-12-29). Input Select is local `INPUT 6`, while Dante still sends `IN 06` → `SLOT 22`; which mic and which input are pending verification.
      - Grand Piano condenser mics (`Key L/R`, `+48V` ON required, stereo-linked, DCA 3) → `IN 07–08` → `CH 23–24` (`SLOT 23–24`).
    - **Direct Analog Inputs into TF1 Local Rear Jacks (bypassing Dante):**
      - Direct wired stage mics: `CH 27 Vox 1` (`INPUT 11`), `CH 28 Stg 1` (`INPUT 12`), `CH 31 Stg 4` (`INPUT 15`), `CH 32 Vox 2` (`INPUT 16`).
@@ -95,8 +97,8 @@ flowchart TD
      - Local stereo aux input `STIN1 L/R` (`AUX` · `STI1`).
    - **Dante `SLOT 3–16` (`CH 3–16`):** Configured on TF1 (`Vox 3/4`, `Acc 1/2`, `Keys L/R`, `MC 1`, `TLK BK`, `Violin`, `bass`, `ch13/str egtr`, `KICK in/out`); upstream Dante transmitter pending on-site verification.
 5. **Audio Outputs from Yamaha TF1 (Synced from TF1 Screenshots & Audio-Eq-Layout):**
-   - **`ST L/R` (red `MASTER` fader) → `MTRX 3` (Mono, post-fader sum — verify on TF1 `MTRX 3 → SEND FROM`)** → Dante to `Dante StageBox OUT 06–08` (and mirrored on TF1 `OMNI OUT 14–16`): provisional routing sends `OUT 07–08` (matched black XLR pair) → **Rear & Side Speakers Amp** (`GTD Audio Q-3000`) → **Speakers Switch** (`AMP INPUT A`) → all 4 calibrated passive zones (**`(1) MAIN` → Main Speakers (L/R)**, **`(2) REAR` → Rear Speakers (L/R)**, **`(3) BACK HALL` → Back Hall Speakers**, **`(4) FOYER` → Foyer Speakers**). `StageBox OUT 06` (silver Neutrik XLR carrying `MTRX 3`) is pending on-site cable trace; `ST L/R` and `SUB` are not patched directly to `OMNI OUT` or Dante Tx.
-   - **`AUX 1`** → Dante to `Dante StageBox OUT 01` → **Monitor Amp** (`monitor_amp`, `Gemini XGA-4000` in Front Rack; confirmed to affect Stage Floor Monitors only) → **Stage Floor Monitors** (`quantity: 2`, passive). (`AUX 2–5` are Dante-patched to `StageBox OUT 02–05` but physically unplugged; `AUX 7 Floor` / `AUX 8` feed `OMNI OUT 7–8` and stereo `MTRX 1/2`.)
+   - **`ST L/R` (red `MASTER` fader) → `MTRX 3` (Mono, post-fader sum — verify on TF1 `MTRX 3 → SEND FROM`)** → Dante to `Dante StageBox OUT 06–08` (and mirrored on TF1 `OMNI OUT 14–16`): provisional routing sends `OUT 07–08` (matched black XLR pair) → **Rear & Side Speakers Amp** (`GTD Audio Q-3000`, bottom amp) → **Main Speakers (L/R)** directly (passive; confirmed by Enoch, 2026-12-29). The **Speakers Switch** serves only **`(2) REAR` → Rear Speakers (L/R)**, **`(3) BACK HALL` → Back Hall Speakers**, and **`(4) FOYER` → Foyer Speakers**; its `AMP INPUT A` feed is shown from the GTD amp but is unconfirmed, and `(1) MAIN` appears unused. `StageBox OUT 06` (silver Neutrik XLR carrying `MTRX 3`) is pending on-site cable trace; `ST L/R` and `SUB` are not patched directly to `OMNI OUT` or Dante Tx.
+   - **`AUX 1`** → Dante to `Dante StageBox OUT 01` → **Monitor Amp** (`monitor_amp`, `Gemini XGA-4000` in Front Rack, top amp; confirmed by Enoch, 2026-12-29) → **Stage Floor Monitors** (`quantity: 2`, passive). (`AUX 2–5` are Dante-patched to `StageBox OUT 02–05` but physically unplugged; `AUX 7 Floor` / `AUX 8` feed `OMNI OUT 7–8` and stereo `MTRX 1/2`.)
    - **`MTRX 1/2` (Stereo, fed by `AUX 7 Floor` & `AUX 8` at `0.00 dB`, Scene `A07 chinese s`)** → Dante over `Sanctuary Network Switch` → `OBS Studio:1–2` via `Dante Via (x64)` (`TF1 Mtrx1-2`; also on `OMNI OUT 5–6` with `0.3 m` delay).
 
 ---
@@ -121,10 +123,11 @@ All dimensions and placements in [physical-layout.json](physical-layout.json) ar
 
 Tracked in `ingestionMetadata.pendingConfirmations` inside [ccic-sv-setup.json](ccic-sv-setup.json); do not convert into verified facts until checked on site:
 
-- [ ] Verify TF1 `CH 22` (`Acc 2`) Input Select (`INPUT 6` vs. Dante `StageBox IN 06` / `SLOT 22`).
+- [ ] Verify TF1 `CH 22`: now a wireless mic but still labeled `Acc 2`. Confirm which mic, its input (`INPUT 6` vs. Dante `StageBox IN 06` / `SLOT 22`), and relabel it on TF1.
 - [ ] Verify TF1 `CH 3–16` (`SLOT 3–16`) Dante transmitter source (`MC 1`, `TLK BK`, `Violin`, `bass`, `str egtr`, `KICK in/out`).
 - [x] ~~Verify whether `StageBox OUT 02–05` (`AUX 2–5`) have physical cables attached~~ — Confirmed physically unplugged on 2026-12-27 photo (`OUT 01` and `OUT 06–08` wired). Still verify whether TF1 local `OMNI OUT 7 (Floor)` has a physical cable attached.
-- [ ] Verify Front Rack amp-to-speaker wiring & TF1 `MTRX 3 → SEND FROM` (confirm `ST L/R` post-fader feeds `MTRX 3`; confirm which amp feeds `Speakers Switch AMP INPUT (A)` for `(1) MAIN`, `(2) REAR`, `(3) BACK HALL`, `(4) FOYER`; confirm `StageBox OUT 01` `AUX 1` → `Gemini XGA-4000` → Stage Floor Monitors; and trace `StageBox OUT 06` silver Neutrik XLR).
+- [x] ~~Verify which Front Rack amps drive the main speakers and floor monitors.~~ — Confirmed by Enoch on 2026-12-29: bottom amp (`GTD Audio Q-3000`) → Main Speakers; top amp (`Gemini XGA-4000`) → Stage Floor Monitors; all passive.
+- [ ] Verify which amp feeds `Speakers Switch AMP INPUT (A)`, whether `(1) MAIN` is unused, TF1 `MTRX 3 → SEND FROM` (confirm `ST L/R` post-fader feeds `MTRX 3`), and trace `StageBox OUT 06` silver Neutrik XLR.
 - [x] ~~Verify where the plugged-in `Roland V-1HD` `HDMI OUT (PVW)` cable runs (no known Preview Monitor).~~ — Confirmed on 2026-12-27: connects to a local AV-bench preview monitor (intentionally not modeled as a separate device).
 - [ ] Verify Blackmagic Smart Videohub 12×12 SDI output assignments and fan-out to the six sanctuary TVs.
 - [ ] Verify exact sanctuary PTZ camera models, mounting locations, and whether Magewell capture on the Streaming PC is an internal PCIe card or external USB HDMI dongle (Roland V-1HD HDMI switcher & HuddleCamHD serial VISCA 9600 baud controller confirmed on 2026-12-27).

@@ -245,12 +245,12 @@
         },
         {
           "id": "in_acc",
-          "label": "Acc 1–2 In (Guitars)",
+          "label": "Acc 1 In (Guitar)",
           "direction": "input",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "IN 05–06",
-          "notes": "IN 05 Acc 1 (1/4\" TRS/TS) → CH 21 (+48V ON), IN 06 Acc 2 → CH 22."
+          "channel": "IN 05",
+          "notes": "IN 05 Acc 1 (1/4\" TRS/TS) → CH 21 (+48V ON). IN 06 is no longer a guitar, but is still Dante-patched to SLOT 22."
         },
         {
           "id": "in_keys",
@@ -520,7 +520,7 @@
           "medium": "analog",
           "protocol": "Analog Audio",
           "channel": "CH 22",
-          "notes": "SLOT 22 / local INPUT 6 · HPF ON · DCA 2."
+          "notes": "Now a wireless mic (per Enoch); TF1 label still says Acc 2. Confirm input: local INPUT 6 vs. SLOT 22 · HPF ON · DCA 2."
         },
         {
           "id": "ch_23",
@@ -933,20 +933,19 @@
     },
     {
       "id": "dante_guitars",
-      "name": "Acoustic Guitars",
+      "name": "Acoustic Guitar",
       "zone": "Stage",
       "category": "audio_input",
-      "quantity": 2,
-      "notes": "TF1 CH 21–22 (DCA 2) · Acc 1 (CH 21) uses +48V ON (active DI).",
+      "notes": "TF1 CH 21 (DCA 2) · +48V ON (active DI).",
       "ports": [
         {
           "id": "xlr_out",
-          "label": "DI / XLR Out (Acc 1–2)",
+          "label": "DI / XLR Out (Acc 1)",
           "direction": "output",
           "medium": "analog",
           "protocol": "Analog Audio",
-          "channel": "IN 05–06",
-          "notes": "Acc 1 (IN 05 / CH 21, +48V ON) and Acc 2 (IN 06 / CH 22)."
+          "channel": "IN 05",
+          "notes": "Acc 1 (IN 05 / CH 21, +48V ON)."
         }
       ]
     },
@@ -1023,7 +1022,7 @@
       "model": "GTD Audio Q-3000",
       "image": "gtd-audio-q3000.webp",
       "manualUrl": "https://gtdaudio.com/on-sale-items/gtd-audio-2x150-watts-professional-stereo-power-amplifier-q-3000.html",
-      "notes": "Front Rack 2U amp (2×150 W RMS @ 8 Ω / 3000W peak, labeled 'Rear & Side Speakers'). Provisional: fed by StageBox OUT 07–08 (MTRX 3) → 4-Zone Speakers Switch AMP INPUT (A); confirm rear amp & OUT 06 wiring.",
+      "notes": "Front Rack 2U amp (2×150 W RMS @ 8 Ω / 3000W peak, labeled 'Rear & Side Speakers'). Bottom amp: powers the passive Main Speakers (per Enoch). Unconfirmed: input from StageBox OUT 07–08 (MTRX 3), and whether it also feeds the Speakers Switch.",
       "ports": [
         {
           "id": "in",
@@ -1034,7 +1033,7 @@
         },
         {
           "id": "spk_out",
-          "label": "Speaker Out (to Switch)",
+          "label": "Speaker Out",
           "direction": "output",
           "medium": "analog",
           "protocol": "Speaker/Amp"
@@ -1049,7 +1048,7 @@
       "model": "Gemini XGA-4000",
       "image": "gemini-xga-4000.webp",
       "manualUrl": "https://www.geminisound.com/cdn/shop/files/XGA_Manual_update_with_translation.pdf",
-      "notes": "Front Rack 2U amp (2×250 W RMS @ 8 Ω / 4000W peak). Provisional (Option 2): fed by StageBox OUT 01 (AUX 1) → passive Stage Floor Monitors only; confirm rear rack wiring.",
+      "notes": "Front Rack 2U amp (2×250 W RMS @ 8 Ω / 4000W peak). Top amp: powers the passive Stage Floor Monitors (per Enoch). Fed by StageBox OUT 01 (AUX 1).",
       "ports": [
         {
           "id": "in",
@@ -1094,7 +1093,7 @@
       "model": "4-Zone Stereo Speaker Selector",
       "image": "speakers-switch.webp",
       "amplification": "passive",
-      "notes": "Passive 4-zone speaker selector ('Speaker Equalization Control Box'; NOT power-only). Do not adjust calibrated volume dials — use TF1 main fader.",
+      "notes": "Passive 4-zone speaker selector ('Speaker Equalization Control Box'; NOT power-only). Controls the 2 rear, 1 back hall, and 1 foyer speakers only; mains are not connected (per Enoch). Do not adjust calibrated volume dials — use TF1 main fader.",
       "ports": [
         {
           "id": "amp_in",
@@ -1109,7 +1108,7 @@
           "direction": "output",
           "medium": "analog",
           "protocol": "Speaker/Amp",
-          "notes": "Calibrated zone (1) MAIN on selector box (MAX, ON, AMP INPUT A); feeds Main Speakers (L/R) — confirm physical trace on site."
+          "notes": "Labeled MAIN on the box, but the main speakers are not connected here (per Enoch). Confirm it is unused."
         },
         {
           "id": "out_rear",
@@ -1141,7 +1140,7 @@
       "category": "speaker",
       "quantity": 2,
       "amplification": "passive",
-      "notes": "Provisional: passive main speakers fed from Speakers Switch (1) MAIN (calibrated MAX, ON, AMP INPUT A); confirm passive vs. active and trace StageBox OUT 06–08 on site.",
+      "notes": "Passive; powered directly by the bottom rack amp (GTD Audio Q-3000), not through the Speakers Switch (per Enoch).",
       "ports": [
         {
           "id": "in",
@@ -1211,7 +1210,7 @@
       "category": "speaker",
       "quantity": 2,
       "amplification": "passive",
-      "notes": "Provisional (Option 2): passive floor wedges driven by Monitor Amp (Gemini XGA-4000) from TF1 AUX 1 only.",
+      "notes": "Passive; powered by the top rack amp (Gemini XGA-4000) from TF1 AUX 1 only (per Enoch).",
       "ports": [
         {
           "id": "in",
@@ -1540,7 +1539,7 @@
       "to": "yamaha_tio.in_acc",
       "medium": "analog",
       "protocol": "Analog Audio",
-      "notes": "Acoustic guitars (Acc 1–2) → Dante StageBox IN 05–06 → TF1 CH 21–22 (Acc 1 +48V ON).",
+      "notes": "Acoustic guitar (Acc 1) → Dante StageBox IN 05 → TF1 CH 21 (+48V ON).",
       "domains": [
         "audio"
       ]
@@ -1607,18 +1606,18 @@
       "to": "speakers_switch.amp_in",
       "medium": "analog",
       "protocol": "Speaker/Amp",
-      "notes": "Provisional: speaker-level feed from GTD Audio Q-3000 into 4-Zone Speakers Switch AMP INPUT (A).",
+      "notes": "Unconfirmed: which amp feeds the Speakers Switch AMP INPUT (A). Shown from the GTD Audio Q-3000 because it is labeled 'Rear & Side Speakers'.",
       "domains": [
         "audio"
       ]
     },
     {
       "id": "c18a",
-      "from": "speakers_switch.out_main",
+      "from": "rear_side_amp.spk_out",
       "to": "main_speakers.in",
       "medium": "analog",
       "protocol": "Speaker/Amp",
-      "notes": "Provisional: switched calibrated speaker feed from Speakers Switch (1) MAIN (MAX, ON, AMP INPUT A) to Main Speakers (L/R).",
+      "notes": "Bottom rack amp (GTD Audio Q-3000) powers the passive Main Speakers (L/R) directly (per Enoch).",
       "domains": [
         "audio"
       ]
@@ -1663,7 +1662,7 @@
       "medium": "ip",
       "protocol": "IP (Dante Audio)",
       "viaDeviceId": "yamaha_tio",
-      "notes": "Provisional (Option 2): TF1 AUX 1 returns via StageBox OUT 01 to Monitor Amp (Gemini XGA-4000) in Front Rack for Stage Floor Monitors only.",
+      "notes": "TF1 AUX 1 returns via StageBox OUT 01 to Monitor Amp (Gemini XGA-4000) in Front Rack for Stage Floor Monitors only.",
       "domains": [
         "audio"
       ]
@@ -1674,7 +1673,7 @@
       "to": "stage_monitors.in",
       "medium": "analog",
       "protocol": "Speaker/Amp",
-      "notes": "Provisional (Option 2): speaker-level feed from Monitor Amp (Gemini XGA-4000) to the two passive Stage Floor Monitors.",
+      "notes": "Top rack amp (Gemini XGA-4000) powers the two passive Stage Floor Monitors (per Enoch).",
       "domains": [
         "audio"
       ]
@@ -1829,9 +1828,9 @@
     ],
     "sourcesUnreadable": [],
     "pendingConfirmations": [
-      "Verify TF1 CH 22 (Acc 2) Input Select (local INPUT 6 vs Dante StageBox IN 06 / SLOT 22)",
+      "Verify TF1 CH 22: now a wireless mic (per Enoch), but still labeled Acc 2. Confirm which mic, its input (local INPUT 6 vs Dante StageBox IN 06 / SLOT 22), and relabel it on TF1",
       "Verify TF1 CH 3–16 (SLOT 3–16) Dante source (MC 1, TLK BK, Violin, bass, str egtr, KICK in/out) and whether TF1 OMNI OUT 7 (Floor) has a physical cable attached",
-      "Verify Front Rack amp-to-speaker wiring and TF1 MTRX 3 SEND FROM (provisional: ST L/R post-fader -> MTRX 3 -> StageBox OUT 07-08 -> GTD Audio Q-3000 -> 4-Zone Speakers Switch (1) MAIN, (2) REAR, (3) BACK HALL, (4) FOYER; AUX 1 -> OUT 01 -> Gemini XGA-4000 -> Stage Floor Monitors; trace StageBox OUT 06 silver Neutrik XLR and confirm which amp feeds Speakers Switch AMP INPUT A)",
+      "Verify which amp feeds Speakers Switch AMP INPUT (A), whether switch position (1) MAIN is unused, and TF1 MTRX 3 SEND FROM (provisional: ST L/R post-fader -> MTRX 3 -> StageBox OUT 07-08 -> GTD Audio Q-3000); trace StageBox OUT 06 silver Neutrik XLR",
       "Verify Blackmagic SDI output assignments/fan-out to TVs",
       "Verify exact sanctuary PTZ camera models, mounting positions, and whether Magewell capture into OBS is an internal PCIe card or external USB HDMI dongle"
     ]

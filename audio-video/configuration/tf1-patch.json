@@ -271,7 +271,7 @@
       "source": {
         "kind": "stagebox_dante",
         "label": "StageBox IN 05",
-        "peerLabel": "Acoustic Guitars",
+        "peerLabel": "Acoustic Guitar",
         "entityId": "dante_guitars",
         "stageBoxChannel": "IN 05",
         "danteStatus": "ok"
@@ -289,11 +289,11 @@
       "source": {
         "kind": "stagebox_dante",
         "label": "StageBox IN 06",
-        "peerLabel": "Acoustic Guitars",
-        "entityId": "dante_guitars",
+        "peerLabel": "Wireless mic (confirm which)",
+        "entityId": "wireless_receivers",
         "stageBoxChannel": "IN 06",
         "danteStatus": "mismatch",
-        "detail": "Dante Rx subscribes StageBox IN 06 → SLOT 22, but TF1 Input Select is set to local INPUT 6 (verify on site)."
+        "detail": "Now a wireless mic (per Enoch); the TF1 label still says Acc 2. Dante sends StageBox IN 06 → SLOT 22, but TF1 Input Select is set to local INPUT 6. Confirm the input on site."
       }
     },
     {

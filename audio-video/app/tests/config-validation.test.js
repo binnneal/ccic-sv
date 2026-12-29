@@ -243,7 +243,8 @@ test("ingested Yamaha Tio1608-D stage-box inventory, TF1 audio input groups, and
     connection.viaDeviceId === "yamaha_tio"
   ));
   assert.ok(routes.has("rear_side_amp.spk_out -> speakers_switch.amp_in"));
-  assert.ok(routes.has("speakers_switch.out_main -> main_speakers.in"));
+  assert.ok(routes.has("rear_side_amp.spk_out -> main_speakers.in"));
+  assert.ok(!routes.has("speakers_switch.out_main -> main_speakers.in"));
   assert.ok(routes.has("speakers_switch.out_rear -> rear_speakers.in"));
   assert.ok(routes.has("speakers_switch.out_backhall -> backhall_speakers.in"));
   assert.ok(routes.has("speakers_switch.out_entrance -> entrance_hall_speakers.in"));
@@ -979,7 +980,7 @@ test("physical immediate wiring resolves inline converters, hosted apps, multi-u
   assert.deepEqual([...switchWiring.upstreamDeviceIds], ["rear_side_amp"]);
   assert.deepEqual(
     [...switchWiring.downstreamDeviceIds].sort(),
-    ["backhall_speakers", "entrance_hall_speakers", "main_speakers", "rear_speakers"]
+    ["backhall_speakers", "entrance_hall_speakers", "rear_speakers"]
   );
   const monitorAmpWiring = resolvePhysicalImmediateWiring(setup, resolved, { deviceId: "monitor_amp" });
   assert.equal(monitorAmpWiring.links.filter((l) => l.toDeviceId === "stage_monitors").length, 2);
@@ -1209,7 +1210,7 @@ test("logical card summaries surface channels, +48V, model, active I/O, optional
   assert.equal(summaryOf("youtube_studio"), "RTMP ingest");
   assert.equal(summaryOf("dante_dynamic_mics"), "IN 01–04 · Analog");
   assert.equal(summaryOf("dante_condenser_mics"), "IN 07–08 · +48V");
-  assert.equal(summaryOf("dante_guitars"), "IN 05–06 · Analog");
+  assert.equal(summaryOf("dante_guitars"), "IN 05 · Analog");
   assert.equal(summaryOf("direct_mics"), "INPUT 11–12, 15–16");
   assert.equal(summaryOf("wireless_mics"), "WL1, RX1–3 · RF");
   assert.equal(summaryOf("wireless_receivers"), "RF → Analog");
@@ -1217,7 +1218,7 @@ test("logical card summaries surface channels, +48V, model, active I/O, optional
   assert.equal(summaryOf("yamaha_tf1"), "USB, Analog, Dante → Dante");
   assert.equal(summaryOf("monitor_amp"), "XGA-4000 · Analog → Speaker");
   assert.equal(summaryOf("rear_side_amp"), "GTD Audio Q-3000");
-  assert.equal(summaryOf("speakers_switch"), "Speaker · 1 → 4 out");
+  assert.equal(summaryOf("speakers_switch"), "Speaker · 1 → 3 out");
 
   // Single-input leaf sinks suppress redundant "HDMI In" / "Speaker In" noise
   assert.equal(summaryOf("sanctuary_tvs"), "");
@@ -1402,25 +1403,24 @@ test("logical fit bounds frame downstream traces tightly without pulling empty l
 });
 
 test("unified device Signal I/O model adapts by device role, deduplicates labels/notes, and groups parallel links", () => {
-  // Pure source device (Acoustic Guitars): redundant port note & echoed channel/Acc 1-2 stripped
+  // Pure source device (Acoustic Guitar): redundant port note & echoed channel/Acc 1 stripped
   const guitars = buildEntitySignalIoModel(setup, "dante_guitars");
   assert.equal(guitars.role, "source");
   assert.equal(guitars.inputRows.length, 0);
   assert.equal(guitars.outputRows.length, 1);
   assert.equal(guitars.unusedRows.length, 0);
   assert.equal(guitars.outputRows[0].displayLabel, "DI / XLR Out");
-  assert.equal(guitars.outputRows[0].displayChannel, "IN 05–06");
+  assert.equal(guitars.outputRows[0].displayChannel, "IN 05");
   assert.equal(guitars.outputRows[0].noteRedundant, true);
   assert.equal(guitars.outputRows[0].links[0].peerEntityId, "yamaha_tio");
-  assert.equal(guitars.outputRows[0].links[0].peerPortSummary, "Acc 1–2 In");
+  assert.equal(guitars.outputRows[0].links[0].peerPortSummary, "Acc 1 In");
 
-  // Pure destination device (Main Speakers via Speakers Switch (1) MAIN): 1-port peer suppression & converter via suppression
+  // Pure destination device (Main Speakers, driven directly by the GTD amp): 1-port peer suppression
   const speakers = buildEntitySignalIoModel(setup, "main_speakers");
   assert.equal(speakers.role, "destination");
   assert.equal(speakers.inputRows.length, 1);
   assert.equal(speakers.outputRows.length, 0);
-  assert.equal(speakers.inputRows[0].links[0].peerEntityId, "speakers_switch");
-  assert.equal(speakers.inputRows[0].links[0].peerPortSummary, "(1) MAIN Out");
+  assert.equal(speakers.inputRows[0].links[0].peerEntityId, "rear_side_amp");
 
   const tvs = buildEntitySignalIoModel(setup, "sanctuary_tvs");
   assert.equal(tvs.role, "destination");

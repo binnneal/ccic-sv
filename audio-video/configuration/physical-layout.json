@@ -273,11 +273,11 @@
     {
       "id": "dante_guitars",
       "deviceId": "dante_guitars",
-      "label": "Acc 1–2",
+      "label": "Acc 1",
       "parentId": "stage",
       "x": -7.5,
       "y": 0.8,
-      "note": "Acoustic guitars routed to Dante StageBox IN 05–06 (Acc 1 +48V ON)."
+      "note": "Acoustic guitar routed to Dante StageBox IN 05 (+48V ON)."
     },
     {
       "id": "direct_mics",
@@ -303,7 +303,7 @@
       "parentId": "front_rack",
       "x": 1.8,
       "y": 1.15,
-      "note": "Gemini XGA-4000 2U power amp (2nd unit from top in Front Rack; provisional Option 2: AUX 1 Stage Floor Monitor Amp)."
+      "note": "Gemini XGA-4000 2U power amp (2nd unit from top in Front Rack; powers the Stage Floor Monitors)."
     },
     {
       "id": "rear_side_amp",
@@ -328,7 +328,7 @@
       "parentId": "stage",
       "x": 20,
       "y": -3.5,
-      "note": "4-Zone Stereo Speaker Selector ('Speaker Equalization Control Box') feeding (1) MAIN, (2) REAR, (3) BACK HALL, (4) FOYER."
+      "note": "4-Zone Stereo Speaker Selector ('Speaker Equalization Control Box') feeding (2) REAR, (3) BACK HALL, (4) FOYER. Mains are not connected here."
     },
     {
       "id": "main_speakers_1",
