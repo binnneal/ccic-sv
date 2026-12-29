@@ -7,9 +7,11 @@ This directory is the home for the church service audio and video team's data-dr
 
 > **Help fact-check Phase 1:** Open the live map and click **💬 Comments ↗** to view open verification questions directly on the Physical and Logical diagrams (no GitHub account or passcode needed to read). Enter your name and the CCIC-SV team passcode once to reply, pin corrections, or mark verified items resolved.
 
-## 3-Minute Walkthrough
+## 1-Minute Tour
 
-https://github.com/user-attachments/assets/61a7fc4a-a81d-48f9-96b4-56c8ef9ddacd
+English narration with Traditional Chinese captions (繁體中文字幕).
+
+https://github.com/user-attachments/assets/6886fb8c-a2c2-48aa-81df-945b529da9ff
 
 ## Contents
 

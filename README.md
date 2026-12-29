@@ -8,6 +8,7 @@ Technical documentation, configuration data, and tools supporting ministry teams
 
 Data-driven wiring topology, interactive sanctuary floor plan, logical signal-flow viewer, and collaborative team fact-checking for the CCIC-SV sanctuary AV setup.
 
+- **1-Minute Tour (video):** [Watch the main features](audio-video/README.md#1-minute-tour)
 - **Live System Map (read-only):** <https://binnneal.github.io/ccic-sv/>
 - **Live Map Comments (fact-checking):** <https://ccic-sv-comments.ccic-sv.workers.dev/?comments=open> *(no login required to view; team passcode required to post, reply, edit, or resolve)*
 

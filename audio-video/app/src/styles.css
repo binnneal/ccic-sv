@@ -1239,6 +1239,10 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: none;
 .physical-wire.pw-speaker { stroke: #844e8c; }
 .physical-wire.pw-rtmp { stroke: #b65369; stroke-dasharray: 0.45 0.24 0.14 0.24 0.14 0.24; }
 .physical-wire.pw-via-hop { opacity: 0.68; stroke-width: 0.16; }
+.physical-wire-hit { fill: none; stroke: transparent; stroke-width: 0.9; pointer-events: stroke; }
+.physical-wire-group:hover .physical-wire { opacity: 1; stroke-width: 0.32; }
+.physical-wire-pill { opacity: 0; transition: opacity 100ms ease; }
+.physical-wire-pill.is-visible { opacity: 1; }
 .physical-wire-pill rect { fill: rgba(255, 254, 250, 0.94); stroke: #70857b; stroke-width: 0.1; }
 .physical-wire-pill text { fill: #25342d; font: 700 0.6px var(--font-ui); text-anchor: middle; }
 .physical-wire-pill.pw-hdmi rect { stroke: #3f6ea6; }

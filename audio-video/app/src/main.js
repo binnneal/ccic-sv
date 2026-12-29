@@ -3672,25 +3672,9 @@ function renderPhysicalScene(workspace) {
     </marker>
   `).join("");
 
-  const markerObstacles = physical.resolvedPlacements
-    .filter((placement) => {
-      const dev = deviceById.get(placement.deviceId);
-      return dev && isPhysicalFloorPlanDevice(dev) && visibleDeviceIds.has(placement.deviceId);
-    })
-    .map((placement) => {
-      const r = placementRadiusById.get(placement.id) ?? 0.9;
-      return {
-        id: placement.id,
-        x: placement.center.x,
-        y: -placement.center.y,
-        halfW: r * 1.05,
-        halfH: r * 0.95 + (placement.label ? 0.45 : 0)
-      };
-    });
-
   const wiringPathPieces = [];
   const wiringPillPieces = [];
-  for (const link of physicalWiring.links) {
+  for (const [wireIndex, link] of physicalWiring.links.entries()) {
     const x1 = link.from.x;
     const y1 = -link.from.y;
     const x2 = link.to.x;
@@ -3717,33 +3701,15 @@ function renderPhysicalScene(workspace) {
     const ey = y2 - uy * endTrim;
     const nx = -uy;
     const ny = ux;
-    const baseBend = link.hasReverse
+    const bend = link.hasReverse
       ? clamp(dist * 0.26, 0.85, 3.6)
       : clamp(dist * 0.11, 0.45, 3.2);
     const pillW = Math.max(2.2, link.label.length * 0.38 + 0.7);
     const pillH = 0.95;
-    let bend = baseBend;
-    let cx = (sx + ex) / 2 + nx * bend;
-    let cy = (sy + ey) / 2 + ny * bend;
-    let mx = 0.25 * sx + 0.5 * cx + 0.25 * ex;
-    let my = 0.25 * sy + 0.5 * cy + 0.25 * ey;
-    if (dist >= 3.0) {
-      const maxBend = Math.max(4.6, baseBend + 3.2);
-      const pillOverlapsMarker = (px, py) =>
-        markerObstacles.some((obs) =>
-          obs.id !== link.fromPlacementId &&
-          obs.id !== link.toPlacementId &&
-          Math.abs(px - obs.x) < pillW / 2 + obs.halfW + 0.22 &&
-          Math.abs(py - obs.y) < pillH / 2 + obs.halfH + 0.28
-        );
-      while (bend < maxBend && pillOverlapsMarker(mx, my)) {
-        bend = Math.min(maxBend, bend + 0.35);
-        cx = (sx + ex) / 2 + nx * bend;
-        cy = (sy + ey) / 2 + ny * bend;
-        mx = 0.25 * sx + 0.5 * cx + 0.25 * ex;
-        my = 0.25 * sy + 0.5 * cy + 0.25 * ey;
-      }
-    }
+    const cx = (sx + ex) / 2 + nx * bend;
+    const cy = (sy + ey) / 2 + ny * bend;
+    const mx = 0.25 * sx + 0.5 * cx + 0.25 * ex;
+    const my = 0.25 * sy + 0.5 * cy + 0.25 * ey;
     const fromDev = deviceById.get(link.fromDeviceId);
     const toDev = deviceById.get(link.toDeviceId);
     const viaNames = (link.viaDeviceIds ?? [])
@@ -3757,21 +3723,20 @@ function renderPhysicalScene(workspace) {
       `pw-${link.direction}`,
       link.isViaHop ? "pw-via-hop" : ""
     ].filter(Boolean).join(" ");
+    const wirePathData = `M${sx.toFixed(2)} ${sy.toFixed(2)} Q${cx.toFixed(2)} ${cy.toFixed(2)} ${ex.toFixed(2)} ${ey.toFixed(2)}`;
     wiringPathPieces.push(`
-      <g class="physical-wire-group">
-        <path class="${wireClasses}" d="M${sx.toFixed(2)} ${sy.toFixed(2)} Q${cx.toFixed(2)} ${cy.toFixed(2)} ${ex.toFixed(2)} ${ey.toFixed(2)}" marker-end="url(#phys-arrow-${link.protocolKey})">
-          <title>${escapeHtml(wireTitle)}</title>
-        </path>
+      <g class="physical-wire-group" data-wire-index="${wireIndex}">
+        <title>${escapeHtml(wireTitle)}</title>
+        <path class="physical-wire-hit" d="${wirePathData}"></path>
+        <path class="${wireClasses}" d="${wirePathData}" marker-end="url(#phys-arrow-${link.protocolKey})"></path>
       </g>
     `);
-    if (dist >= 3.0) {
-      wiringPillPieces.push(`
-        <g class="physical-wire-pill pw-${link.protocolKey}" transform="translate(${mx.toFixed(2)} ${my.toFixed(2)})">
+    wiringPillPieces.push(`
+      <g class="physical-wire-pill pw-${link.protocolKey}" data-wire-label="${wireIndex}" transform="translate(${mx.toFixed(2)} ${my.toFixed(2)})">
           <rect x="${(-pillW / 2).toFixed(2)}" y="${(-pillH / 2).toFixed(2)}" width="${pillW.toFixed(2)}" height="${pillH.toFixed(2)}" rx="0.46"></rect>
           <text x="0" y="0.21">${escapeHtml(link.label)}</text>
         </g>
-      `);
-    }
+    `);
   }
 
   const captionHint = workspace.querySelector("#physical-caption-hint");
@@ -3902,6 +3867,11 @@ function renderPhysicalScene(workspace) {
     <g class="marker-layer">${markers}</g>
     <g class="physical-wiring-pills">${wiringPillPieces.join("")}</g>
   `;
+  viewport.querySelectorAll("[data-wire-index]").forEach((wire) => {
+    const label = viewport.querySelector(`[data-wire-label="${wire.dataset.wireIndex}"]`);
+    wire.addEventListener("pointerenter", () => label?.classList.add("is-visible"));
+    wire.addEventListener("pointerleave", () => label?.classList.remove("is-visible"));
+  });
   syncCanvasEmptyState(workspace, visibleDeviceIds.size === 0, "No equipment matches these filters.");
   commentsUi.appendPinsToSvg(viewport, "physical", { deviceIds: visibleDeviceIds });
   viewport.setAttribute("transform", cameraTransform(state.physicalCamera));
