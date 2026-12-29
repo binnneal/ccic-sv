@@ -502,6 +502,8 @@ export function openTf1PatchModal({
   filterGroup.setAttribute("aria-label", "Filter channels");
 
   const searchInput = createEl("input", "tf-patch-search");
+  searchInput.id = "tf-patch-search";
+  searchInput.name = "tfPatchSearch";
   searchInput.type = "search";
   searchInput.placeholder = "Filter ch, name, slot, StageBox, OBS…";
   searchInput.setAttribute("aria-label", "Filter TF1 patch channels");
@@ -536,9 +538,11 @@ export function openTf1PatchModal({
   backdrop.append(dialog);
   container.append(backdrop);
 
+  const opener = document.activeElement;
   const dismiss = () => {
     if (!backdrop.isConnected) return;
     backdrop.remove();
+    if (opener?.isConnected) opener.focus();
     document.removeEventListener("keydown", onKeyDown);
     onClose?.();
   };

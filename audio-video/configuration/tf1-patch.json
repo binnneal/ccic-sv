@@ -309,7 +309,7 @@
       "source": {
         "kind": "stagebox_dante",
         "label": "StageBox IN 07",
-        "peerLabel": "Condenser Mics — Key L/R",
+        "peerLabel": "Condenser Mics",
         "entityId": "dante_condenser_mics",
         "stageBoxChannel": "IN 07",
         "danteStatus": "ok"
@@ -328,7 +328,7 @@
       "source": {
         "kind": "stagebox_dante",
         "label": "StageBox IN 08",
-        "peerLabel": "Condenser Mics — Key L/R",
+        "peerLabel": "Condenser Mics",
         "entityId": "dante_condenser_mics",
         "stageBoxChannel": "IN 08",
         "danteStatus": "ok"

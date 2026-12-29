@@ -135,7 +135,8 @@ const state = {
   inspectorPortFilter: "connected",
   showSidePanel: true,
   logicalDetailsOpen: false,
-  logicalNeedsFit: true
+  logicalNeedsFit: true,
+  logicalFittedCamera: null
 };
 
 let lastLogicalEdgeMidpoints = new Map();
@@ -269,9 +270,13 @@ async function initializeApp() {
   const initialPage = new URLSearchParams(window.location.search).get("page");
   if (["physical", "logical", "inventory"].includes(initialPage)) {
     state.page = initialPage;
-    state.logicalNeedsFit = initialPage === "logical";
   }
 
+  window.addEventListener("resize", () => {
+    if (state.page === "logical" && isLogicalCameraAtFit()) fitCanvas("logical");
+  });
+
+  window.addEventListener("keydown", trapDialogFocus);
   window.addEventListener("keydown", (event) => {
     const inEditable = Boolean(event.target?.closest?.("input, textarea, select, [contenteditable]"));
     const hasModal = Boolean(app.querySelector(".modal-backdrop"));
@@ -779,7 +784,36 @@ function renderFatal(title, errors) {
   `;
 }
 
+function syncPageUrlParam() {
+  try {
+    const url = new URL(window.location.href);
+    if (state.page === "physical") url.searchParams.delete("page");
+    else url.searchParams.set("page", state.page);
+    if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
+  } catch {}
+}
+
+function trapDialogFocus(event) {
+  if (event.key !== "Tab") return;
+  const dialog = [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].at(-1);
+  if (!dialog) return;
+  const focusable = [...dialog.querySelectorAll("a[href], button, input, select, textarea, [tabindex]")]
+    .filter((el) => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length > 0);
+  if (!focusable.length) return;
+  const first = focusable[0];
+  const last = focusable.at(-1);
+  const outside = !dialog.contains(document.activeElement);
+  if (outside || (event.shiftKey && (document.activeElement === first || document.activeElement === dialog))) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
 function renderApp() {
+  syncPageUrlParam();
   const prevTableScrollTop = state.page === "inventory"
     ? (app.querySelector(".table-scroll")?.scrollTop ?? 0)
     : 0;
@@ -811,7 +845,7 @@ function renderApp() {
           `).join("")}
         </nav>
 
-        <section id="workspace" class="workspace" aria-live="polite"></section>
+        <section id="workspace" class="workspace"></section>
       </main>
     </div>
   `;
@@ -1020,16 +1054,18 @@ async function showConfigurationPrDialog() {
 }
 
 function showModal(title, content) {
+  const opener = document.activeElement;
   closeModal(true);
   const backdrop = document.createElement("div");
   backdrop.className = "modal-backdrop";
   backdrop.innerHTML = `
-    <section class="app-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <section class="app-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1">
       <header class="modal-header"><h2 id="modal-title">${escapeHtml(title)}</h2><button type="button" class="modal-close" aria-label="Close dialog">×</button></header>
       <div class="modal-body">${content}</div>
     </section>
   `;
   app.append(backdrop);
+  backdrop._opener = opener;
   backdrop.querySelector(".modal-close").addEventListener("click", () => closeModal());
   backdrop.addEventListener("click", (event) => {
     if (event.target === backdrop) closeModal();
@@ -1146,6 +1182,7 @@ function closeModal(force = false, onClosed = null) {
   }
   app.querySelector(".confirm-overlay")?.remove();
   backdrop.remove();
+  if (backdrop._opener?.isConnected) backdrop._opener.focus();
   if (form) {
     editorState.pendingChanges = false;
     renderRepositoryStatus();
@@ -1305,7 +1342,7 @@ function showDeviceForm(deviceId = null, placement = null, { duplicateFromId = n
       <div class="start-from-bar" data-start-from-bar>
         <div class="start-from-head">
           <span class="field-label">Start from (optional)</span>
-          <select data-copy-existing-device aria-label="Copy settings and ports from an existing device">
+          <select id="device-form-copy-existing" name="copyExistingDevice" data-copy-existing-device aria-label="Copy settings and ports from an existing device">
             <option value="">Copy an existing device…</option>
             ${sortedCopyDevices.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} (${escapeHtml(getDeviceCategoryLabel(item.category))})</option>`).join("")}
           </select>
@@ -1351,8 +1388,8 @@ function showDeviceForm(deviceId = null, placement = null, { duplicateFromId = n
       <section class="port-editor-section">
         <div class="form-section-heading"><div><h3>Ports (<span data-port-count>${draft?.ports.length ?? 0}</span>)</h3><p>${device ? "Keep existing IDs for ports used by connections." : "Port IDs can be edited freely before saving this new device."}</p></div><button type="button" class="secondary-button" data-add-port>＋ Add port</button></div>
         <div class="port-filter-bar" data-port-filter-bar ${showPortFilter ? "" : "hidden"}>
-          <input type="search" data-form-port-search placeholder="Filter ports by ID, label, channel, protocol…" aria-label="Filter editable ports">
-          <select data-form-port-direction aria-label="Filter ports by direction">
+          <input type="search" id="device-form-port-search" name="formPortSearch" data-form-port-search placeholder="Filter ports by ID, label, channel, protocol…" aria-label="Filter editable ports">
+          <select id="device-form-port-direction" name="formPortDirection" data-form-port-direction aria-label="Filter ports by direction">
             <option value="all">All directions</option>
             <option value="input">Inputs</option>
             <option value="output">Outputs</option>
@@ -1589,13 +1626,13 @@ function showBatchDeviceForm() {
 function renderPortRow(port = {}, { editableId = false } = {}) {
   return `
     <div class="port-editor-row" data-port-id="${escapeHtml(port.id ?? "")}">
-      <label>Port ID<input data-port-field="id" value="${escapeHtml(port.id ?? "")}" required pattern="[a-zA-Z0-9_\\-]+" ${port.id && !editableId ? "readonly" : ""}></label>
-      <label>Label<input data-port-field="label" value="${escapeHtml(port.label ?? "")}" required></label>
-      <label>Direction<select data-port-field="direction"><option value="input" ${port.direction === "input" ? "selected" : ""}>Input</option><option value="output" ${port.direction === "output" ? "selected" : ""}>Output</option><option value="bidirectional" ${port.direction === "bidirectional" ? "selected" : ""}>Bidirectional</option></select></label>
-      <label>Medium<select data-port-field="medium"><option value="analog" ${port.medium === "analog" ? "selected" : ""}>Analog</option><option value="digital" ${port.medium === "digital" ? "selected" : ""}>Digital</option><option value="ip" ${port.medium === "ip" ? "selected" : ""}>IP</option></select></label>
-      <label>Protocol<input data-port-field="protocol" value="${escapeHtml(port.protocol ?? "")}" required></label>
-      <label>Channel<input data-port-field="channel" value="${escapeHtml(port.channel ?? "")}"></label>
-      <label class="port-notes">Port notes<input data-port-field="notes" value="${escapeHtml(port.notes ?? "")}"></label>
+      <label>Port ID<input name="port_id" data-port-field="id" value="${escapeHtml(port.id ?? "")}" required pattern="[a-zA-Z0-9_\\-]+" ${port.id && !editableId ? "readonly" : ""}></label>
+      <label>Label<input name="port_label" data-port-field="label" value="${escapeHtml(port.label ?? "")}" required></label>
+      <label>Direction<select name="port_direction" data-port-field="direction"><option value="input" ${port.direction === "input" ? "selected" : ""}>Input</option><option value="output" ${port.direction === "output" ? "selected" : ""}>Output</option><option value="bidirectional" ${port.direction === "bidirectional" ? "selected" : ""}>Bidirectional</option></select></label>
+      <label>Medium<select name="port_medium" data-port-field="medium"><option value="analog" ${port.medium === "analog" ? "selected" : ""}>Analog</option><option value="digital" ${port.medium === "digital" ? "selected" : ""}>Digital</option><option value="ip" ${port.medium === "ip" ? "selected" : ""}>IP</option></select></label>
+      <label>Protocol<input name="port_protocol" data-port-field="protocol" value="${escapeHtml(port.protocol ?? "")}" required></label>
+      <label>Channel<input name="port_channel" data-port-field="channel" value="${escapeHtml(port.channel ?? "")}"></label>
+      <label class="port-notes">Port notes<input name="port_notes" data-port-field="notes" value="${escapeHtml(port.notes ?? "")}"></label>
       <button type="button" class="text-button remove-port" data-remove-port aria-label="Remove port ${escapeHtml(port.label ?? port.id ?? "")}">Remove</button>
     </div>
   `;
@@ -2068,7 +2105,7 @@ function renderInventory(workspace) {
           <table class="inventory-table">
             <thead>
               <tr>
-                ${showBatchSelect ? `<th scope="col" class="selection-column"><input type="checkbox" id="select-visible-devices" aria-label="Select all visible device groups"></th>` : ""}
+                ${showBatchSelect ? `<th scope="col" class="selection-column"><input type="checkbox" id="select-visible-devices" name="selectVisibleDevices" aria-label="Select all visible device groups"></th>` : ""}
                 ${[
                   ["name", "Device"],
                   ["category", "Type"],
@@ -2136,14 +2173,14 @@ function deviceFilterControlsMarkup({ physicalOnly = false } = {}) {
   return `
     <div class="search-control">
       <label for="device-search">Find equipment</label>
-      <div class="input-with-icon"><span aria-hidden="true">⌕</span><input id="device-search" type="search" placeholder="Name, model, channel, notes…" value="${escapeHtml(state.deviceSearch)}"></div>
+      <div class="input-with-icon"><span aria-hidden="true">⌕</span><input id="device-search" name="deviceSearch" type="search" placeholder="Name, model, channel…" value="${escapeHtml(state.deviceSearch)}"></div>
     </div>
     <div class="domain-filter-group" role="group" aria-label="Signal domains">
       <span class="domain-group-label">Domains</span>
       <div class="domain-toggle-pills">
         ${SIGNAL_DOMAINS.map((domain) => `
           <label class="domain-toggle domain-${domain} ${state.activeDomains.has(domain) ? "active" : ""}">
-            <input type="checkbox" data-device-domain-filter="${domain}" ${state.activeDomains.has(domain) ? "checked" : ""}>
+            <input type="checkbox" id="device-domain-${domain}" name="deviceDomainFilter" value="${domain}" data-device-domain-filter="${domain}" ${state.activeDomains.has(domain) ? "checked" : ""}>
             <span>${escapeHtml(titleCase(domain))}</span>
           </label>
         `).join("")}
@@ -2151,7 +2188,7 @@ function deviceFilterControlsMarkup({ physicalOnly = false } = {}) {
     </div>
     <div class="select-control">
       <label for="device-zone">Zone</label>
-      <select id="device-zone"><option value="all">All zones</option>${zones.map((zone) => `<option value="${escapeHtml(zone)}" ${selectedZone === zone ? "selected" : ""}>${escapeHtml(zone)}</option>`).join("")}</select>
+      <select id="device-zone" name="deviceZone"><option value="all">All zones</option>${zones.map((zone) => `<option value="${escapeHtml(zone)}" ${selectedZone === zone ? "selected" : ""}>${escapeHtml(zone)}</option>`).join("")}</select>
     </div>
     <button type="button" class="text-button clear-filters" id="clear-device-filters">Clear filters <span aria-hidden="true">↺</span></button>
   `;
@@ -2211,7 +2248,7 @@ function renderInventoryTable(workspace) {
       const rowTooltip = [distinctModel, device.notes].filter(Boolean).join(" · ");
       return `
       <tr class="${state.selectedDeviceId === device.id ? "selected" : ""} ${selectionColumn && state.selectedDeviceIds.has(device.id) ? "batch-selected" : ""}" data-device-row="${escapeHtml(device.id)}" tabindex="0" aria-label="Inspect ${escapeHtml(device.name)}"${rowTooltip ? ` title="${escapeHtml(rowTooltip)}"` : ""}>
-        ${selectionColumn ? `<td class="selection-column"><input type="checkbox" data-select-device="${escapeHtml(device.id)}" aria-label="Select ${escapeHtml(device.name)}" ${state.selectedDeviceIds.has(device.id) ? "checked" : ""}></td>` : ""}
+        ${selectionColumn ? `<td class="selection-column"><input type="checkbox" id="select-device-${escapeHtml(device.id)}" name="selectedDevices" value="${escapeHtml(device.id)}" data-select-device="${escapeHtml(device.id)}" aria-label="Select ${escapeHtml(device.name)}" ${state.selectedDeviceIds.has(device.id) ? "checked" : ""}></td>` : ""}
         <td><span class="device-name-cell">${escapeHtml(device.name)}</span></td>
         <td><span class="category-pill category-${safeClass(device.category)}">${escapeHtml(getDeviceCategoryLabel(device.category))}</span></td>
         <td>${device.zone === "Inline"
@@ -2355,6 +2392,40 @@ function sortValue(device, field) {
   return String(device[field] ?? "").toLowerCase();
 }
 
+const CANVAS_VIEW_CONTROLS_MARKUP = `
+  <div class="canvas-view-controls" role="group" aria-label="Canvas zoom controls">
+    <button type="button" class="icon-button" data-zoom="out" aria-label="Zoom out">−</button>
+    <button type="button" class="zoom-readout" data-zoom="reset" aria-label="Reset zoom to 100%" title="Reset zoom to 100%">100%</button>
+    <button type="button" class="icon-button" data-zoom="in" aria-label="Zoom in">+</button>
+    <button type="button" class="secondary-button" data-action="fit">Fit</button>
+  </div>
+`;
+
+function syncCanvasEmptyState(workspace, isEmpty, message) {
+  const stage = workspace.querySelector(".canvas-stage");
+  if (!stage) return;
+  stage.querySelector(".canvas-empty-state")?.remove();
+  if (!isEmpty) return;
+  const box = document.createElement("div");
+  box.className = "canvas-empty-state";
+  box.setAttribute("role", "status");
+  const text = document.createElement("p");
+  text.textContent = message;
+  const reset = document.createElement("button");
+  reset.type = "button";
+  reset.className = "secondary-button";
+  reset.textContent = "Clear filters";
+  reset.addEventListener("click", () => {
+    state.deviceSearch = "";
+    state.deviceZone = "all";
+    state.activeDomains = new Set(SIGNAL_DOMAINS);
+    clearSignalTrace({ refit: true });
+    renderApp();
+  });
+  box.append(text, reset);
+  stage.append(box);
+}
+
 function renderLogical(workspace) {
   const detailsOpen = state.logicalDetailsOpen;
   workspace.innerHTML = `
@@ -2372,7 +2443,7 @@ function renderLogical(workspace) {
           <div class="domain-toggle-pills">
             ${SIGNAL_DOMAINS.map((domain) => `
               <label class="domain-toggle domain-${domain} ${state.activeDomains.has(domain) ? "active" : ""}">
-                <input type="checkbox" data-domain-filter="${domain}" ${state.activeDomains.has(domain) ? "checked" : ""}>
+                <input type="checkbox" id="logical-domain-${domain}" name="logicalDomainFilter" value="${domain}" data-domain-filter="${domain}" ${state.activeDomains.has(domain) ? "checked" : ""}>
                 <span>${escapeHtml(titleCase(domain))}</span>
               </label>
             `).join("")}
@@ -2391,16 +2462,11 @@ function renderLogical(workspace) {
           <div class="caption-meta">
             ${state.traceConnectionIds.size ? `<span class="trace-pill">Tracing ${escapeHtml(state.traceDirection ?? "signal")} (${state.traceConnectionIds.size}) <button type="button" class="trace-pill-clear" data-action="clear-trace" aria-label="Clear signal trace">×</button></span>` : ""}
             <span id="logical-count"></span>
+            ${CANVAS_VIEW_CONTROLS_MARKUP}
           </div>
         </div>
         <div class="canvas-stage">
           ${logicalCanvasMarkup()}
-          <div class="canvas-floating-controls" role="group" aria-label="Canvas zoom controls">
-            <button type="button" class="icon-button" data-zoom="out" aria-label="Zoom out">−</button>
-            <button type="button" class="zoom-readout" data-zoom="reset" aria-label="Reset zoom to 100%">100%</button>
-            <button type="button" class="icon-button" data-zoom="in" aria-label="Zoom in">+</button>
-            <button type="button" class="secondary-button" data-action="fit">Fit</button>
-          </div>
         </div>
         <div class="legend" id="logical-legend"></div>
         <p class="gesture-hint">Scroll or pinch to zoom · Drag background to pan · Drag nodes ${state.logicalFlowDirection === "left-to-right" ? "vertically" : "horizontally"} · Shift-drag select · Space + drag pan · F fit</p>
@@ -2461,7 +2527,7 @@ function renderLogical(workspace) {
   renderInspector(workspace.querySelector("#inspector"));
   renderLogicalScene(workspace);
   attachCanvasInteractions(workspace.querySelector("#logical-svg"), "logical", getLogicalDimensions(), workspace);
-  if (state.logicalNeedsFit) {
+  if (state.logicalNeedsFit || isLogicalCameraAtFit()) {
     state.logicalNeedsFit = false;
     fitCanvas("logical");
   } else {
@@ -2795,13 +2861,13 @@ function renderLogicalScene(workspace) {
         </g>
       `);
     } else if (!faded && viaInDiagram) {
-      const viaText = `↺ ${shortViaLabel(viaDevice)}`;
-      const pillWidth = Math.max(48, Math.round(viaText.length * 4.9 + 11));
-      const pillX = state.logicalFlowDirection === "left-to-right" ? routed.labelX - 4 : routed.labelX;
+      const viaText = shortViaLabel(viaDevice);
+      const pillWidth = Math.max(46, Math.round(viaText.length * 5.9 + 11));
+      const pillX = routed.labelX;
       wireLabels.push(`
         <g class="wire-payload-pill payload-via-return" data-payload-connection-id="${escapeHtml(connection.id)}" transform="translate(${pillX} ${routed.labelY})">
           <rect x="${-pillWidth / 2}" y="-8" width="${pillWidth}" height="16" rx="8"></rect>
-          <text y="3">${escapeHtml(viaText)}</text>
+          <text y="3.6">${escapeHtml(viaText)}</text>
         </g>
       `);
     } else if (showPayloadHints && !faded) {
@@ -3085,6 +3151,7 @@ function renderLogicalScene(workspace) {
     <g class="node-layer">${nodes}</g>
     <g class="wire-label-layer">${wireLabels.join("")}</g>
   `;
+  syncCanvasEmptyState(workspace, topLevelEntities.length === 0, "No signals to show. Turn on Audio or Video.");
   const visiblePinEntityIds = new Set(visibleIds);
   const visibleConnectionIds = new Set();
   for (const connection of visibleConnections) {
@@ -3173,7 +3240,7 @@ function physicalMarkerShapeMarkup(kind, radius, label) {
     const top = -h / 2 - r * 0.12;
     const bottom = top + h;
     const footY = bottom + r * 0.24;
-    const fontSize = (r * (label.length >= 5 ? 0.54 : 0.66)).toFixed(2);
+    const fontSize = (r * (label.length >= 5 ? 0.62 : 0.8)).toFixed(2);
     const labelY = (top + h * 0.48 + Number(fontSize) * 0.34).toFixed(2);
     return {
       shape: `
@@ -3183,7 +3250,7 @@ function physicalMarkerShapeMarkup(kind, radius, label) {
         <line class="marker-detail marker-stand-foot" x1="${(-r * 0.44).toFixed(3)}" y1="${footY.toFixed(3)}" x2="${(r * 0.44).toFixed(3)}" y2="${footY.toFixed(3)}"></line>
       `,
       labelMarkup: label ? `<text class="marker-label" x="0" y="${labelY}" font-size="${fontSize}px">${escapeHtml(label)}</text>` : "",
-      sublabelY: (footY + r * 0.62).toFixed(2)
+      sublabelY: (footY + r * 0.78).toFixed(2)
     };
   }
   if (kind === "speaker") {
@@ -3200,13 +3267,13 @@ function physicalMarkerShapeMarkup(kind, radius, label) {
         <line class="marker-accent-line" x1="${(-botHalf + r * 0.22).toFixed(3)}" y1="${grilleY.toFixed(3)}" x2="${(botHalf - r * 0.22).toFixed(3)}" y2="${grilleY.toFixed(3)}"></line>
       `,
       labelMarkup: label ? `<text class="marker-label" x="0" y="${labelY}" font-size="${fontSize}px">${escapeHtml(label)}</text>` : "",
-      sublabelY: (yBot + r * 0.66).toFixed(2)
+      sublabelY: (yBot + r * 0.86).toFixed(2)
     };
   }
   if (kind === "microphone") {
     const bodyR = r * 0.96;
     const footY = bodyR + r * 0.2;
-    const fontSize = (r * (label.length >= 4 ? 0.58 : 0.68)).toFixed(2);
+    const fontSize = (r * (label.length >= 4 ? 0.62 : 0.7)).toFixed(2);
     const labelY = (Number(fontSize) * 0.35).toFixed(2);
     return {
       shape: `
@@ -3215,7 +3282,7 @@ function physicalMarkerShapeMarkup(kind, radius, label) {
         <line class="marker-detail marker-stand-foot" x1="${(-r * 0.32).toFixed(3)}" y1="${footY.toFixed(3)}" x2="${(r * 0.32).toFixed(3)}" y2="${footY.toFixed(3)}"></line>
       `,
       labelMarkup: label ? `<text class="marker-label" x="0" y="${labelY}" font-size="${fontSize}px">${escapeHtml(label)}</text>` : "",
-      sublabelY: (footY + r * 0.6).toFixed(2)
+      sublabelY: (footY + r * 0.77).toFixed(2)
     };
   }
   const w = r * 2.2;
@@ -3226,7 +3293,7 @@ function physicalMarkerShapeMarkup(kind, radius, label) {
   const bottom = h / 2;
   const barH = r * 0.26;
   const barPath = `M${(x + rx).toFixed(3)} ${top.toFixed(3)} H${(x + w - rx).toFixed(3)} Q${(x + w).toFixed(3)} ${top.toFixed(3)} ${(x + w).toFixed(3)} ${(top + rx).toFixed(3)} V${(top + barH).toFixed(3)} H${x.toFixed(3)} V${(top + rx).toFixed(3)} Q${x.toFixed(3)} ${top.toFixed(3)} ${(x + rx).toFixed(3)} ${top.toFixed(3)} Z`;
-  const fontSize = (r * (label.length >= 4 ? 0.62 : 0.72)).toFixed(2);
+  const fontSize = (r * (label.length >= 4 ? 0.68 : 0.84)).toFixed(2);
   const labelY = (r * 0.13 + Number(fontSize) * 0.35).toFixed(2);
   return {
     shape: `
@@ -3234,7 +3301,7 @@ function physicalMarkerShapeMarkup(kind, radius, label) {
       <path class="marker-accent-bar" d="${barPath}"></path>
     `,
     labelMarkup: label ? `<text class="marker-label" x="0" y="${labelY}" font-size="${fontSize}px">${escapeHtml(label)}</text>` : "",
-    sublabelY: (bottom + r * 0.64).toFixed(2)
+    sublabelY: (bottom + r * 0.84).toFixed(2)
   };
 }
 
@@ -3341,17 +3408,12 @@ function renderPhysical(workspace) {
           ${moveUnlocked
             ? `<span class="caption-meta"><span>🔓 Move unlocked · Drag devices, objects, or zones · Arrow keys nudge selection</span><button type="button" class="text-button" data-action="lock-physical-move">Lock (Esc)</button></span>`
             : `<span id="physical-caption-hint">Layout locked · Click any device to inspect & reveal immediate wiring · Unlock move to drag</span>`}
+          ${CANVAS_VIEW_CONTROLS_MARKUP}
         </div>
         <div class="canvas-stage">
           ${placingMeta ? `<div class="placement-mode-banner" role="status"><span data-placing-banner-text>Click inside any floor-plan zone to ${placingMeta.verb} <strong>${escapeHtml(placingMeta.label)}</strong></span><button type="button" class="text-button" data-action="cancel-placement-mode">Cancel (Esc)</button></div>` : ""}
           <div class="live-coords-pill" id="physical-live-coords" aria-live="off" hidden></div>
           ${physicalCanvasMarkup()}
-          <div class="canvas-floating-controls" role="group" aria-label="Canvas zoom controls">
-            <button type="button" class="icon-button" data-zoom="out" aria-label="Zoom out">−</button>
-            <button type="button" class="zoom-readout" data-zoom="reset" aria-label="Reset zoom to 100%">100%</button>
-            <button type="button" class="icon-button" data-zoom="in" aria-label="Zoom in">+</button>
-            <button type="button" class="secondary-button" data-action="fit">Fit</button>
-          </div>
         </div>
         <div class="legend physical-legend">
           <span class="legend-item"><svg class="legend-shape-svg domain-video" width="20" height="15" viewBox="-10 -8 20 15" aria-hidden="true"><rect class="marker-body" x="-8" y="-6" width="16" height="9" rx="1.4"></rect><line class="marker-detail" x1="0" y1="3" x2="0" y2="5.2"></line><line class="marker-detail marker-stand-foot" x1="-3.5" y1="5.2" x2="3.5" y2="5.2"></line></svg>Display</span>
@@ -3615,6 +3677,22 @@ function renderPhysicalScene(workspace) {
     </marker>
   `).join("");
 
+  const markerObstacles = physical.resolvedPlacements
+    .filter((placement) => {
+      const dev = deviceById.get(placement.deviceId);
+      return dev && isPhysicalFloorPlanDevice(dev) && visibleDeviceIds.has(placement.deviceId);
+    })
+    .map((placement) => {
+      const r = placementRadiusById.get(placement.id) ?? 0.9;
+      return {
+        id: placement.id,
+        x: placement.center.x,
+        y: -placement.center.y,
+        halfW: r * 1.05,
+        halfH: r * 0.95 + (placement.label ? 0.45 : 0)
+      };
+    });
+
   const wiringPathPieces = [];
   const wiringPillPieces = [];
   for (const link of physicalWiring.links) {
@@ -3644,13 +3722,33 @@ function renderPhysicalScene(workspace) {
     const ey = y2 - uy * endTrim;
     const nx = -uy;
     const ny = ux;
-    const bend = link.hasReverse
+    const baseBend = link.hasReverse
       ? clamp(dist * 0.26, 0.85, 3.6)
       : clamp(dist * 0.11, 0.45, 3.2);
-    const cx = (sx + ex) / 2 + nx * bend;
-    const cy = (sy + ey) / 2 + ny * bend;
-    const mx = 0.25 * sx + 0.5 * cx + 0.25 * ex;
-    const my = 0.25 * sy + 0.5 * cy + 0.25 * ey;
+    const pillW = Math.max(2.2, link.label.length * 0.38 + 0.7);
+    const pillH = 0.95;
+    let bend = baseBend;
+    let cx = (sx + ex) / 2 + nx * bend;
+    let cy = (sy + ey) / 2 + ny * bend;
+    let mx = 0.25 * sx + 0.5 * cx + 0.25 * ex;
+    let my = 0.25 * sy + 0.5 * cy + 0.25 * ey;
+    if (dist >= 3.0) {
+      const maxBend = Math.max(4.6, baseBend + 3.2);
+      const pillOverlapsMarker = (px, py) =>
+        markerObstacles.some((obs) =>
+          obs.id !== link.fromPlacementId &&
+          obs.id !== link.toPlacementId &&
+          Math.abs(px - obs.x) < pillW / 2 + obs.halfW + 0.22 &&
+          Math.abs(py - obs.y) < pillH / 2 + obs.halfH + 0.28
+        );
+      while (bend < maxBend && pillOverlapsMarker(mx, my)) {
+        bend = Math.min(maxBend, bend + 0.35);
+        cx = (sx + ex) / 2 + nx * bend;
+        cy = (sy + ey) / 2 + ny * bend;
+        mx = 0.25 * sx + 0.5 * cx + 0.25 * ex;
+        my = 0.25 * sy + 0.5 * cy + 0.25 * ey;
+      }
+    }
     const fromDev = deviceById.get(link.fromDeviceId);
     const toDev = deviceById.get(link.toDeviceId);
     const viaNames = (link.viaDeviceIds ?? [])
@@ -3672,12 +3770,10 @@ function renderPhysicalScene(workspace) {
       </g>
     `);
     if (dist >= 3.0) {
-      const pillW = Math.max(1.85, link.label.length * 0.28 + 0.6);
-      const pillH = 0.72;
       wiringPillPieces.push(`
         <g class="physical-wire-pill pw-${link.protocolKey}" transform="translate(${mx.toFixed(2)} ${my.toFixed(2)})">
-          <rect x="${(-pillW / 2).toFixed(2)}" y="${(-pillH / 2).toFixed(2)}" width="${pillW.toFixed(2)}" height="${pillH.toFixed(2)}" rx="0.34"></rect>
-          <text x="0" y="0.16">${escapeHtml(link.label)}</text>
+          <rect x="${(-pillW / 2).toFixed(2)}" y="${(-pillH / 2).toFixed(2)}" width="${pillW.toFixed(2)}" height="${pillH.toFixed(2)}" rx="0.46"></rect>
+          <text x="0" y="0.21">${escapeHtml(link.label)}</text>
         </g>
       `);
     }
@@ -3791,13 +3887,27 @@ function renderPhysicalScene(workspace) {
       ${seating ? `<text class="plan-zone-label seating-zone-label special-zone-trigger" data-zone-id="seating" role="button" tabindex="-1" aria-label="Select zone label: ${escapeHtml(seating.label)}" x="${seating.center.x + seating.width / 2 - (physical.aisles?.sideWidth ?? 0) - 0.8}" y="${-seating.center.y - seating.height / 2 + 1.4}" text-anchor="end">${escapeHtml(seating.label)}</text>` : ""}
       ${frontRack ? `<text class="special-zone-trigger" data-zone-id="front_rack" role="button" tabindex="-1" aria-label="Select zone label: ${escapeHtml(frontRack.label)}" x="${frontRack.center.x}" y="${-frontRack.center.y - frontRack.height / 2 - 0.55}" text-anchor="middle">${escapeHtml(frontRack.label.toUpperCase())}</text>` : ""}
       ${avBench ? `<text class="special-zone-trigger av-label" data-zone-id="av_bench" role="button" tabindex="-1" aria-label="Select zone label: ${escapeHtml(avBench.label)}" x="${avBench.center.x}" y="${-avBench.center.y - avBench.height / 2 - 0.55}" text-anchor="middle">${escapeHtml(avBench.label.toUpperCase())}</text>` : ""}
-      ${compactExteriorZones.map((zone) => `<text class="special-zone-trigger exterior-zone-label" data-zone-id="${escapeHtml(zone.id)}" role="button" tabindex="-1" aria-label="Select zone label: ${escapeHtml(zone.label)}" x="${zone.center.x}" y="${-zone.center.y - zone.height / 2 - 0.55}" text-anchor="middle">${escapeHtml(zone.label.toUpperCase())}</text>`).join("")}
+      ${compactExteriorZones.map((zone) => {
+        const top = -zone.center.y - zone.height / 2;
+        const upper = zone.label.toUpperCase();
+        const words = upper.split(/\s+/).filter(Boolean);
+        const lines = zone.width < 10 && words.length > 1
+          ? [words.slice(0, Math.ceil(words.length / 2)).join(" "), words.slice(Math.ceil(words.length / 2)).join(" ")]
+          : [upper];
+        const placeInside = zone.height >= 10;
+        const firstY = placeInside ? top + 1.85 : top - 0.85 - (lines.length - 1) * 0.95;
+        const content = lines.length > 1
+          ? lines.map((line, idx) => `<tspan x="${zone.center.x}" dy="${idx === 0 ? 0 : 0.98}">${escapeHtml(line)}</tspan>`).join("")
+          : escapeHtml(lines[0]);
+        return `<text class="special-zone-trigger exterior-zone-label${placeInside ? " is-inside" : ""}" data-zone-id="${escapeHtml(zone.id)}" role="button" tabindex="-1" aria-label="Select zone label: ${escapeHtml(zone.label)}" x="${zone.center.x}" y="${firstY.toFixed(2)}" text-anchor="middle">${content}</text>`;
+      }).join("")}
     </g>
     <g class="passive-object-layer">${passiveObjectShapes}</g>
     <g class="physical-wiring-layer">${wiringPathPieces.join("")}</g>
     <g class="marker-layer">${markers}</g>
     <g class="physical-wiring-pills">${wiringPillPieces.join("")}</g>
   `;
+  syncCanvasEmptyState(workspace, visibleDeviceIds.size === 0, "No equipment matches these filters.");
   commentsUi.appendPinsToSvg(viewport, "physical", { deviceIds: visibleDeviceIds });
   viewport.setAttribute("transform", cameraTransform(state.physicalCamera));
 }
@@ -4060,14 +4170,14 @@ function openZoneDevicePicker(initialZoneId = null, { preferredPoint = null } = 
     <div class="zone-device-picker">
       <div class="zone-picker-top">
         <label class="zone-picker-select">Destination zone
-          <select data-target-zone>
+          <select id="zone-picker-target" name="targetZone" data-target-zone>
             ${zones.map((zone) => `<option value="${escapeHtml(zone.id)}" ${zone.id === selectedZoneId ? "selected" : ""}>${escapeHtml(zone.label)} (${zone.width} × ${zone.height} ${escapeHtml(units)})</option>`).join("")}
           </select>
         </label>
         <p class="muted-copy zone-picker-note">Physical hardware only — software endpoints and inline/cloud items are skipped. Multiple devices arrange neatly without overlapping.</p>
       </div>
       <div class="zone-picker-controls">
-        <input type="search" data-zone-device-search placeholder="Filter physical devices by name or zone…" autocomplete="off" aria-label="Filter physical devices">
+        <input type="search" id="zone-device-search" name="zoneDeviceSearch" data-zone-device-search placeholder="Filter physical devices by name or zone…" autocomplete="off" aria-label="Filter physical devices">
         <button type="button" class="secondary-button" data-select-all-unplaced hidden>Select all unplaced</button>
       </div>
       <div class="placement-device-list zone-device-checklist" role="group" aria-label="Physical devices"></div>
@@ -4138,7 +4248,7 @@ function openZoneDevicePicker(initialZoneId = null, { preferredPoint = null } = 
       const checked = !disabled && checkedDeviceIds.has(device.id);
       return `
         <label class="zone-device-option ${checked ? "checked" : ""} ${disabled ? "already-placed" : ""}">
-          <input type="checkbox" data-pick-device="${escapeHtml(device.id)}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""}>
+          <input type="checkbox" id="pick-device-${escapeHtml(device.id)}" name="pickDevice" value="${escapeHtml(device.id)}" data-pick-device="${escapeHtml(device.id)}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""}>
           <span class="device-index">${escapeHtml(physicalShortLabel(device))}</span>
           <span class="zone-device-option-text">
             <strong>${escapeHtml(device.name)}${device.quantity > 1 ? ` ×${device.quantity}` : ""}</strong>
@@ -4271,7 +4381,7 @@ function openObjectOrZoneMovePicker(placement) {
 
   const modal = showModal("Move passive object or zone here", `
     <p>Destination: <strong>${escapeHtml(targetZone?.label ?? placement.parentId)}</strong> · offset (${placement.x}, ${placement.y}) ${escapeHtml(units)}.</p>
-    <label class="picker-search">Find an object or zone<input type="search" data-placement-search placeholder="Type a name…" autocomplete="off"></label>
+    <label class="picker-search">Find an object or zone<input type="search" id="placement-search" name="placementSearch" data-placement-search placeholder="Type a name…" autocomplete="off"></label>
     <div class="placement-device-list" role="listbox" aria-label="Passive objects and movable zones"></div>
     <div class="placement-selection" aria-live="polite"><p class="muted-copy">Click an object or zone above to preview moving it here.</p></div>
     <div class="form-actions"><button type="button" class="secondary-button" data-cancel-placement>Cancel</button></div>
@@ -5390,7 +5500,7 @@ function renderInspector(inspector) {
 
     const filterControls = hasManyPorts ? `
       <div class="inspector-port-controls">
-        <input type="search" class="inspector-port-search" data-inspector-port-search value="${escapeHtml(state.inspectorPortSearch)}" placeholder="Filter ${io.totalPorts} ports or peers…" aria-label="Filter device ports and signals">
+        <input type="search" id="inspector-port-search" name="inspectorPortSearch" class="inspector-port-search" data-inspector-port-search value="${escapeHtml(state.inspectorPortSearch)}" placeholder="Filter ${io.totalPorts} ports or peers…" aria-label="Filter device ports and signals">
         <div class="port-filter-pills" role="group" aria-label="Signal I/O filter">
           ${io.connectedPortCount ? `<button type="button" class="filter-pill ${effectivePortFilter === "connected" ? "active" : ""}" data-inspector-port-filter="connected">Wired (${io.connectedPortCount})</button>` : ""}
           ${io.inputRows.length ? `<button type="button" class="filter-pill ${effectivePortFilter === "input" ? "active" : ""}" data-inspector-port-filter="input">In (${io.inputRows.length})</button>` : ""}
@@ -7269,6 +7379,12 @@ function resetCamera(view) {
   if (svg) updateCamera(svg, view);
 }
 
+function isLogicalCameraAtFit() {
+  const fitted = state.logicalFittedCamera;
+  const camera = state.logicalCamera;
+  return Boolean(fitted) && fitted.x === camera.x && fitted.y === camera.y && fitted.scale === camera.scale;
+}
+
 function fitCanvas(view) {
   const svg = document.querySelector(view === "logical" ? "#logical-svg" : "#physical-svg");
   if (!svg) return;
@@ -7323,8 +7439,9 @@ function fitCanvas(view) {
     : 1;
   const visibleWidth = rect.width > 0 && pxPerUnit > 0 ? rect.width / pxPerUnit : dimensions.width;
   const visibleHeight = rect.height > 0 && pxPerUnit > 0 ? rect.height / pxPerUnit : dimensions.height;
-  const paddingX = visibleWidth * (isTracingLogical ? 0.045 : 0.018);
-  const paddingY = visibleHeight * (isTracingLogical ? 0.045 : 0.02);
+  const paddingRatio = view === "physical" ? 0 : isTracingLogical ? 0.045 : 0.012;
+  const paddingX = visibleWidth * paddingRatio;
+  const paddingY = visibleHeight * paddingRatio;
   const contentWidth = Math.max(1, bounds.maxX - bounds.minX);
   const contentHeight = Math.max(1, bounds.maxY - bounds.minY);
   const maxFitScale = isTracingLogical ? 2.4 : 4;
@@ -7338,6 +7455,7 @@ function fitCanvas(view) {
   camera.scale = Math.max(0.35, scale);
   camera.x = dimensions.minX + dimensions.width / 2 - centerX * camera.scale;
   camera.y = dimensions.minY + dimensions.height / 2 - centerY * camera.scale;
+  if (view === "logical") state.logicalFittedCamera = { ...camera };
   updateCamera(svg, view);
 }
 

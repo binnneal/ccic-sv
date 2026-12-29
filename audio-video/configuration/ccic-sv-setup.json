@@ -210,7 +210,7 @@
     },
     {
       "id": "stage_display_tv",
-      "name": "Stage Display / Confidence TV",
+      "name": "Stage TV",
       "zone": "Sanctuary",
       "category": "display",
       "notes": "Stage-facing confidence monitor (TV3) for worship & speaker cues (video only).",
@@ -291,7 +291,7 @@
     },
     {
       "id": "yamaha_tf1",
-      "name": "Yamaha TF1 Digital Mixing Console",
+      "name": "Yamaha TF1 Mixer",
       "zone": "Control Booth",
       "category": "audio_mixer",
       "model": "Yamaha TF1",
@@ -914,7 +914,7 @@
     },
     {
       "id": "dante_condenser_mics",
-      "name": "Condenser Mics — Key L/R",
+      "name": "Condenser Mics",
       "zone": "Sanctuary",
       "category": "audio_input",
       "quantity": 2,
@@ -1458,7 +1458,7 @@
       "to": "blackmagic_switcher.in_stage_display",
       "medium": "digital",
       "protocol": "SDI",
-      "notes": "Video only by design — independent ProPresenter Stage Display SDI output 2 to Blackmagic Switcher for the Center Front Stage Display / Confidence TV (TV3).",
+      "notes": "Video only by design — independent ProPresenter Stage Display SDI output 2 to Blackmagic Switcher for the Center Front Stage TV (TV3).",
       "domains": [
         "video"
       ]
@@ -1495,7 +1495,7 @@
       "medium": "digital",
       "protocol": "SDI → HDMI",
       "viaDeviceId": "sdi_to_hdmi_converters",
-      "notes": "Video only by design — independent Blackmagic Switcher SDI output converted inline at the Center Front Stage Display / Confidence TV (TV3) for independent ProPresenter stage cues.",
+      "notes": "Video only by design — independent Blackmagic Switcher SDI output converted inline at the Center Front Stage TV (TV3) for independent ProPresenter stage cues.",
       "domains": [
         "video"
       ]
@@ -1824,7 +1824,7 @@
       "Streaming-Setup-OBS.png, CCIC-SV-Audio-Video.drawio, and OBSOverlay.png (Camera 1 & 2 -> Camera Controller + Switcher -> Magewell source in OBS)",
       "TF1 63-port JSON map (pasted)",
       "On-site hardware photos (2026-12-27: HuddleCamHD serial VISCA PTZ controller, Roland V-1HD HDMI switcher, 4-zone Speaker Equalization Control Box, Front Rack stack: Yamaha Tio1608-D, Gemini XGA-4000, GTD Audio Q-3000, Furman M-8x2)",
-      "User confirmations (Streaming PC USB audio to TF1 CH 1/2; Yamaha Tio1608-D stage box; Blackmagic Smart Videohub 12×12; 5 audio input groups with 2-node wireless chain; Speakers Switch + AUX 1 Amp driving 2 Stage Floor Monitors; independent ProPresenter 2nd SDI Stage Display channel via Blackmagic to Center Front Stage Display / Confidence TV; 2 sanctuary cameras feeding OBS via Roland V-1HD HDMI switcher and Magewell capture)"
+      "User confirmations (Streaming PC USB audio to TF1 CH 1/2; Yamaha Tio1608-D stage box; Blackmagic Smart Videohub 12×12; 5 audio input groups with 2-node wireless chain; Speakers Switch + AUX 1 Amp driving 2 Stage Floor Monitors; independent ProPresenter 2nd SDI Stage Display channel via Blackmagic to Center Front Stage TV; 2 sanctuary cameras feeding OBS via Roland V-1HD HDMI switcher and Magewell capture)"
     ],
     "sourcesUnreadable": [],
     "pendingConfirmations": [

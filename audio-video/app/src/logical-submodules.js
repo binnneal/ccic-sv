@@ -199,8 +199,7 @@ export function getLogicalHubSpec(entity, hostedApps = []) {
       variant: "device-hub",
       header: {
         eyebrow: entity.logicalLocation ?? entity.zone,
-        title: "Yamaha TF1",
-        rightMeta: "Digital Mixer",
+        title: entity.name,
         accentY: -37,
         accentHeight: 30,
         eyebrowY: -27,

@@ -208,7 +208,7 @@
       "parentId": "seating",
       "x": 0,
       "y": 26,
-      "note": "Stage Display / Confidence TV (TV3, Center Front) facing stage on independent ProPresenter SDI channel."
+      "note": "Stage TV (confidence monitor, TV3, Center Front) facing stage on independent ProPresenter SDI channel."
     },
     {
       "id": "sanctuary_tvs_3",

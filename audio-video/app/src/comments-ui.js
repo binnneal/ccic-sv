@@ -715,6 +715,7 @@ export function createCommentsController(host) {
 
     const nameInput = el("input");
     nameInput.id = "comments-unlock-name";
+    nameInput.name = "authorName";
     nameInput.type = "text";
     nameInput.required = true;
     nameInput.maxLength = 60;
@@ -727,6 +728,7 @@ export function createCommentsController(host) {
 
     const passInput = el("input");
     passInput.id = "comments-unlock-passcode";
+    passInput.name = "passcode";
     passInput.type = "password";
     passInput.required = true;
     passInput.maxLength = 128;
@@ -817,6 +819,7 @@ export function createCommentsController(host) {
 
     const textarea = el("textarea", "feedback-composer-textarea");
     textarea.id = "comments-composer-textarea";
+    textarea.name = "commentBody";
     textarea.rows = cState.drawerExpanded ? 6 : 4;
     textarea.required = true;
     textarea.maxLength = 1500;
@@ -924,6 +927,8 @@ export function createCommentsController(host) {
     if (isEditing) {
       const editForm = el("form", "comments-inline-edit-form");
       const ta = el("textarea", "feedback-composer-textarea");
+      ta.id = `comments-edit-${thread.id}`;
+      ta.name = "editCommentBody";
       ta.rows = 3;
       ta.maxLength = 1500;
       ta.required = true;
@@ -1050,6 +1055,8 @@ export function createCommentsController(host) {
       if (cState.unlocked) {
         const replyForm = el("form", "comments-reply-form");
         const rInput = el("textarea");
+        rInput.id = `comments-reply-${thread.id}`;
+        rInput.name = "replyBody";
         rInput.rows = 2;
         rInput.maxLength = 1500;
         rInput.placeholder = `Reply as ${cState.authorName || "team"}…`;
@@ -1585,7 +1592,7 @@ export function createCommentsController(host) {
     async initOnStartup() {
       const params = new URLSearchParams(window.location.search);
       const threadParam = params.get("thread");
-      const openParam = params.get("comments") === "open";
+      const openParam = ["open", "1"].includes(params.get("comments"));
 
       // On GitHub Pages: stay on GitHub Pages for normal browsing; hand off ONLY when entering comment mode or opening ?thread=<id>
       if (isGitHubPagesOrigin()) {
