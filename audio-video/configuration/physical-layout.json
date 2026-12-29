@@ -130,21 +130,21 @@
       "id": "propresenter_pc",
       "deviceId": "propresenter_pc",
       "parentId": "av_bench",
-      "x": -6,
+      "x": -5.7,
       "y": 1.55
     },
     {
       "id": "blackmagic_switcher",
       "deviceId": "blackmagic_switcher",
       "parentId": "av_bench",
-      "x": -6,
+      "x": -5.7,
       "y": -1.55
     },
     {
       "id": "camera_switcher",
       "deviceId": "camera_switcher",
       "parentId": "av_bench",
-      "x": -2.2,
+      "x": -1.9,
       "y": 1.55,
       "note": "Roland V-1HD 4-input HDMI switcher on the AV bench (paired above HuddleCamHD PTZ controller)."
     },
@@ -152,7 +152,7 @@
       "id": "camera_controller",
       "deviceId": "camera_controller",
       "parentId": "av_bench",
-      "x": -2.2,
+      "x": -1.9,
       "y": -1.55,
       "note": "HuddleCamHD serial VISCA PTZ joystick controller paired with Roland V-1HD."
     },
@@ -160,15 +160,15 @@
       "id": "obs_pc",
       "deviceId": "obs_pc",
       "parentId": "av_bench",
-      "x": 2.1,
-      "y": -1.5
+      "x": 1.9,
+      "y": -1.55
     },
     {
       "id": "wireless_receivers",
       "deviceId": "wireless_receivers",
       "parentId": "av_bench",
       "x": 3.8,
-      "y": 1.6,
+      "y": 1.55,
       "note": "Analog wireless mic receivers on the AV bench feeding TF1 local INPUT 9–10, 13–14."
     },
     {
@@ -176,7 +176,7 @@
       "deviceId": "yamaha_tf1",
       "parentId": "av_bench",
       "x": 5.7,
-      "y": -1.5
+      "y": -1.55
     },
     {
       "id": "sanctuary_lan",
