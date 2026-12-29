@@ -764,7 +764,7 @@
         {
           "kind": "stagebox_dante",
           "label": "StageBox OUT 07–08",
-          "peerLabel": "Rear & Side Amp (GTD Q-3000)",
+          "peerLabel": "House Speakers Amp (GTD Q-3000)",
           "entityId": "rear_side_amp",
           "stageBoxChannels": ["OUT 07", "OUT 08"],
           "danteStatus": "ok"

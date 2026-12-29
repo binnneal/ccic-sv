@@ -309,7 +309,7 @@
       "id": "rear_side_amp",
       "deviceId": "rear_side_amp",
       "parentId": "front_rack",
-      "x": -1.8,
+      "x": 1.8,
       "y": -1.15,
       "note": "GTD Audio Q-3000 2U power amp labeled 'Rear & Side Speakers' (3rd unit from top in Front Rack)."
     },
@@ -317,7 +317,7 @@
       "id": "furman_power",
       "deviceId": "furman_power",
       "parentId": "front_rack",
-      "x": 1.8,
+      "x": -1.8,
       "y": -1.15,
       "note": "Furman M-8x2 1U power conditioner at bottom of Front Rack."
     },

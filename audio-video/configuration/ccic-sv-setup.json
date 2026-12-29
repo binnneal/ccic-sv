@@ -1016,13 +1016,13 @@
     },
     {
       "id": "rear_side_amp",
-      "name": "Rear & Side Speakers Amp",
+      "name": "House Speakers Amp",
       "zone": "Front Rack",
       "category": "amplifier",
       "model": "GTD Audio Q-3000",
       "image": "gtd-audio-q3000.webp",
       "manualUrl": "https://gtdaudio.com/on-sale-items/gtd-audio-2x150-watts-professional-stereo-power-amplifier-q-3000.html",
-      "notes": "Front Rack 2U amp (2×150 W RMS @ 8 Ω / 3000W peak, labeled 'Rear & Side Speakers'). Bottom amp: powers the passive Main Speakers (per Enoch). Unconfirmed: input from StageBox OUT 07–08 (MTRX 3), and whether it also feeds the Speakers Switch.",
+      "notes": "Front Rack 2U amp (2×150 W RMS @ 8 Ω / 3000W peak, still labeled 'Rear & Side Speakers' on the unit; TODO: relabel). Bottom amp: powers the passive Main Speakers (per Enoch). Unconfirmed: input from StageBox OUT 07–08 (MTRX 3), and whether it also feeds the Speakers Switch.",
       "ports": [
         {
           "id": "in",
