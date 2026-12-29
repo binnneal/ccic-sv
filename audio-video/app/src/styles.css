@@ -153,6 +153,9 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: none;
 .table-surface { min-width: 0; }
 .inventory-grid .table-surface { display: flex; flex-direction: column; max-height: calc(100vh - 208px); min-height: 380px; }
 .inventory-grid > .inspector { max-height: calc(100vh - 208px); }
+@media (min-width: 1024px) {
+  .inventory-grid:not(.panel-hidden) { grid-template-columns: minmax(540px, 1fr) minmax(380px, 620px); }
+}
 .surface-heading { display: flex; align-items: end; justify-content: space-between; gap: 12px; padding: 15px 18px 12px; flex: none; }
 .surface-heading-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .surface-heading > div { min-width: 0; }

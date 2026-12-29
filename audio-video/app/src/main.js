@@ -2110,8 +2110,7 @@ function renderInventory(workspace) {
                   ["name", "Device"],
                   ["category", "Type"],
                   ["zone", "Zone"],
-                  ["quantity", "Qty"],
-                  ["connections", "Links"]
+                  ["quantity", "Qty"]
                 ].map(([field, label]) => `
                   <th scope="col"><button type="button" class="sort-button" data-sort="${field}" aria-label="Sort by ${label}">${label}<span aria-hidden="true">${sortGlyph(field)}</span></button></th>
                 `).join("")}
@@ -2255,11 +2254,10 @@ function renderInventoryTable(workspace) {
           ? `<span class="inline-location">Inline</span>`
           : escapeHtml(device.zone)}</td>
         <td>${device.quantity ?? "—"}</td>
-        <td>${connectionCounts.get(device.id) ?? 0}</td>
       </tr>
     `;
     }).join("")
-    : `<tr><td class="empty-cell" colspan="${selectionColumn ? 6 : 5}"><strong>No matching equipment</strong><span>Try another name or clear the filters.</span></td></tr>`;
+    : `<tr><td class="empty-cell" colspan="${selectionColumn ? 5 : 4}"><strong>No matching equipment</strong><span>Try another name or clear the filters.</span></td></tr>`;
 
   body.querySelectorAll("[data-device-row]").forEach((row) => {
     const select = () => {
@@ -2386,7 +2384,6 @@ function getVisibleDevices({ physicalOnly = false } = {}) {
 
 function sortValue(device, field) {
   if (field === "ports") return device.ports.length;
-  if (field === "connections") return connectionCounts.get(device.id) ?? 0;
   if (field === "quantity") return device.quantity ?? 0;
   if (field === "category") return getDeviceCategoryLabel(device.category).toLowerCase();
   return String(device[field] ?? "").toLowerCase();

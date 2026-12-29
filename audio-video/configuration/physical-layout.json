@@ -349,13 +349,22 @@
       "note": "Front-right main sanctuary speaker."
     },
     {
-      "id": "rear_speakers",
+      "id": "rear_speakers_1",
       "deviceId": "rear_speakers",
-      "label": "Rear",
+      "label": "Rear L",
       "parentId": "seating",
-      "x": 0,
+      "x": -20,
       "y": -14,
-      "note": "Rear sanctuary speakers fed by Speakers Switch (2) REAR (provisional placement)."
+      "note": "Rear-left sanctuary speaker near the side wall, fed by Speakers Switch (2) REAR (provisional placement)."
+    },
+    {
+      "id": "rear_speakers_2",
+      "deviceId": "rear_speakers",
+      "label": "Rear R",
+      "parentId": "seating",
+      "x": 20,
+      "y": -14,
+      "note": "Rear-right sanctuary speaker near the side wall, fed by Speakers Switch (2) REAR (provisional placement)."
     },
     {
       "id": "backhall_speakers",

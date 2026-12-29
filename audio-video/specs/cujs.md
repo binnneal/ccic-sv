@@ -54,7 +54,7 @@ This document defines the core end-to-end journeys supported by the CCIC-SV Wiri
 - **Persona & Mode:** AV System Maintainer · Local Editor
 - **Goal:** Audit physical equipment in a sortable table and reclassify shared attributes (such as category or zone) across multiple device groups at once.
 - **Flow:**
-  1. Open the **Device** tab; browse the viewport-fitted, internally scrollable 5-column table (**Device**, **Type**, **Zone**, **Qty**, **Links**) with sticky headers alongside an independently scrollable right-side inspector; sort columns and narrow rows using search, **Domains** checkboxes (**Audio**, **Video**), and **Zone** filter (without modifying source configuration).
+  1. Open the **Device** tab; browse the viewport-fitted, internally scrollable 4-column table (**Device**, **Type**, **Zone**, **Qty**) with sticky headers alongside an independently scrollable right-side inspector; sort columns and narrow rows using search, **Domains** checkboxes (**Audio**, **Video**), and **Zone** filter (without modifying source configuration).
   2. Click **Batch edit** to reveal row checkboxes (hidden during normal browsing) and select device groups via checkboxes, **Select visible**, or **Shift-click** for a continuous range in the current sorted/filtered order.
   3. Review the total selected count (including how many selected groups are outside the current filter view).
   4. Open the batch edit modal, choose an existing device category, specify a new device type, or rename an existing type—and/or update **Zone** (leaving untouched fields blank)—and save as one validated local write.
