@@ -1,59 +1,65 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { getNetworkTrafficSummary, validateNetworkLayout } from "../src/network-view.js";
+import { getLogicalEntities } from "../src/configuration-model.js";
+import { buildNetworkModel, getNetworkPoints, networkSceneMarkup, validateNetworkLayout } from "../src/network-view.js";
 
-const setup = JSON.parse(await readFile(new URL("../../configuration/ccic-sv-setup.json", import.meta.url), "utf8"));
-const networkLayout = JSON.parse(await readFile(new URL("../../configuration/network-layout.json", import.meta.url), "utf8"));
+const readConfig = async (name) => JSON.parse(await readFile(new URL(`../../configuration/${name}`, import.meta.url), "utf8"));
+const setup = await readConfig("ccic-sv-setup.json");
+const layout = await readConfig("network-layout.json");
+const entityById = new Map(getLogicalEntities(setup).map((entity) => [entity.id, entity]));
+const modelFor = (...traffic) => buildNetworkModel(layout, entityById, new Set(traffic));
 
-test("provisional network-layout.json validates against setup entities and omits IPv4 addresses", () => {
-  assert.deepEqual(validateNetworkLayout(networkLayout, setup), []);
-  assert.equal(networkLayout.status, "provisional");
-
-  // Both dual-homed candidates from Danny's note are modeled with 2 ports
-  const tf1 = networkLayout.nodes.find((n) => n.id === "yamaha_tf1");
-  const obs = networkLayout.nodes.find((n) => n.id === "obs_pc");
-  assert.equal(tf1.dualHomed, true);
-  assert.equal(tf1.ports.length, 2);
-  assert.equal(obs.dualHomed, true);
-  assert.equal(obs.ports.length, 2);
-
-  // Tree hierarchy includes Church Network Gateway (external, not in device list)
-  const gateway = networkLayout.nodes.find((n) => n.id === "church_gateway");
-  assert.ok(gateway);
-  assert.equal(gateway.external, true);
-  assert.equal(gateway.notInInventory, true);
-  assert.equal(gateway.entityId, undefined);
-  assert.equal(networkLayout.segments.length, 4);
-
-  // Dual point-to-point Dante links: StageBox <-> TF1 NIC 1 and TF1 NIC 2 <-> OBS NIC 2
-  assert.ok(networkLayout.links.some((l) => l.from === "yamaha_tio.dante_primary" && l.to === "yamaha_tf1.nic_1"));
-  assert.ok(networkLayout.links.some((l) => l.from === "yamaha_tf1.nic_2" && l.to === "obs_pc.nic_2"));
+test("network layout is valid and takes device names from the Device list", () => {
+  assert.deepEqual(validateNetworkLayout(layout, setup), []);
+  const { nodesById } = modelFor("dante", "ndi", "mgmt");
+  assert.equal(nodesById.get("yamaha_tf1").name, setup.devices.find((device) => device.id === "yamaha_tf1").name);
+  assert.equal(nodesById.get("church_gateway").entityId, undefined);
 });
 
-test("network traffic filtering counts visible provisional links accurately", () => {
-  const all = getNetworkTrafficSummary(networkLayout, new Set(["dante", "ndi", "mgmt"]));
-  assert.equal(all.totalLinks, 6);
-  assert.equal(all.provisionalLinks, 6);
-  assert.equal(all.verifiedLinks, 0);
-
-  const danteOnly = getNetworkTrafficSummary(networkLayout, new Set(["dante"]));
-  assert.equal(danteOnly.totalLinks, 2); // tio-tf1-direct, tf1-obs-direct
-
-  const ndiOnly = getNetworkTrafficSummary(networkLayout, new Set(["ndi"]));
-  assert.equal(ndiOnly.totalLinks, 2); // pp-sw, obs-sw
-
-  const mgmtOnly = getNetworkTrafficSummary(networkLayout, new Set(["mgmt"]));
-  assert.equal(mgmtOnly.totalLinks, 4); // yt-gw, gw-sw, pp-sw, obs-sw
+test("network layout agrees with the Logical view about what crosses the switch", () => {
+  const hostOf = (endpoint) => {
+    const id = endpoint.split(".")[0];
+    return setup.softwareEndpoints.find((item) => item.id === id)?.hostDeviceId ?? id;
+  };
+  const { allLinks } = modelFor("dante", "ndi", "mgmt");
+  const reachesSwitch = (deviceId, traffic) => allLinks.some((link) =>
+    link.kind === "switch" && link.toNode.id === deviceId && link.traffic.includes(traffic)
+  );
+  const routed = setup.connections.filter((connection) => connection.viaDeviceId === "sanctuary_lan");
+  assert.ok(routed.length > 0);
+  for (const connection of routed) {
+    const traffic = connection.protocol.includes("Dante") ? "dante" : "ndi";
+    assert.ok(reachesSwitch(hostOf(connection.from), traffic), `${connection.id} source should reach the switch`);
+    assert.ok(reachesSwitch(hostOf(connection.to), traffic), `${connection.id} destination should reach the switch`);
+  }
 });
 
-test("validateNetworkLayout rejects unknown entities, broken endpoints, and IPv4 addresses", () => {
-  const bad = structuredClone(networkLayout);
-  bad.nodes[0].entityId = "ghost_switch";
+test("traffic filters hide unrelated devices and keep unconfirmed cables with their devices", () => {
+  const names = (model) => model.links.map((link) => link.id).sort();
+  assert.equal(modelFor("dante", "ndi", "mgmt").links.length, 7);
+  assert.deepEqual(names(modelFor("dante")), ["n_obs_sw", "n_tf1_obs_direct", "n_tf1_sw", "n_tio_sw"]);
+  assert.deepEqual(names(modelFor("ndi")), ["n_obs_sw", "n_pp_sw"]);
+  assert.equal(modelFor().nodes.length, 0);
+});
+
+test("shared cables draw one line per traffic type, and every item has a comment point", () => {
+  const model = modelFor("dante", "ndi", "mgmt");
+  const markup = networkSceneMarkup({ layout, model });
+  const obsCable = markup.slice(markup.indexOf('data-net-link="n_obs_sw"')).split("</g>")[0];
+  assert.equal((obsCable.match(/class="wire /g) ?? []).length, 3);
+  const points = getNetworkPoints(layout, entityById);
+  assert.equal(points.size, layout.nodes.length + layout.links.length);
+  assert.ok([...points.values()].every((point) => Number.isFinite(point.x) && Number.isFinite(point.y)));
+});
+
+test("network validation rejects unknown entities, broken endpoints, and IP addresses", () => {
+  const bad = structuredClone(layout);
+  bad.nodes[2].entityId = "ghost_switch";
+  bad.nodes[2].notes = "Static address 192.168.1.10";
   bad.links[0].to = "missing.port";
-  bad.nodes[0].notes = "Static address 192.168.1.10";
-  const errs = validateNetworkLayout(bad, setup);
-  assert.ok(errs.some((e) => e.includes('unknown entity "ghost_switch"')));
-  assert.ok(errs.some((e) => e.includes('unknown endpoint "missing.port"')));
-  assert.ok(errs.some((e) => e.includes("IPv4 address detected")));
+  const errors = validateNetworkLayout(bad, setup).join("\n");
+  assert.match(errors, /unknown entity "ghost_switch"/);
+  assert.match(errors, /unknown endpoint "missing\.port"/);
+  assert.match(errors, /IPv4 address detected/);
 });

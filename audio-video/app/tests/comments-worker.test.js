@@ -12,8 +12,10 @@ import {
   computeConfigFingerprint,
   findDuplicateOpenThreads,
   formatOpenThreadsChecklist,
+  fromStoredThread,
   isSafeHostUrl,
-  resolveCommentAnchor
+  resolveCommentAnchor,
+  toStoredAnchor
 } from "../src/comments-model.js";
 
 const [schemaSql, setupText, logicalText, physicalText] = await Promise.all([
@@ -450,4 +452,27 @@ test("comments model resolves anchors, handles version drift fallback, and valid
     "https://ccic-sv-comments.example.workers.dev"
   );
   assert.ok(checklist.includes("[#3](https://ccic-sv-comments.example.workers.dev/?thread=3)"));
+});
+
+test("network comments round-trip through the real API and database rules", async () => {
+  const env = createTestEnv();
+  const headers = { "Content-Type": "application/json", Origin: HOST };
+  const unlock = await handleCommentsApi(new Request(`${HOST}/api/comments/auth/unlock`, {
+    method: "POST", headers, body: JSON.stringify({ authorName: "Danny", passcode: env.TEAM_PASSCODE })
+  }), env);
+  const { csrfToken } = await unlock.json();
+  const anchor = { view: "network", targetType: "connection", targetId: "n_tio_sw" };
+  const created = await handleCommentsApi(new Request(`${HOST}/api/comments/threads`, {
+    method: "POST",
+    headers: { ...headers, Cookie: extractCookiePair(unlock.headers.get("Set-Cookie")), "X-CSRF-Token": csrfToken },
+    body: JSON.stringify({ ...toStoredAnchor(anchor), targetType: anchor.targetType, snapshot: "Switch → StageBox", body: "Direct or through the switch?" })
+  }), env);
+  assert.equal(created.status, 201);
+  const thread = fromStoredThread((await created.json()).thread);
+  assert.deepEqual([thread.view, thread.targetType, thread.targetId], ["network", "connection", "n_tio_sw"]);
+
+  const networkPoints = new Map([["connection:n_tio_sw", { x: 10, y: 20, label: "Switch to StageBox" }]]);
+  assert.deepEqual(resolveCommentAnchor(thread, { setup, networkPoints }).point, { x: 10, y: 20 });
+  assert.equal(resolveCommentAnchor({ ...thread, targetId: "gone" }, { setup, networkPoints }).status, "outdated");
+  assert.equal(fromStoredThread({ view: "logical", targetId: "c1" }).view, "logical");
 });

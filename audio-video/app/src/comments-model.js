@@ -53,6 +53,19 @@ function formatCoord(n) {
   return Object.is(rounded, -0) ? "0" : String(rounded);
 }
 
+// The comments database only allows its original views, so Network targets are stored as Logical ones with a prefix.
+const NETWORK_TARGET_PREFIX = "network.";
+
+export function toStoredAnchor(anchor) {
+  if (anchor?.view !== "network") return { view: anchor?.view, targetId: anchor?.targetId ?? null };
+  return { view: "logical", targetId: `${NETWORK_TARGET_PREFIX}${anchor.targetId}` };
+}
+
+export function fromStoredThread(thread) {
+  if (thread?.view !== "logical" || !String(thread.targetId ?? "").startsWith(NETWORK_TARGET_PREFIX)) return thread;
+  return { ...thread, view: "network", targetId: thread.targetId.slice(NETWORK_TARGET_PREFIX.length) };
+}
+
 export function anchorSimilarityKey(anchor) {
   if (!anchor) return "";
   if (anchor.targetType === "general") return "general";
@@ -178,13 +191,15 @@ export function resolveCommentAnchor(comment, context) {
   }
 
   if (comment.view === "network") {
+    const point = context?.networkPoints?.get(`${comment.targetType}:${comment.targetId}`);
+    if (!point) return { resolved: false, status: "outdated", view: "network", reason: `Network item "${comment.targetId}" no longer exists.` };
     return {
       resolved: true,
       status: "matched",
       view: "network",
-      point: null,
+      point: { x: point.x, y: point.y },
       ...(comment.targetType === "connection" ? { connectionId: comment.targetId } : { deviceId: comment.targetId }),
-      label: comment.snapshot || comment.targetId
+      label: point.label
     };
   }
 

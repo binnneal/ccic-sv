@@ -1,280 +1,197 @@
 {
-  "schemaVersion": "1.0.0",
+  "schemaVersion": "1.1.0",
   "siteId": "ccic-sv",
   "status": "provisional",
-  "summary": "Provisional top-down network tree (to be verified on site). All device NICs sit along the top edge and connect to distinct network segments: WAN/Internet, Church Network Gateway (not in Device list), Sanctuary LAN (via switch: ProPresenter PC & Streaming PC NIC 1), and two point-to-point Dante links (StageBox ↔ TF1 NIC 1, and TF1 NIC 2 ↔ Streaming PC NIC 2). No IP addresses, Wi-Fi names, or logins are stored here.",
-  "canvas": {
-    "width": 1120,
-    "height": 680
-  },
-  "segments": [
-    { "id": "wan", "label": "WAN / Internet", "y": 20, "height": 106, "fill": "#f4f6f9", "stroke": "#d3dbe6" },
-    { "id": "gateway", "label": "Church Network", "y": 142, "height": 112, "fill": "#fbf7ef", "stroke": "#e8d9bc" },
-    { "id": "lan", "label": "Sanctuary LAN", "y": 270, "height": 120, "fill": "#eef5f2", "stroke": "#c4ddd2" },
-    { "id": "endpoints", "label": "AV Devices", "y": 406, "height": 250, "fill": "#f5f3fa", "stroke": "#d9d2ea" }
-  ],
-  "segmentBuses": [
-    {
-      "id": "bus_switch",
-      "kind": "switch",
-      "label": "Sanctuary LAN segment · via Switch (shared broadcast domain)",
-      "y": 438,
-      "x1": 196,
-      "x2": 1018,
-      "color": "#2e7264",
-      "dash": ""
-    },
-    {
-      "id": "bus_p2p_tio_tf1",
-      "kind": "p2p",
-      "linkId": "n_tio_tf1_direct",
-      "label": "P2P · Dante (no switch)",
-      "y": 484,
-      "x1": 420,
-      "x2": 652,
-      "color": "#6d4aff",
-      "dash": "7 5"
-    },
-    {
-      "id": "bus_p2p_tf1_obs",
-      "kind": "p2p",
-      "linkId": "n_tf1_obs_direct",
-      "label": "P2P · Dante (no switch)",
-      "y": 484,
-      "x1": 744,
-      "x2": 932,
-      "color": "#6d4aff",
-      "dash": "7 5"
-    }
-  ],
+  "summary": "Network cables between the internet, the church gateway, the sanctuary switch, and the AV devices. Nothing here has been checked on site yet. IP addresses, Wi-Fi names, and logins are never stored here.",
+  "canvas": { "width": 1580, "height": 768 },
   "trafficTypes": [
-    {
-      "id": "dante",
-      "label": "Dante Audio",
-      "color": "#6d4aff",
-      "dash": "7 5",
-      "description": "Uncompressed low-latency audio transport (StageBox ↔ TF1 ↔ OBS Dante Via)."
-    },
-    {
-      "id": "ndi",
-      "label": "NDI Video",
-      "color": "#0f766e",
-      "dash": "",
-      "description": "ProPresenter NDI A/V stream carried over LAN to OBS Studio."
-    },
-    {
-      "id": "mgmt",
-      "label": "Management / Internet",
-      "color": "#b77b2a",
-      "dash": "2 5",
-      "description": "Device control, software updates, and RTMP livestream uplink."
-    }
+    { "id": "dante", "label": "Dante", "wire": "dante", "pill": "audio", "legend": "IP (Dante Audio)" },
+    { "id": "ndi", "label": "NDI", "wire": "ndi", "pill": "ndi", "legend": "IP (NDI A/V)" },
+    { "id": "mgmt", "label": "Internet & control", "wire": "mgmt", "pill": "control", "legend": "Internet & control" }
   ],
+  "lanes": [
+    { "id": "internet", "tone": "video", "label": "Internet", "y": 8, "height": 124 },
+    { "id": "church", "tone": "gateway", "label": "Church", "y": 144, "height": 124 },
+    { "id": "lan", "tone": "stream", "label": "Switch", "y": 280, "height": 124 },
+    { "id": "devices", "tone": "audio", "label": "AV devices", "y": 416, "height": 344 }
+  ],
+  "switchBus": { "nodeId": "sanctuary_lan", "y": 474, "label": "Through the switch · one shared network" },
   "nodes": [
     {
       "id": "youtube_studio",
       "entityId": "youtube_studio",
-      "segment": "wan",
-      "name": "Internet / YouTube Studio",
-      "model": "RTMP Ingest & Updates",
-      "role": "External / WAN",
-      "location": "Internet",
-      "status": "provisional",
+      "lane": "internet",
+      "name": "Internet",
+      "zone": "Cloud",
+      "summary": "YouTube livestream, updates",
       "external": true,
-      "x": 584,
-      "y": 73,
-      "width": 268,
-      "height": 82,
-      "notes": "Receives livestream RTMP from OBS Studio and provides software/control access via the church internet uplink.",
+      "x": 790,
+      "y": 70,
+      "notes": "OBS Studio sends the livestream to YouTube Studio through the church internet connection.",
       "ports": [
-        { "id": "wan_in", "label": "RTMP / Internet", "traffic": ["mgmt"], "status": "provisional" }
+        { "id": "wan_in", "label": "Internet" }
       ]
     },
     {
       "id": "church_gateway",
-      "segment": "gateway",
-      "name": "Church Network Gateway",
-      "model": "Router / Firewall (TBD)",
-      "role": "Gateway",
-      "location": "Church Network (outside Device list)",
-      "status": "provisional",
+      "lane": "church",
+      "name": "Church Gateway",
+      "zone": "Church network",
+      "summary": "Router, model unknown",
       "external": true,
-      "notInInventory": true,
-      "x": 584,
-      "y": 198,
-      "width": 288,
-      "height": 86,
-      "notes": "Upstream church router/gateway connecting the sanctuary switch to the internet. Intentionally not tracked in the AV Device list until surveyed.",
+      "x": 790,
+      "y": 206,
+      "notes": "The church router that connects the sanctuary switch to the internet. It is not in the Device list because it is not AV equipment.",
       "ports": [
-        { "id": "wan_up", "label": "WAN Uplink (Internet)", "traffic": ["mgmt"], "status": "provisional" },
-        { "id": "lan_down", "label": "LAN Downlink (to Switch)", "traffic": ["mgmt"], "status": "provisional" }
+        { "id": "wan_up", "label": "Internet side" },
+        { "id": "lan_down", "label": "Sanctuary side" }
       ]
     },
     {
       "id": "sanctuary_lan",
       "entityId": "sanctuary_lan",
-      "segment": "lan",
-      "name": "Sanctuary Network Switch",
-      "model": "Model & port count TBD",
-      "role": "Core Switch",
-      "location": "AV Bench (behind OBS PC — verify)",
-      "status": "provisional",
-      "x": 584,
-      "y": 330,
-      "width": 288,
-      "height": 94,
-      "notes": "Per Danny (#1): likely sits on the AV bench table behind the Streaming PC. Record brand, model, speed (1 Gbps?), and total ports on site.",
+      "lane": "lan",
+      "summary": "Model and ports unknown",
+      "x": 790,
+      "y": 342,
+      "notes": "Danny thinks it sits on the AV bench behind the Streaming PC. Record the brand, model, speed, and number of ports.",
       "ports": [
-        { "id": "p_uplink", "label": "Uplink (to Gateway)", "traffic": ["mgmt"], "status": "provisional" },
-        { "id": "p_pp", "label": "Port ? (ProPresenter)", "traffic": ["ndi", "mgmt"], "status": "provisional" },
-        { "id": "p_obs", "label": "Port ? (OBS NIC 1)", "traffic": ["ndi", "mgmt"], "status": "provisional" }
+        { "id": "p_uplink", "label": "Port to gateway" },
+        { "id": "p_pp", "label": "Port to ProPresenter PC" },
+        { "id": "p_tio", "label": "Port to StageBox" },
+        { "id": "p_tf1", "label": "Port to TF1" },
+        { "id": "p_obs", "label": "Port to Streaming PC" }
       ]
     },
     {
       "id": "propresenter_pc",
       "entityId": "propresenter_pc",
-      "segment": "endpoints",
-      "name": "ProPresenter PC",
-      "model": "Windows Workstation",
-      "role": "Presentation",
-      "location": "AV Bench",
-      "status": "provisional",
-      "x": 196,
-      "y": 576,
-      "width": 208,
-      "height": 114,
-      "notes": "Sends NDI A/V (slides + audio) over LAN to OBS Studio. Confirm switch port and whether it uses one NIC or Wi-Fi + Ethernet.",
+      "lane": "devices",
+      "summary": "NDI sender",
+      "x": 200,
+      "y": 680,
+      "notes": "Sends slides, video, and audio to OBS Studio as NDI.",
       "ports": [
-        { "id": "lan_1", "label": "LAN 1 · Switch Port", "shortLabel": "LAN 1", "topX": 196, "traffic": ["ndi", "mgmt"], "status": "provisional" }
+        { "id": "lan_1", "label": "LAN 1", "chip": "LAN 1", "dx": 0 }
       ]
     },
     {
       "id": "yamaha_tio",
       "entityId": "yamaha_tio",
-      "segment": "endpoints",
-      "name": "Dante StageBox",
-      "model": "Yamaha Tio1608-D",
-      "role": "Audio I/O",
-      "location": "Front Rack (Stage Left)",
-      "status": "provisional",
-      "x": 436,
-      "y": 576,
-      "width": 208,
-      "height": 114,
-      "notes": "Dante ID: Y002-aStageBox1 (UNIT ID 2). Provisional: Primary port wired point-to-point directly to Yamaha TF1 NIC 1.",
+      "lane": "devices",
+      "x": 590,
+      "y": 680,
+      "notes": "Dante ID Y002-aStageBox1. Confirm whether its cable goes to the switch or straight to the TF1.",
       "ports": [
-        { "id": "dante_secondary", "label": "Secondary (unused?)", "shortLabel": "SEC", "topX": 370, "traffic": ["dante"], "status": "provisional", "unused": true },
-        { "id": "dante_primary", "label": "Primary · Direct to TF1", "shortLabel": "PRI", "topX": 436, "traffic": ["dante"], "status": "provisional" }
+        { "id": "dante_primary", "label": "Primary", "chip": "PRI", "dx": -48 },
+        { "id": "dante_secondary", "label": "Secondary", "chip": "SEC", "dx": 48, "unused": true }
       ]
     },
     {
       "id": "yamaha_tf1",
       "entityId": "yamaha_tf1",
-      "segment": "endpoints",
-      "name": "Yamaha TF1 Mixer",
-      "model": "Digital Console · NY64-D",
-      "role": "Audio Mixer",
-      "location": "AV Bench",
-      "status": "provisional",
-      "dualHomed": true,
-      "x": 698,
-      "y": 576,
-      "width": 224,
-      "height": 114,
-      "notes": "Provisional dual point-to-point Dante console: NIC 1 connects directly to Dante StageBox (Primary), and NIC 2 connects directly to Streaming PC NIC 2. Verify exact jacks (NY64-D vs. built-in control LAN) on site.",
+      "lane": "devices",
+      "summary": "Dante card NY64-D",
+      "x": 980,
+      "y": 680,
+      "notes": "Danny reports two network cables: one to the switch and one straight to the Streaming PC. Confirm which port is the Dante card (NY64-D) and which is the mixer's own control port.",
       "ports": [
-        { "id": "nic_1", "label": "NIC 1 · Direct to StageBox", "shortLabel": "NIC 1", "topX": 652, "traffic": ["dante"], "status": "provisional" },
-        { "id": "nic_2", "label": "NIC 2 · Direct to OBS", "shortLabel": "NIC 2", "topX": 744, "traffic": ["dante"], "status": "provisional" }
+        { "id": "nic_1", "label": "NIC 1", "chip": "NIC 1", "dx": -48 },
+        { "id": "nic_2", "label": "NIC 2", "chip": "NIC 2", "dx": 48 }
       ]
     },
     {
       "id": "obs_pc",
       "entityId": "obs_pc",
-      "segment": "endpoints",
-      "name": "Live Streaming PC",
-      "model": "OBS Studio · Dante Via",
-      "role": "Streaming",
-      "location": "AV Bench",
-      "status": "provisional",
-      "dualHomed": true,
-      "x": 975,
-      "y": 576,
-      "width": 224,
-      "height": 114,
-      "notes": "Provisional dual-homed PC: NIC 1 connects to the Sanctuary Network Switch (NDI + internet/RTMP), and NIC 2 connects point-to-point to TF1 NIC 2 (Dante Via). Verify on site.",
+      "lane": "devices",
+      "summary": "OBS Studio, Dante Via",
+      "x": 1370,
+      "y": 680,
+      "notes": "Danny reports two network ports: one to the switch and one straight to the TF1. Confirm which one carries Dante, NDI, and internet.",
       "ports": [
-        { "id": "nic_2", "label": "NIC 2 · Direct to TF1", "shortLabel": "NIC 2", "topX": 932, "traffic": ["dante"], "status": "provisional" },
-        { "id": "nic_1", "label": "NIC 1 · Switch Port", "shortLabel": "NIC 1", "topX": 1018, "traffic": ["ndi", "mgmt"], "status": "provisional" }
+        { "id": "nic_2", "label": "NIC 2", "chip": "NIC 2", "dx": -48 },
+        { "id": "nic_1", "label": "NIC 1", "chip": "NIC 1", "dx": 48 }
       ]
     }
   ],
   "links": [
     {
       "id": "n_yt_gw",
-      "segmentType": "wan",
+      "kind": "uplink",
       "from": "youtube_studio.wan_in",
       "to": "church_gateway.wan_up",
+      "label": "Internet connection",
       "traffic": ["mgmt"],
       "status": "provisional",
-      "label": "Internet / RTMP",
-      "note": "Church ISP uplink carrying YouTube Studio RTMP livestream and remote management/updates."
+      "note": "Carries the YouTube livestream and software updates."
     },
     {
       "id": "n_gw_sw",
-      "segmentType": "uplink",
+      "kind": "uplink",
       "from": "church_gateway.lan_down",
       "to": "sanctuary_lan.p_uplink",
+      "label": "Gateway to switch",
       "traffic": ["mgmt"],
       "status": "provisional",
-      "label": "Uplink",
-      "note": "Confirm which port on the Sanctuary Network Switch connects upstream to the Church Network Gateway."
+      "note": "Confirm which switch port goes to the church network."
     },
     {
       "id": "n_pp_sw",
-      "segmentType": "switch",
+      "kind": "switch",
       "from": "sanctuary_lan.p_pp",
       "to": "propresenter_pc.lan_1",
+      "label": "Switch to ProPresenter PC",
       "traffic": ["ndi", "mgmt"],
       "status": "provisional",
-      "label": "NDI + LAN",
-      "note": "ProPresenter PC Ethernet connection carrying NDI A/V to OBS Studio and normal LAN/internet traffic."
+      "note": "NDI to OBS Studio, plus internet access."
+    },
+    {
+      "id": "n_tio_sw",
+      "kind": "switch",
+      "from": "sanctuary_lan.p_tio",
+      "to": "yamaha_tio.dante_primary",
+      "label": "Switch to StageBox",
+      "traffic": ["dante"],
+      "status": "provisional",
+      "note": "Shown through the switch to match the Logical view. Confirm it is not wired straight to the TF1."
+    },
+    {
+      "id": "n_tf1_sw",
+      "kind": "switch",
+      "from": "sanctuary_lan.p_tf1",
+      "to": "yamaha_tf1.nic_1",
+      "label": "Switch to TF1",
+      "traffic": ["dante"],
+      "status": "provisional",
+      "note": "Dante to and from the StageBox, and Matrix 1/2 to OBS Studio. Shown through the switch to match the Logical view."
     },
     {
       "id": "n_obs_sw",
-      "segmentType": "switch",
+      "kind": "switch",
       "from": "sanctuary_lan.p_obs",
       "to": "obs_pc.nic_1",
-      "traffic": ["ndi", "mgmt"],
+      "label": "Switch to Streaming PC",
+      "traffic": ["dante", "ndi", "mgmt"],
       "status": "provisional",
-      "label": "OBS NIC 1",
-      "note": "Streaming PC NIC 1 connected to the Sanctuary Network Switch for NDI video, internet/RTMP, and management traffic."
-    },
-    {
-      "id": "n_tio_tf1_direct",
-      "segmentType": "p2p",
-      "from": "yamaha_tio.dante_primary",
-      "to": "yamaha_tf1.nic_1",
-      "traffic": ["dante"],
-      "status": "provisional",
-      "label": "P2P · Dante (StageBox ↔ TF1)",
-      "note": "Provisional point-to-point Dante cable from StageBox Primary directly to Yamaha TF1 NIC 1 (verify on site whether it passes through a switch)."
+      "note": "Dante from the TF1, NDI from ProPresenter, and the livestream to the internet. Confirm whether Dante uses the direct TF1 cable instead."
     },
     {
       "id": "n_tf1_obs_direct",
-      "segmentType": "p2p",
+      "kind": "direct",
+      "y": 556,
       "from": "yamaha_tf1.nic_2",
       "to": "obs_pc.nic_2",
-      "traffic": ["dante"],
+      "label": "Direct cable · no switch",
+      "traffic": [],
       "status": "provisional",
-      "label": "P2P · Dante (TF1 ↔ OBS)",
-      "note": "Provisional point-to-point Dante cable from Yamaha TF1 NIC 2 directly to Streaming PC NIC 2 (no switch). Verify exact jacks on site."
+      "note": "Danny reports a cable straight from the TF1 to the Streaming PC. We do not know what it carries yet."
     }
   ],
   "verificationChecklist": [
-    "Confirm Church Network Gateway uplink path into the Sanctuary Network Switch (which port carries internet/RTMP).",
-    "Confirm Sanctuary Network Switch location (behind OBS PC?), brand, model, and total port count.",
-    "Verify whether StageBox Primary runs point-to-point to TF1 NIC 1 or through the Sanctuary Network Switch.",
-    "Verify whether TF1 NIC 2 runs point-to-point to Streaming PC NIC 2 (and which jacks are NY64-D vs. control LAN).",
-    "Confirm Streaming PC NIC 1 and ProPresenter PC LAN 1 port assignments on the switch."
+    "Where the switch is, plus its brand, model, and number of ports",
+    "Whether the StageBox goes to the switch or straight to the TF1",
+    "Which TF1 network port is the Dante card, and where each cable goes",
+    "What the direct cable between the TF1 and the Streaming PC carries",
+    "Which switch port goes to the church gateway"
   ]
 }

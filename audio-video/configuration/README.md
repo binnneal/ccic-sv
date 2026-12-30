@@ -8,6 +8,7 @@ Store current audio/video system configuration notes here, such as equipment inv
 - [JSON Schema](setup.schema.json) — JSON Schema 2020-12 structure for validating the setup data (run `cd ../app && npm run validate`).
 - [Logical layout](logical-layout.json) — widescreen logical-diagram canvas (`1840 × 1000` L→R) and physical/software endpoint positions.
 - [Physical layout](physical-layout.json) — provisional sanctuary + Entrance Hall dimensions, nested zones, passive room/stage objects, and device placements.
+- [Network layout](network-layout.json) — provisional network cables, ports, and traffic for the Network tab (no IP addresses, Wi-Fi names, or logins; `npm run validate` rejects IPv4 addresses).
 - [TF1 & Dante patch sheet](tf1-patch.json) — Yamaha TF1 channel-by-channel Input/Output patch table (`Scene "A07 chinese s"`) joined with Dante StageBox and OBS routing (validated by [tf1-patch.schema.json](tf1-patch.schema.json)).
 - [Web App & Local Editor](../app/README.md) — live GitHub Pages viewer (<https://binnneal.github.io/ccic-sv/>), live fact-checking comments (<https://ccic-sv-comments.ccic-sv.workers.dev/?comments=open>), and loopback local configuration editor.
 

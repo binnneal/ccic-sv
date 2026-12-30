@@ -3,7 +3,13 @@ import { setup as bundledSetup, validateSetup } from "./validation.js";
 import bundledLogicalLayout from "../../configuration/logical-layout.json";
 import bundledPhysicalLayout from "../../configuration/physical-layout.json";
 import bundledNetworkLayout from "../../configuration/network-layout.json";
-import { renderNetworkView } from "./network-view.js";
+import {
+  buildNetworkModel,
+  getNetworkPoints,
+  networkInspectorMarkup,
+  networkLegendMarkup,
+  networkSceneMarkup
+} from "./network-view.js";
 import {
   applyZonePlacementUpdates,
   classifyLogicalLanes,
@@ -124,6 +130,7 @@ const state = {
   physicalLayout: structuredClone(originalPhysicalLayout),
   logicalCamera: { x: 0, y: 0, scale: 1 },
   physicalCamera: { x: 0, y: 0, scale: 1 },
+  networkCamera: { x: 0, y: 0, scale: 1 },
   moveNode: false,
   physicalMoveUnlocked: false,
   spaceDown: false,
@@ -138,6 +145,8 @@ const state = {
   networkTraffic: new Set((bundledNetworkLayout.trafficTypes ?? []).map((t) => t.id)),
   selectedNetworkNodeId: null,
   selectedNetworkLinkId: null,
+  networkDetailsOpen: false,
+  networkFittedCamera: null,
   showSidePanel: true,
   logicalDetailsOpen: false,
   logicalNeedsFit: true,
@@ -279,6 +288,7 @@ async function initializeApp() {
 
   window.addEventListener("resize", () => {
     if (state.page === "logical" && isLogicalCameraAtFit()) fitCanvas("logical");
+    if (state.page === "network" && isNetworkCameraAtFit()) fitCanvas("network");
   });
 
   window.addEventListener("keydown", trapDialogFocus);
@@ -331,11 +341,15 @@ async function initializeApp() {
         renderApp();
         return;
       }
+      if (state.page === "network" && (state.selectedNetworkNodeId || state.selectedNetworkLinkId)) {
+        event.preventDefault();
+        selectNetworkItem(null);
+      }
       return;
     }
 
     if (inEditable || hasModal || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (state.page !== "physical" && state.page !== "logical") return;
+    if (!["physical", "logical", "network"].includes(state.page)) return;
     const view = state.page;
     if (event.key === "+" || event.key === "=") {
       event.preventDefault();
@@ -402,12 +416,10 @@ function launchTf1PatchSheet(targetId = "yamaha_tf1", { syncUrl = true } = {}) {
 }
 
 function focusCanvasOnPoint(view, point, targetScale = 1.9) {
-  const svg = document.querySelector(view === "logical" ? "#logical-svg" : "#physical-svg");
+  const svg = document.querySelector(`#${view}-svg`);
   if (!svg || !point) return;
-  const camera = state[view === "logical" ? "logicalCamera" : "physicalCamera"];
-  const dimensions = view === "logical"
-    ? getLogicalDimensions(state.logicalFlowDirection)
-    : getPhysicalDimensions();
+  const camera = state[`${view}Camera`];
+  const dimensions = getCanvasDimensions(view);
   const cx = point.x;
   const cy = view === "physical" ? -point.y : point.y;
   camera.scale = Math.min(3.2, Math.max(camera.scale, targetScale));
@@ -417,12 +429,10 @@ function focusCanvasOnPoint(view, point, targetScale = 1.9) {
 }
 
 function ensureCanvasPointVisible(view, point) {
-  const svg = document.querySelector(view === "logical" ? "#logical-svg" : "#physical-svg");
+  const svg = document.querySelector(`#${view}-svg`);
   if (!svg || !point) return;
-  const camera = state[view === "logical" ? "logicalCamera" : "physicalCamera"];
-  const dimensions = view === "logical"
-    ? getLogicalDimensions(state.logicalFlowDirection)
-    : getPhysicalDimensions();
+  const camera = state[`${view}Camera`];
+  const dimensions = getCanvasDimensions(view);
   const rect = svg.getBoundingClientRect();
   const pxPerUnit = rect.width > 0 && rect.height > 0
     ? Math.min(rect.width / dimensions.width, rect.height / dimensions.height)
@@ -565,7 +575,8 @@ function getResolutionContext() {
     physicalResolved: resolvePhysicalLayout(state.physicalLayout),
     logicalPositions: state.logicalPositions,
     edgeMidpoints: lastLogicalEdgeMidpoints,
-    getLogicalPinAnchor: getLogicalPinAnchorForComment
+    getLogicalPinAnchor: getLogicalPinAnchorForComment,
+    networkPoints: getNetworkPoints(bundledNetworkLayout, entityById)
   };
 }
 
@@ -682,9 +693,15 @@ const commentsUi = createCommentsController({
         "logical",
         getLogicalPinVisibility()
       );
+    } else if (state.page === "network") {
+      appendNetworkPins();
     }
   },
   onPinSelected: (comment, resolved) => {
+    if (resolved.view === "network") {
+      selectNetworkItem(comment);
+      return;
+    }
     applySelectionForComment(comment, resolved);
     renderApp();
     if ((state.page === "physical" || state.page === "logical") && resolved.point) {
@@ -697,13 +714,13 @@ const commentsUi = createCommentsController({
       state.page = targetPage;
       state.logicalNeedsFit = targetPage === "logical";
     }
-    if (targetPage === "physical" || targetPage === "network" || targetPage === "inventory") {
+    if (targetPage === "physical" || targetPage === "inventory") {
       state.showSidePanel = true;
     }
     if (targetPage === "network") {
-      state.selectedNetworkLinkId = comment.targetType === "connection" ? comment.targetId : null;
-      state.selectedNetworkNodeId = comment.targetType !== "connection" ? comment.targetId : null;
-      renderApp();
+      state.networkTraffic = new Set(bundledNetworkLayout.trafficTypes.map((type) => type.id));
+      selectNetworkItem(comment);
+      focusCanvasOnPoint("network", resolved.point, 1.45);
       return;
     }
     ensureCommentTargetVisible(targetPage, comment, resolved);
@@ -904,6 +921,8 @@ function renderApp() {
   workspace.querySelector("[data-action='toggle-side-panel']")?.addEventListener("click", () => {
     if (state.page === "logical") {
       state.logicalDetailsOpen = !state.logicalDetailsOpen;
+    } else if (state.page === "network") {
+      state.networkDetailsOpen = !state.networkDetailsOpen;
     } else {
       state.showSidePanel = !state.showSidePanel;
     }
@@ -2542,6 +2561,12 @@ function renderLogical(workspace) {
     const svg = workspace.querySelector("#logical-svg");
     if (svg) updateCamera(svg, "logical");
   }
+}
+
+function getCanvasDimensions(view) {
+  if (view === "logical") return getLogicalDimensions(state.logicalFlowDirection);
+  if (view === "network") return getNetworkDimensions();
+  return getPhysicalDimensions();
 }
 
 function getLogicalDimensions(flowDirection = state.logicalFlowDirection) {
@@ -5743,7 +5768,7 @@ function renderConnectionInspector(connection) {
     <div class="inspector-actions">
       <button type="button" class="secondary-button ${state.traceConnectionIds.size > 0 && state.traceDirection === "upstream" && state.traceRootId === connection.id ? "active-toggle" : ""}" data-trace="upstream" aria-pressed="${state.traceConnectionIds.size > 0 && state.traceDirection === "upstream" && state.traceRootId === connection.id}">Trace upstream</button>
       <button type="button" class="secondary-button ${state.traceConnectionIds.size > 0 && state.traceDirection === "downstream" && state.traceRootId === connection.id ? "active-toggle" : ""}" data-trace="downstream" aria-pressed="${state.traceConnectionIds.size > 0 && state.traceDirection === "downstream" && state.traceRootId === connection.id}">Trace downstream</button>
-      <button type="button" class="secondary-button" data-comment-connection="${escapeHtml(connection.id)}">💬 Comment on link</button>
+      <button type="button" class="secondary-button" data-comment-connection="${escapeHtml(connection.id)}">Comment on link</button>
       ${state.traceConnectionIds.size ? `<button type="button" class="text-button" data-action="clear-trace">Clear trace</button>` : ""}
       <button type="button" class="text-button" data-action="clear-selection">Clear selection</button>
     </div>
@@ -6260,7 +6285,7 @@ function hideLivePhysicalCoords(workspace) {
 
 function attachCanvasInteractions(svg, view, dimensions, workspace) {
   if (!svg) return;
-  const cameraKey = view === "logical" ? "logicalCamera" : "physicalCamera";
+  const cameraKey = `${view}Camera`;
   const camera = state[cameraKey];
   let gesture = null;
   let moveRafId = null;
@@ -7028,7 +7053,7 @@ function removeSelectionMarquee(svg) {
 
 function pointerToCanvasWorld(clientX, clientY, svg, view, dimensions) {
   const point = pointerToViewBox({ clientX, clientY }, svg, dimensions);
-  const camera = state[view === "logical" ? "logicalCamera" : "physicalCamera"];
+  const camera = state[`${view}Camera`];
   return {
     x: (point.x - camera.x) / camera.scale,
     y: (point.y - camera.y) / camera.scale
@@ -7160,7 +7185,7 @@ function handleCanvasKeydown(event, view, svg, workspace, dimensions) {
     return;
   }
   const step = event.shiftKey ? 5 : 1;
-  const camera = state[view === "logical" ? "logicalCamera" : "physicalCamera"];
+  const camera = state[`${view}Camera`];
   if (event.key === " ") {
     state.spaceDown = true;
     event.preventDefault();
@@ -7238,7 +7263,7 @@ function moveSelectedNode(view, key, step) {
 }
 
 function updateCamera(svg, view) {
-  const camera = state[view === "logical" ? "logicalCamera" : "physicalCamera"];
+  const camera = state[`${view}Camera`];
   const viewport = svg.querySelector("g");
   if (viewport) viewport.setAttribute("transform", cameraTransform(camera));
   const readout = app.querySelector(".zoom-readout");
@@ -7250,16 +7275,14 @@ function cameraTransform(camera) {
 }
 
 function zoomCanvas(view, direction) {
-  const camera = state[view === "logical" ? "logicalCamera" : "physicalCamera"];
+  const camera = state[`${view}Camera`];
   if (direction === "reset") {
     camera.x = 0;
     camera.y = 0;
     camera.scale = 1;
   } else {
     const factor = direction === "in" ? 1.2 : 1 / 1.2;
-    const dimensions = view === "logical"
-      ? getLogicalDimensions(state.logicalFlowDirection)
-      : getPhysicalDimensions();
+    const dimensions = getCanvasDimensions(view);
     zoomAt(
       view,
       dimensions.minX + dimensions.width / 2,
@@ -7267,12 +7290,12 @@ function zoomCanvas(view, direction) {
       factor
     );
   }
-  const svg = document.querySelector(view === "logical" ? "#logical-svg" : "#physical-svg");
+  const svg = document.querySelector(`#${view}-svg`);
   if (svg) updateCamera(svg, view);
 }
 
 function zoomAt(view, anchorX, anchorY, factor) {
-  const camera = state[view === "logical" ? "logicalCamera" : "physicalCamera"];
+  const camera = state[`${view}Camera`];
   const maxScale = view === "physical" ? 8 : 4;
   const nextScale = Math.min(maxScale, Math.max(0.35, camera.scale * factor));
   const worldX = (anchorX - camera.x) / camera.scale;
@@ -7280,7 +7303,7 @@ function zoomAt(view, anchorX, anchorY, factor) {
   camera.scale = nextScale;
   camera.x = anchorX - worldX * nextScale;
   camera.y = anchorY - worldY * nextScale;
-  const svg = document.querySelector(view === "logical" ? "#logical-svg" : "#physical-svg");
+  const svg = document.querySelector(`#${view}-svg`);
   if (svg) updateCamera(svg, view);
 }
 
@@ -7363,11 +7386,11 @@ function zoomToPhysicalZone(zone) {
 }
 
 function resetCamera(view) {
-  const camera = state[view === "logical" ? "logicalCamera" : "physicalCamera"];
+  const camera = state[`${view}Camera`];
   camera.x = 0;
   camera.y = 0;
   camera.scale = 1;
-  const svg = document.querySelector(view === "logical" ? "#logical-svg" : "#physical-svg");
+  const svg = document.querySelector(`#${view}-svg`);
   if (svg) updateCamera(svg, view);
 }
 
@@ -7378,12 +7401,10 @@ function isLogicalCameraAtFit() {
 }
 
 function fitCanvas(view) {
-  const svg = document.querySelector(view === "logical" ? "#logical-svg" : "#physical-svg");
+  const svg = document.querySelector(`#${view}-svg`);
   if (!svg) return;
-  const camera = state[view === "logical" ? "logicalCamera" : "physicalCamera"];
-  const dimensions = view === "logical"
-    ? getLogicalDimensions(state.logicalFlowDirection)
-    : getPhysicalDimensions();
+  const camera = state[`${view}Camera`];
+  const dimensions = getCanvasDimensions(view);
   const isTracingLogical = view === "logical" && state.traceConnectionIds.size > 0;
   let bounds;
   if (view === "logical") {
@@ -7448,6 +7469,7 @@ function fitCanvas(view) {
   camera.x = dimensions.minX + dimensions.width / 2 - centerX * camera.scale;
   camera.y = dimensions.minY + dimensions.height / 2 - centerY * camera.scale;
   if (view === "logical") state.logicalFittedCamera = { ...camera };
+  if (view === "network") state.networkFittedCamera = { ...camera };
   updateCamera(svg, view);
 }
 
@@ -7861,82 +7883,227 @@ function escapeHtml(value) {
   })[character]);
 }
 
+function getNetworkDimensions() {
+  const { width, height } = bundledNetworkLayout.canvas;
+  return { minX: -LOGICAL_LANE_HEADER_MARGIN, minY: 0, width: width + LOGICAL_LANE_HEADER_MARGIN, height };
+}
+
+function isNetworkCameraAtFit() {
+  const fitted = state.networkFittedCamera;
+  const camera = state.networkCamera;
+  return !fitted || (fitted.x === camera.x && fitted.y === camera.y && fitted.scale === camera.scale);
+}
+
+function getNetworkModel() {
+  return buildNetworkModel(bundledNetworkLayout, entityById, state.networkTraffic);
+}
+
+function getNetworkAnchor({ nodeId = null, linkId = null }) {
+  const model = getNetworkModel();
+  if (linkId) {
+    const link = model.allLinks.find((item) => item.id === linkId);
+    return { view: "network", targetType: "connection", targetId: linkId, snapshot: `${link.fromNode.name} → ${link.toNode.name}` };
+  }
+  return { view: "network", targetType: "device", targetId: nodeId, snapshot: model.nodesById.get(nodeId).name };
+}
+
+// Accepts a comment-style target, or null to clear.
+function selectNetworkItem(target) {
+  state.selectedNetworkLinkId = target?.targetType === "connection" ? target.targetId : null;
+  state.selectedNetworkNodeId = target && target.targetType !== "connection" ? target.targetId : null;
+  state.networkDetailsOpen = Boolean(target);
+  renderApp();
+}
+
+function appendNetworkPins(model = getNetworkModel()) {
+  commentsUi.appendPinsToSvg(app.querySelector("#network-viewport"), "network", {
+    targetKeys: new Set([
+      ...model.nodes.map((node) => `device:${node.id}`),
+      ...model.links.map((link) => `connection:${link.id}`)
+    ])
+  });
+}
+
 function renderNetwork(workspace) {
-  renderNetworkView(workspace, {
-    layout: bundledNetworkLayout,
-    activeTraffic: state.networkTraffic,
-    selectedNodeId: state.selectedNetworkNodeId,
-    selectedLinkId: state.selectedNetworkLinkId,
-    showSidePanel: state.showSidePanel,
-    onToggleTraffic: (trafficId, checked) => {
-      if (checked) state.networkTraffic.add(trafficId);
-      else state.networkTraffic.delete(trafficId);
+  const layout = bundledNetworkLayout;
+  const model = getNetworkModel();
+  const detailsOpen = state.networkDetailsOpen;
+  const dimensions = getNetworkDimensions();
+  const wasAtFit = isNetworkCameraAtFit();
+  const checked = model.verifiedCount === model.links.length
+    ? "Checked on site"
+    : `Provisional, ${model.verifiedCount} of ${model.links.length} checked on site`;
+  workspace.innerHTML = `
+    <section class="canvas-toolbar logical-toolbar">
+      <div class="toolbar-filters">
+        <div class="domain-filter-group" role="group" aria-label="Network traffic">
+          <span class="domain-group-label">Traffic</span>
+          <div class="domain-toggle-pills">
+            ${layout.trafficTypes.map((type) => `
+              <label class="domain-toggle domain-${type.pill} ${state.networkTraffic.has(type.id) ? "active" : ""}">
+                <input type="checkbox" id="network-traffic-${type.id}" name="networkTrafficFilter" value="${type.id}" data-net-traffic ${state.networkTraffic.has(type.id) ? "checked" : ""}>
+                <span>${escapeHtml(type.label)}</span>
+              </label>
+            `).join("")}
+          </div>
+        </div>
+      </div>
+      <div class="canvas-actions">
+        <button type="button" class="secondary-button" data-action="toggle-side-panel" aria-controls="inspector" aria-expanded="${detailsOpen}">${detailsOpen ? "Hide" : "Show"} details</button>
+      </div>
+    </section>
+    <div class="content-grid canvas-grid ${detailsOpen ? "" : "panel-hidden"}">
+      <section class="surface canvas-surface">
+        <div class="canvas-caption">
+          <span><strong>Network cables</strong> · ${escapeHtml(checked)}</span>
+          <div class="caption-meta">
+            <span>${model.nodes.length} nodes · ${model.links.length} cables</span>
+            ${CANVAS_VIEW_CONTROLS_MARKUP}
+          </div>
+        </div>
+        <div class="canvas-stage">
+          <svg id="network-svg" class="diagram-svg network-svg" viewBox="${dimensions.minX} ${dimensions.minY} ${dimensions.width} ${dimensions.height}" role="application" aria-label="Interactive network diagram" tabindex="0">
+            <g id="network-viewport">${networkSceneMarkup({
+              layout,
+              model,
+              selectedNodeId: state.selectedNetworkNodeId,
+              selectedLinkId: state.selectedNetworkLinkId
+            })}</g>
+          </svg>
+        </div>
+        <div class="legend">${networkLegendMarkup(layout, model)}</div>
+        <p class="gesture-hint">Scroll or pinch to zoom · Drag background to pan · Click a device or cable for details · F fit · Esc clear</p>
+      </section>
+      <aside class="surface inspector" id="inspector" aria-label="Selected object properties">${networkInspectorMarkup({
+        layout,
+        model,
+        selectedNodeId: state.selectedNetworkNodeId,
+        selectedLinkId: state.selectedNetworkLinkId,
+        renderHeader: renderInspectorHeader
+      })}</aside>
+    </div>
+  `;
+
+  workspace.querySelectorAll("[data-net-traffic]").forEach((input) => {
+    input.addEventListener("change", () => {
+      if (input.checked) state.networkTraffic.add(input.value);
+      else state.networkTraffic.delete(input.value);
       renderNetwork(workspace);
-    },
-    onSelectNode: (nodeId) => {
-      if (commentsUi.isCommentMode()) {
-        const node = (bundledNetworkLayout.nodes ?? []).find((n) => n.id === nodeId);
-        commentsUi.openCommentComposer({
-          view: "network",
-          targetType: "device",
-          targetId: nodeId,
-          snapshot: node ? `${node.name} (${node.role})` : nodeId
-        });
-        return;
-      }
-      state.selectedNetworkNodeId = state.selectedNetworkNodeId === nodeId ? null : nodeId;
-      state.selectedNetworkLinkId = null;
-      state.showSidePanel = true;
-      renderApp();
-    },
-    onSelectLink: (linkId) => {
-      if (commentsUi.isCommentMode()) {
-        const link = (bundledNetworkLayout.links ?? []).find((l) => l.id === linkId);
-        commentsUi.openCommentComposer({
-          view: "network",
-          targetType: "connection",
-          targetId: linkId,
-          snapshot: link ? `${link.label} (${link.from} → ${link.to})` : linkId
-        });
-        return;
-      }
-      state.selectedNetworkLinkId = state.selectedNetworkLinkId === linkId ? null : linkId;
-      state.selectedNetworkNodeId = null;
-      state.showSidePanel = true;
-      renderApp();
-    },
-    onCommentNode: (nodeId) => {
-      const node = (bundledNetworkLayout.nodes ?? []).find((n) => n.id === nodeId);
-      commentsUi.openCommentComposer({
-        view: "network",
-        targetType: "device",
-        targetId: nodeId,
-        snapshot: node ? `${node.name} (${node.role})` : nodeId
+      workspace.querySelector(`#${input.id}`)?.focus();
+    });
+  });
+  workspace.querySelectorAll("[data-zoom]").forEach((button) => {
+    button.addEventListener("click", () => zoomCanvas("network", button.dataset.zoom));
+  });
+  workspace.querySelector('[data-action="fit"]').addEventListener("click", () => fitCanvas("network"));
+
+  const inspector = workspace.querySelector("#inspector");
+  inspector.querySelectorAll("[data-net-select-node], [data-net-select-link]").forEach((button) => {
+    button.addEventListener("click", () => selectNetworkItem(getNetworkAnchor({
+      nodeId: button.dataset.netSelectNode,
+      linkId: button.dataset.netSelectLink
+    })));
+  });
+  inspector.querySelector("[data-net-clear]")?.addEventListener("click", () => selectNetworkItem(null));
+  inspector.querySelector("[data-net-comment]")?.addEventListener("click", () => {
+    commentsUi.openCommentComposer(getNetworkAnchor({ nodeId: state.selectedNetworkNodeId, linkId: state.selectedNetworkLinkId }));
+  });
+  inspector.querySelector("[data-net-open-dante]")?.addEventListener("click", () => launchTf1PatchSheet("dante"));
+  inspector.querySelector("[data-net-open-device]")?.addEventListener("click", (event) => {
+    const deviceId = event.currentTarget.dataset.netOpenDevice;
+    state.page = "inventory";
+    state.showSidePanel = true;
+    renderApp();
+    selectDevice(deviceId);
+    scrollInventoryRowIntoContainer(deviceId);
+  });
+
+  syncCanvasEmptyState(workspace, model.nodes.length === 0, "No cables to show. Turn on Dante, NDI, or Internet & control.");
+  attachNetworkInteractions(workspace.querySelector("#network-svg"), dimensions);
+  if (wasAtFit) fitCanvas("network");
+  appendNetworkPins(model);
+}
+
+function attachNetworkInteractions(svg, dimensions) {
+  const camera = state.networkCamera;
+  let pan = null;
+  const targetAt = (element) => {
+    const nodeId = element.closest?.("[data-net-node]")?.dataset.netNode;
+    const linkId = element.closest?.("[data-net-link]")?.dataset.netLink;
+    return nodeId || linkId ? getNetworkAnchor({ nodeId, linkId }) : null;
+  };
+  const activate = (target) => {
+    if (commentsUi.isCommentMode()) {
+      commentsUi.openCommentComposer(target ?? {
+        view: "general", targetType: "general", targetId: "site", snapshot: "Network diagram (general)"
       });
-    },
-    onCommentLink: (linkId) => {
-      const link = (bundledNetworkLayout.links ?? []).find((l) => l.id === linkId);
-      commentsUi.openCommentComposer({
-        view: "network",
-        targetType: "connection",
-        targetId: linkId,
-        snapshot: link ? `${link.label} (${link.from} → ${link.to})` : linkId
-      });
-    },
-    onClearSelection: () => {
-      state.selectedNetworkNodeId = null;
-      state.selectedNetworkLinkId = null;
-      renderNetwork(workspace);
-    },
-    onOpenDevice: (entityId) => {
-      state.page = "inventory";
-      selectDevice(entityId);
-      renderApp();
-    },
-    onOpenDante: () => {
-      openTf1PatchModal({ setup, targetId: "dante", onJumpToEntity: jumpToEntityFromPatch });
+    } else if (target || state.selectedNetworkNodeId || state.selectedNetworkLinkId) {
+      selectNetworkItem(target);
+    }
+  };
+  svg.addEventListener("wheel", (event) => {
+    event.preventDefault();
+    const point = pointerToViewBox(event, svg, dimensions);
+    const lineScale = event.deltaMode === 1 ? 28 : event.deltaMode === 2 ? 240 : 1;
+    const delta = clamp(event.deltaY * lineScale, -140, 140);
+    zoomAt("network", point.x, point.y, Math.exp(-delta * (event.ctrlKey ? 0.0065 : 0.0022)));
+  }, { passive: false });
+  svg.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || event.target.closest(".feedback-pin")) return;
+    pan = {
+      target: targetAt(event.target),
+      startX: event.clientX,
+      startY: event.clientY,
+      cameraX: camera.x,
+      cameraY: camera.y,
+      unitsPerPx: svgUnitsPerPixel(svg, dimensions),
+      moved: false
+    };
+    try {
+      svg.setPointerCapture(event.pointerId);
+    } catch {
+      // Synthetic pointer events may not have an active pointer ID
     }
   });
+  svg.addEventListener("pointermove", (event) => {
+    if (!pan) return;
+    const dx = event.clientX - pan.startX;
+    const dy = event.clientY - pan.startY;
+    if (!pan.moved && Math.hypot(dx, dy) < 3) return;
+    pan.moved = true;
+    svg.classList.add("is-panning");
+    camera.x = pan.cameraX + dx * pan.unitsPerPx;
+    camera.y = pan.cameraY + dy * pan.unitsPerPx;
+    updateCamera(svg, "network");
+  });
+  svg.addEventListener("pointerup", () => {
+    const finished = pan;
+    pan = null;
+    svg.classList.remove("is-panning");
+    if (finished && !finished.moved) activate(finished.target);
+  });
+  svg.addEventListener("pointercancel", () => {
+    pan = null;
+    svg.classList.remove("is-panning");
+  });
+  svg.addEventListener("keydown", (event) => {
+    const step = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[event.key];
+    if (step) {
+      event.preventDefault();
+      const multiplier = event.shiftKey ? 0.15 : 0.06;
+      camera.x += step[0] * dimensions.width * multiplier;
+      camera.y += step[1] * dimensions.height * multiplier;
+      updateCamera(svg, "network");
+    } else if (event.key === "Enter" || event.key === " ") {
+      const target = targetAt(event.target);
+      if (!target) return;
+      event.preventDefault();
+      activate(target);
+    }
+  });
+  svg.addEventListener("focus", () => svg.classList.add("canvas-focused"));
+  svg.addEventListener("blur", () => svg.classList.remove("canvas-focused"));
+  updateCamera(svg, "network");
 }
 
 // Must stay last: hosted builds render immediately, so every top-level const has to be initialized first.

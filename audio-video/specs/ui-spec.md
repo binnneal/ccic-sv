@@ -127,6 +127,13 @@ Both the **Physical** and **Logical** canvases share one consistent gesture, key
 - **Rebalance after wiring changes:** Whenever connections or devices change, review `logical-layout.json` in the same change. Place each destination in the column after its source, center sources on what they feed, keep rows evenly spaced and aligned across columns, and make sure no wire passes behind a card. Check the rendered diagram before committing.
 - Both Logical and Physical views offer **Reset layout** to restore the committed layout metadata (and re-frame the camera) without affecting wiring topology. Layout JSON export is intentionally omitted; maintainers persist layout edits directly through Local Editor and Git commits/PRs.
 
+### 4.5 Network View (`Network` tab)
+- Shows physical network cables as a top-down tree (Internet → Church Gateway → switch → AV devices), read-only, from `network-layout.json`. Every device port sits on the top edge of its box.
+- Reuses the Logical tab's toolbar, zoom and pan, lanes, cards, wire styles, legend, and inspector. Do not add separate styling for things those already cover.
+- **Must agree with Logical:** anything routed through the switch in `ccic-sv-setup.json` must also reach the switch here (enforced by a test). Cables with unknown traffic are drawn as "Traffic not confirmed".
+- Cables that carry several traffic types draw one line per type.
+- **Comments:** the comments database only accepts its original views, so Network targets are stored as Logical targets with a `network.` prefix and converted back when loaded.
+
 ---
 
 ## 5. Device Inventory View (`Device` tab)

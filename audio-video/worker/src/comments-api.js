@@ -1,4 +1,4 @@
-const VALID_VIEWS = new Set(["physical", "logical", "network", "device", "general"]);
+const VALID_VIEWS = new Set(["physical", "logical", "device", "general"]);
 const VALID_TARGET_TYPES = new Set([
   "placement",
   "device",

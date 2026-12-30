@@ -9,7 +9,9 @@ import {
   isSafeHostUrl,
   isValidCommitSha,
   isValidThreadId,
-  resolveCommentAnchor
+  resolveCommentAnchor,
+  fromStoredThread,
+  toStoredAnchor
 } from "./comments-model.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -341,7 +343,7 @@ export function createCommentsController(host) {
     if (!silent) renderDrawer();
     try {
       const data = await apiFetch("/api/comments/threads?status=all");
-      cState.threads = Array.isArray(data.threads) ? data.threads : [];
+      cState.threads = Array.isArray(data.threads) ? data.threads.map(fromStoredThread) : [];
       cState.threadsLoaded = true;
       cState.threadsLoading = false;
       host.onFeedbackChanged();
@@ -452,9 +454,8 @@ export function createCommentsController(host) {
       const data = await apiFetch("/api/comments/threads", {
         method: "POST",
         body: {
-          view: anchor.view,
+          ...toStoredAnchor(anchor),
           targetType: anchor.targetType,
-          targetId: anchor.targetId ?? null,
           fallbackDeviceId: anchor.fallbackDeviceId ?? null,
           zoneId: anchor.zoneId ?? null,
           x: anchor.x ?? null,
@@ -466,7 +467,7 @@ export function createCommentsController(host) {
         }
       });
       if (data.thread) {
-        cState.threads.push(data.thread);
+        cState.threads.push(fromStoredThread(data.thread));
         cState.activeThreadId = data.thread.id;
         cState.filter = cState.filter === "resolved" ? "open" : cState.filter;
         setUrlThreadParam(data.thread.id);
@@ -522,7 +523,7 @@ export function createCommentsController(host) {
       });
       if (data.thread) {
         const idx = cState.threads.findIndex((t) => t.id === threadId);
-        if (idx >= 0) cState.threads[idx] = data.thread;
+        if (idx >= 0) cState.threads[idx] = fromStoredThread(data.thread);
       }
       cState.editingThreadId = null;
       cState.editingThreadText = "";
@@ -1389,6 +1390,8 @@ export function createCommentsController(host) {
           if (entry.resolved.deviceId && visibility.entityIds) {
             return visibility.entityIds.has(entry.resolved.deviceId);
           }
+        } else if (view === "network") {
+          return visibility.targetKeys.has(`${entry.thread.targetType}:${entry.thread.targetId}`);
         } else if (view === "physical") {
           if (
             (entry.thread.targetType === "placement" || entry.thread.targetType === "device") &&
@@ -1449,7 +1452,7 @@ export function createCommentsController(host) {
         radius = kind === "pending" ? 1.2 : 1.05;
         fontSize = 1.1;
       } else {
-        const anchorInfo = ctx.getLogicalPinAnchor?.(thread, resolved);
+        const anchorInfo = (view === "logical" ? ctx.getLogicalPinAnchor?.(thread, resolved) : null);
         if (anchorInfo) {
           px = anchorInfo.x + dupIdx * (anchorInfo.stepX ?? -26);
           py = anchorInfo.y;
