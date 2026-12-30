@@ -42,6 +42,7 @@ Modeled in `softwareEndpoints` rather than physical inventory:
 flowchart TD
   laptop["Stage Laptop"] -- "HDMI → SDI (A/V)" --> propc["ProPresenter PC / App"]
   cams["Sanctuary Cameras (x2)"] -- "HDMI (prov.)" --> csw["4-Input Cam Switcher"]
+  joy["PTZ Camera Controller"] -. "Serial VISCA (unconfirmed)" .-> cams
 
   propc -- "SDI x2 (Video)" --> bm["Blackmagic Switcher"]
   bm -- "SDI → HDMI" --> tvs["Sanctuary TVs (x5)"]
@@ -131,6 +132,7 @@ Tracked in `ingestionMetadata.pendingConfirmations` inside [ccic-sv-setup.json](
 - [ ] Verify Front Rack CH A/B channel labels on `Gemini XGA-4000`, whether `(1) MAIN` on the Speakers Switch is unused, relabel bottom amp (`GTD Q-3000` still says `Rear & Side Speakers`), and confirm TF1 `MTRX 3 → SEND FROM` (`ST L/R` post-fader).
 - [x] ~~Verify where the plugged-in `Roland V-1HD` `HDMI OUT (PVW)` cable runs (no known Preview Monitor).~~ — Confirmed on 2026-12-27: connects to a local AV-bench preview monitor (intentionally not modeled as a separate device).
 - [ ] Verify Blackmagic Smart Videohub 12×12 SDI output assignments and fan-out to the six sanctuary TVs.
+- [ ] Verify PTZ control cabling: rear port used on the `HC-JOY-G3` (RS-232 or RS-422), whether the cable runs camera to camera or splits, and each camera's VISCA address.
 - [ ] Verify exact sanctuary PTZ camera models, mounting locations, and whether Magewell capture on the Streaming PC is an internal PCIe card or external USB HDMI dongle (Roland V-1HD HDMI switcher & HuddleCamHD serial VISCA 9600 baud controller confirmed on 2026-12-27).
 - [ ] Survey exact sanctuary dimensions, rack positions, and AV bench coordinates to replace provisional values.
 

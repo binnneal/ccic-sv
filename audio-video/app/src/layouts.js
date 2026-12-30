@@ -510,9 +510,12 @@ export function validateLogicalLayout(layout, devices, siteId, connections = [])
     const destinationId = unitById.get(endpointDeviceId(connection.to)) ?? endpointDeviceId(connection.to);
     const source = layout.positions?.[sourceId];
     const destination = layout.positions?.[destinationId];
-    const backwards = flowDirection === "top-to-bottom"
-      ? source && destination && source.y >= destination.y
-      : source && destination && source.x >= destination.x;
+    const axis = flowDirection === "top-to-bottom" ? "y" : "x";
+    // Control lines are not signal flow, so a controller may share a column with the device it controls.
+    const isControl = String(connection.protocol ?? "").startsWith("Serial");
+    const backwards = source && destination && (isControl
+      ? source[axis] > destination[axis]
+      : source[axis] >= destination[axis]);
     if (backwards) {
       errors.push(`/connections/${connection.id}: logical signal flow must follow the selected direction`);
     }

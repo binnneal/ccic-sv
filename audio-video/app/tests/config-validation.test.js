@@ -192,6 +192,9 @@ test("two sanctuary IP cameras feed OBS Studio via 4-input Camera Switcher and p
   assert.equal(byId.get("c25").from, "sanctuary_cameras.video_out");
   assert.equal(byId.get("c25").to, "camera_switcher.in_cameras");
   assert.deepEqual(byId.get("c25").domains, ["video"]);
+  const control = setup.connections.find((connection) => connection.from === "camera_controller.visca_out");
+  assert.equal(control.to, "sanctuary_cameras.visca_in");
+  assert.equal(control.status, "unconfirmed");
   assert.equal(byId.get("c26").from, "camera_switcher.pgm_out");
   assert.equal(byId.get("c26").to, "obs_studio.magewell_in");
   assert.deepEqual(byId.get("c26").domains, ["video"]);
@@ -332,6 +335,17 @@ test("logical default layout places every non-loop connection left to right", ()
     canvas: logicalCanvas,
     positions
   }, entities, setup.site.id, setup.connections), []);
+});
+
+test("control lines may share a column with the device they control but never point backward", () => {
+  const entities = getLogicalEntities(setup);
+  const errorsFor = (x) => validateLogicalLayout({
+    ...logicalLayout,
+    positions: { ...logicalLayout.positions, camera_controller: { ...logicalLayout.positions.camera_controller, x } }
+  }, entities, setup.site.id, setup.connections);
+  const camerasX = logicalLayout.positions.sanctuary_cameras.x;
+  assert.deepEqual(errorsFor(camerasX), []);
+  assert.ok(errorsFor(camerasX + 1).some((error) => error.startsWith("/connections/c27")));
 });
 
 test("logical layout validation rejects a backward non-loop connection", () => {
@@ -1208,7 +1222,7 @@ test("logical card summaries surface channels, +48V, model, active I/O, optional
   assert.equal(summaryOf("stage_laptop"), "HDMI (A/V)");
   assert.equal(summaryOf("propresenter_app"), "SDI → SDI ×2, NDI");
   assert.equal(summaryOf("blackmagic_switcher"), "Smart Videohub 12×12");
-  assert.equal(summaryOf("sanctuary_cameras"), "HDMI out");
+  assert.equal(summaryOf("sanctuary_cameras"), "HDMI video");
   assert.equal(summaryOf("camera_switcher"), "Roland V-1HD · HDMI → HDMI");
   assert.equal(summaryOf("obs_pc"), "CH 1/2 · USB");
   assert.equal(summaryOf("obs_studio"), "NDI, Dante, HDMI → RTMP");

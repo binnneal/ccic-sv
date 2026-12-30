@@ -353,8 +353,8 @@
       "deviceId": "rear_speakers",
       "label": "Rear L",
       "parentId": "seating",
-      "x": -20,
-      "y": -14,
+      "x": -18,
+      "y": -6,
       "note": "Rear-left sanctuary speaker near the side wall, fed by Speakers Switch (2) REAR (provisional placement)."
     },
     {
@@ -362,8 +362,8 @@
       "deviceId": "rear_speakers",
       "label": "Rear R",
       "parentId": "seating",
-      "x": 20,
-      "y": -14,
+      "x": 18,
+      "y": -6,
       "note": "Rear-right sanctuary speaker near the side wall, fed by Speakers Switch (2) REAR (provisional placement)."
     },
     {

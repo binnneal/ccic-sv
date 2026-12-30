@@ -1238,6 +1238,7 @@
     {
       "id": "sanctuary_cameras",
       "name": "Sanctuary Cameras",
+      "summary": "HDMI video",
       "zone": "Sanctuary",
       "category": "camera",
       "quantity": 2,
@@ -1249,6 +1250,13 @@
           "direction": "output",
           "medium": "digital",
           "protocol": "HDMI"
+        },
+        {
+          "id": "visca_in",
+          "label": "VISCA Control In",
+          "direction": "input",
+          "medium": "digital",
+          "protocol": "Serial VISCA"
         }
       ]
     },
@@ -1296,6 +1304,7 @@
     {
       "id": "camera_controller",
       "name": "PTZ Camera Controller",
+      "summary": "HC-JOY-G3 joystick",
       "zone": "AV Bench",
       "category": "camera",
       "model": "HuddleCamHD HC-JOY-G3",
@@ -1752,6 +1761,18 @@
       ]
     },
     {
+      "id": "c27",
+      "from": "camera_controller.visca_out",
+      "to": "sanctuary_cameras.visca_in",
+      "medium": "digital",
+      "protocol": "Serial VISCA",
+      "status": "unconfirmed",
+      "notes": "Joystick control only, no video (VISCA, 9600 baud). Not confirmed: which rear port is used (RS-232 or RS-422), and whether the cable runs camera to camera or splits.",
+      "domains": [
+        "video"
+      ]
+    },
+    {
       "id": "c25",
       "from": "sanctuary_cameras.video_out",
       "to": "camera_switcher.in_cameras",
@@ -1858,6 +1879,7 @@
       "Verify TF1 CH 3–16 (SLOT 3–16) Dante source (MC 1, TLK BK, Violin, bass, str egtr, KICK in/out) and whether TF1 OMNI OUT 7 (Floor) has a physical cable attached",
       "Verify Front Rack CH A/B channel labels on Gemini XGA-4000 (AUX 1 -> monitors, MTRX 3 OUT 06 -> Speakers Switch), whether switch position (1) MAIN is unused, relabel bottom amp (GTD Q-3000 still says 'Rear & Side Speakers'), and confirm TF1 MTRX 3 SEND FROM (ST L/R post-fader)",
       "Verify Blackmagic SDI output assignments/fan-out to TVs",
+      "Verify PTZ control cabling: rear port used on the HC-JOY-G3 (RS-232 or RS-422), whether the cable runs camera to camera or splits, and each camera's VISCA address",
       "Verify exact sanctuary PTZ camera models, mounting positions, and whether Magewell capture into OBS is an internal PCIe card or external USB HDMI dongle"
     ]
   }

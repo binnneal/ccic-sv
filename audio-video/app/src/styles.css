@@ -757,6 +757,7 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: none;
 .protocol-dot.dante { background: #7c58a6; }
 .protocol-dot.analog { background: #b45e4c; }
 .protocol-dot.rtmp { background: #b65369; }
+.protocol-dot.serial { background: #56616b; }
 .inspector-actions { display: flex; flex-wrap: wrap; gap: 7px; margin: 12px 0 4px; }
 .secondary-button, .icon-button, .zoom-readout {
   min-height: 34px;
@@ -966,6 +967,7 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: none;
 .wire.analog { stroke: #b45e4c; }
 .wire.rf { stroke: #a14d8c; stroke-dasharray: 2 3 7 3; stroke-linecap: round; }
 .wire.rtmp { stroke: #b65369; stroke-dasharray: 6 3 2 3 2 3; }
+.wire.serial { stroke: #56616b; stroke-dasharray: 6 4; }
 .wire.loop-wire { stroke-width: 2.6; }
 .wire-group:hover .wire, .wire.selected-wire { stroke-width: 3.8; opacity: 1; }
 .wire.related { stroke-width: 3; opacity: 1; }

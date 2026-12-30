@@ -20,7 +20,7 @@
     },
     "sanctuary_cameras": {
       "x": 128,
-      "y": 399
+      "y": 464
     },
     "dante_dynamic_mics": {
       "x": 128,
@@ -91,8 +91,8 @@
       "y": 848
     },
     "camera_controller": {
-      "x": 1459,
-      "y": 140
+      "x": 128,
+      "y": 334
     },
     "sanctuary_lan": {
       "x": 1459,

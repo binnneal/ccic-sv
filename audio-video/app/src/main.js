@@ -7847,6 +7847,7 @@ function protocolClass(protocol) {
   if (normalized.includes("rf") || normalized.includes("wireless")) return "rf";
   if (normalized.includes("analog") || normalized.includes("speaker")) return "analog";
   if (normalized.includes("rtmp")) return "rtmp";
+  if (normalized.includes("serial")) return "serial";
   return "other";
 }
 

@@ -334,7 +334,8 @@
               "active",
               "muted",
               "spare",
-              "planned"
+              "planned",
+              "unconfirmed"
             ],
             "default": "active"
           },
