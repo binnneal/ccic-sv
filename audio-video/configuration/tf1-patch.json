@@ -288,12 +288,12 @@
       "hpf": true,
       "source": {
         "kind": "stagebox_dante",
-        "label": "StageBox IN 06",
-        "peerLabel": "Wireless mic (confirm which)",
+        "label": "StageBox IN 06 (unused — leftover)",
+        "peerLabel": "Wireless mic (direct INPUT 6)",
         "entityId": "wireless_receivers",
         "stageBoxChannel": "IN 06",
         "danteStatus": "mismatch",
-        "detail": "Now a wireless mic (per Enoch); the TF1 label still says Acc 2. Dante sends StageBox IN 06 → SLOT 22, but TF1 Input Select is set to local INPUT 6. Confirm the input on site."
+        "detail": "Confirmed by Enoch (2026-12-29): StageBox IN 06 is unused and Dante patch IN 06 → SLOT 22 is leftover from the old Acc 2 guitar. Wireless receiver plugs directly into TF1 local INPUT 6. TODO: rename CH 22 on TF1 and remove leftover Dante patch."
       }
     },
     {
@@ -764,15 +764,16 @@
         {
           "kind": "stagebox_dante",
           "label": "StageBox OUT 07–08",
-          "peerLabel": "House Speakers Amp (GTD Q-3000)",
+          "peerLabel": "Main Speakers Amp (GTD Q-3000)",
           "entityId": "rear_side_amp",
           "stageBoxChannels": ["OUT 07", "OUT 08"],
           "danteStatus": "ok"
         },
         {
           "kind": "stagebox_dante",
-          "label": "StageBox OUT 06 (trace on site)",
-          "entityId": "yamaha_tio",
+          "label": "StageBox OUT 06",
+          "peerLabel": "Monitor & Zone Amp (Gemini XGA-4000, 2nd ch)",
+          "entityId": "monitor_amp",
           "stageBoxChannels": ["OUT 06"],
           "danteStatus": "ok"
         }

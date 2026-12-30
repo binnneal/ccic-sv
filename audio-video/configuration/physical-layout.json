@@ -303,7 +303,7 @@
       "parentId": "front_rack",
       "x": 1.8,
       "y": 1.15,
-      "note": "Gemini XGA-4000 2U power amp (2nd unit from top in Front Rack; powers the Stage Floor Monitors)."
+      "note": "Gemini XGA-4000 2U top amp (2nd unit from top in Front Rack): split across 2 channels — AUX 1 (OUT 01) → Stage Floor Monitors; MTRX 3 (OUT 06) → Speakers Switch."
     },
     {
       "id": "rear_side_amp",
@@ -311,7 +311,7 @@
       "parentId": "front_rack",
       "x": 1.8,
       "y": -1.15,
-      "note": "GTD Audio Q-3000 2U power amp labeled 'Rear & Side Speakers' (3rd unit from top in Front Rack)."
+      "note": "GTD Audio Q-3000 2U bottom amp (3rd unit from top in Front Rack; powers Main Speakers L/R; still labeled 'Rear & Side Speakers')."
     },
     {
       "id": "furman_power",

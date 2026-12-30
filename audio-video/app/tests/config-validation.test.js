@@ -242,7 +242,7 @@ test("ingested Yamaha Tio1608-D stage-box inventory, TF1 audio input groups, and
     connection.to === "rear_side_amp.in" &&
     connection.viaDeviceId === "yamaha_tio"
   ));
-  assert.ok(routes.has("rear_side_amp.spk_out -> speakers_switch.amp_in"));
+  assert.ok(routes.has("monitor_amp.zone_spk_out -> speakers_switch.amp_in"));
   assert.ok(routes.has("rear_side_amp.spk_out -> main_speakers.in"));
   assert.ok(!routes.has("speakers_switch.out_main -> main_speakers.in"));
   assert.ok(routes.has("speakers_switch.out_rear -> rear_speakers.in"));
@@ -251,6 +251,11 @@ test("ingested Yamaha Tio1608-D stage-box inventory, TF1 audio input groups, and
   assert.ok(setup.connections.some((connection) =>
     connection.from === "yamaha_tf1.aux_1" &&
     connection.to === "monitor_amp.in" &&
+    connection.viaDeviceId === "yamaha_tio"
+  ));
+  assert.ok(setup.connections.some((connection) =>
+    connection.from === "yamaha_tf1.matrix_3" &&
+    connection.to === "monitor_amp.zone_in" &&
     connection.viaDeviceId === "yamaha_tio"
   ));
   assert.ok(routes.has("monitor_amp.spk_out -> stage_monitors.in"));
@@ -977,7 +982,7 @@ test("physical immediate wiring resolves inline converters, hosted apps, multi-u
 
   // Speakers Switch fans out across sanctuary & exterior Entrance Hall
   const switchWiring = resolvePhysicalImmediateWiring(setup, resolved, { deviceId: "speakers_switch" });
-  assert.deepEqual([...switchWiring.upstreamDeviceIds], ["rear_side_amp"]);
+  assert.deepEqual([...switchWiring.upstreamDeviceIds], ["monitor_amp"]);
   assert.deepEqual(
     [...switchWiring.downstreamDeviceIds].sort(),
     ["backhall_speakers", "entrance_hall_speakers", "rear_speakers"]
@@ -1138,7 +1143,7 @@ test("device duplication copies metadata and ports with smart numbering without 
   // Copy existing unnumbered device -> "(Copy)" suffix and unique ID
   const dupAmp = createDuplicateDeviceDraft(setup, "monitor_amp");
   assert.equal(dupAmp.id, "monitor_amp_2");
-  assert.equal(dupAmp.name, "Monitor Amp (Copy)");
+  assert.equal(dupAmp.name, "Monitor & Zone Amp (Copy)");
   assert.equal(dupAmp.category, "amplifier");
   assert.equal(dupAmp.zone, "Front Rack");
   assert.deepEqual(dupAmp.ports, setup.devices.find((d) => d.id === "monitor_amp").ports);
@@ -1157,7 +1162,7 @@ test("device duplication copies metadata and ports with smart numbering without 
   // Duplicating a "(Copy)" increments to "(Copy 2)" and unique ID
   const dupAmpAgain = createDuplicateDeviceDraft(withDup, "monitor_amp_2");
   assert.equal(dupAmpAgain.id, "monitor_amp_3");
-  assert.equal(dupAmpAgain.name, "Monitor Amp (Copy 2)");
+  assert.equal(dupAmpAgain.name, "Monitor & Zone Amp (Copy 2)");
 
   // Smart trailing number increment (e.g., Wireless Mic 1 -> Wireless Mic 2 -> skips taken 2 -> Wireless Mic 3)
   const micSetup = structuredClone(setup);
@@ -1216,7 +1221,7 @@ test("logical card summaries surface channels, +48V, model, active I/O, optional
   assert.equal(summaryOf("wireless_receivers"), "RF → Analog");
   assert.equal(summaryOf("yamaha_tio"), "Tio1608-D · Analog → Dante");
   assert.equal(summaryOf("yamaha_tf1"), "USB, Analog, Dante → Dante");
-  assert.equal(summaryOf("monitor_amp"), "XGA-4000 · Analog → Speaker");
+  assert.equal(summaryOf("monitor_amp"), "Gemini XGA-4000");
   assert.equal(summaryOf("rear_side_amp"), "GTD Audio Q-3000");
   assert.equal(summaryOf("speakers_switch"), "Speaker · 1 → 3 out");
 

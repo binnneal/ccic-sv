@@ -520,7 +520,7 @@
           "medium": "analog",
           "protocol": "Analog Audio",
           "channel": "CH 22",
-          "notes": "Now a wireless mic (per Enoch); TF1 label still says Acc 2. Confirm input: local INPUT 6 vs. SLOT 22 · HPF ON · DCA 2."
+          "notes": "Confirmed unused (per Enoch, 2026-12-29): StageBox IN 06 is unused and Dante patch IN 06 → SLOT 22 is leftover from the old Acc 2 guitar. CH 22 is a wireless mic receiver plugged directly into TF1 local INPUT 6 (all wireless receivers are direct). TODO: rename CH 22 on TF1 and remove leftover Dante patch."
         },
         {
           "id": "ch_23",
@@ -1016,13 +1016,13 @@
     },
     {
       "id": "rear_side_amp",
-      "name": "House Speakers Amp",
+      "name": "Main Speakers Amp",
       "zone": "Front Rack",
       "category": "amplifier",
       "model": "GTD Audio Q-3000",
       "image": "gtd-audio-q3000.webp",
       "manualUrl": "https://gtdaudio.com/on-sale-items/gtd-audio-2x150-watts-professional-stereo-power-amplifier-q-3000.html",
-      "notes": "Front Rack 2U amp (2×150 W RMS @ 8 Ω / 3000W peak, still labeled 'Rear & Side Speakers' on the unit; TODO: relabel). Bottom amp: powers the passive Main Speakers (per Enoch). Unconfirmed: input from StageBox OUT 07–08 (MTRX 3), and whether it also feeds the Speakers Switch.",
+      "notes": "Front Rack 2U bottom amp (2×150 W RMS @ 8 Ω / 3000W peak; still labeled 'Rear & Side Speakers' on the unit — TODO: relabel). Powers the passive Main Speakers (L/R) directly (per Enoch, 2026-12-29). Input from StageBox OUT 07–08 (MTRX 3, matched black XLR pair).",
       "ports": [
         {
           "id": "in",
@@ -1042,17 +1042,24 @@
     },
     {
       "id": "monitor_amp",
-      "name": "Monitor Amp",
+      "name": "Monitor & Zone Amp",
       "zone": "Front Rack",
       "category": "amplifier",
       "model": "Gemini XGA-4000",
       "image": "gemini-xga-4000.webp",
       "manualUrl": "https://www.geminisound.com/cdn/shop/files/XGA_Manual_update_with_translation.pdf",
-      "notes": "Front Rack 2U amp (2×250 W RMS @ 8 Ω / 4000W peak). Top amp: powers the passive Stage Floor Monitors (per Enoch). Fed by StageBox OUT 01 (AUX 1).",
+      "notes": "Front Rack 2U top amp (2×250 W RMS @ 8 Ω / 4000W peak), split across its 2 channels (per Enoch, 2026-12-29): one channel takes StageBox OUT 01 (AUX 1) → passive Stage Floor Monitors; the other channel takes StageBox OUT 06 (MTRX 3, silver Neutrik XLR) → Speakers Switch (rear, back hall, foyer). Confirm exact CH A / CH B side on site.",
       "ports": [
         {
           "id": "in",
-          "label": "Input (AUX 1)",
+          "label": "Input (AUX 1 / OUT 01)",
+          "direction": "input",
+          "medium": "analog",
+          "protocol": "Analog Audio"
+        },
+        {
+          "id": "zone_in",
+          "label": "Input (MTRX 3 / OUT 06)",
           "direction": "input",
           "medium": "analog",
           "protocol": "Analog Audio"
@@ -1060,6 +1067,13 @@
         {
           "id": "spk_out",
           "label": "Speaker Out (Stage Floor)",
+          "direction": "output",
+          "medium": "analog",
+          "protocol": "Speaker/Amp"
+        },
+        {
+          "id": "zone_spk_out",
+          "label": "Speaker Out (to Switch)",
           "direction": "output",
           "medium": "analog",
           "protocol": "Speaker/Amp"
@@ -1595,18 +1609,30 @@
       "medium": "ip",
       "protocol": "IP (Dante Audio)",
       "viaDeviceId": "yamaha_tio",
-      "notes": "Provisional: TF1 MTRX 3 (mono sum fed post-fader from Stereo MASTER) returns via StageBox OUT 07–08 (matched black XLR pair) to GTD Audio Q-3000 amp; trace StageBox OUT 06 (silver Neutrik) on site.",
+      "notes": "TF1 MTRX 3 (mono sum fed post-fader from Stereo MASTER) returns via StageBox OUT 07–08 (matched black XLR pair) to Main Speakers Amp (GTD Audio Q-3000).",
+      "domains": [
+        "audio"
+      ]
+    },
+    {
+      "id": "c17b",
+      "from": "yamaha_tf1.matrix_3",
+      "to": "monitor_amp.zone_in",
+      "medium": "ip",
+      "protocol": "IP (Dante Audio)",
+      "viaDeviceId": "yamaha_tio",
+      "notes": "Confirmed by Enoch (2026-12-29): StageBox OUT 06 (silver Neutrik XLR, MTRX 3) feeds the second channel of the top amp (Gemini XGA-4000) for the Speakers Switch.",
       "domains": [
         "audio"
       ]
     },
     {
       "id": "c18",
-      "from": "rear_side_amp.spk_out",
+      "from": "monitor_amp.zone_spk_out",
       "to": "speakers_switch.amp_in",
       "medium": "analog",
       "protocol": "Speaker/Amp",
-      "notes": "Unconfirmed: which amp feeds the Speakers Switch AMP INPUT (A). Shown from the GTD Audio Q-3000 because it is labeled 'Rear & Side Speakers'.",
+      "notes": "Confirmed by Enoch (2026-12-29): second channel of top amp (Gemini XGA-4000) feeds the 4-Zone Speakers Switch AMP INPUT (A) for rear, back hall, and foyer speakers.",
       "domains": [
         "audio"
       ]
@@ -1662,7 +1688,7 @@
       "medium": "ip",
       "protocol": "IP (Dante Audio)",
       "viaDeviceId": "yamaha_tio",
-      "notes": "TF1 AUX 1 returns via StageBox OUT 01 to Monitor Amp (Gemini XGA-4000) in Front Rack for Stage Floor Monitors only.",
+      "notes": "TF1 AUX 1 returns via StageBox OUT 01 to the first channel of Monitor & Zone Amp (Gemini XGA-4000) in Front Rack for Stage Floor Monitors only.",
       "domains": [
         "audio"
       ]
@@ -1673,7 +1699,7 @@
       "to": "stage_monitors.in",
       "medium": "analog",
       "protocol": "Speaker/Amp",
-      "notes": "Top rack amp (Gemini XGA-4000) powers the two passive Stage Floor Monitors (per Enoch).",
+      "notes": "First channel of top rack amp (Gemini XGA-4000) powers the two passive Stage Floor Monitors (per Enoch, 2026-12-29).",
       "domains": [
         "audio"
       ]
@@ -1828,9 +1854,9 @@
     ],
     "sourcesUnreadable": [],
     "pendingConfirmations": [
-      "Verify TF1 CH 22: now a wireless mic (per Enoch), but still labeled Acc 2. Confirm which mic, its input (local INPUT 6 vs Dante StageBox IN 06 / SLOT 22), and relabel it on TF1",
+      "Verify TF1 CH 22 cleanup: confirmed wireless mic receiver plugged directly into local INPUT 6 and StageBox IN 06 unused (per Enoch, 2026-12-29). TODO: rename CH 22 on TF1 (still says Acc 2) and remove leftover Dante patch IN 06 -> SLOT 22",
       "Verify TF1 CH 3–16 (SLOT 3–16) Dante source (MC 1, TLK BK, Violin, bass, str egtr, KICK in/out) and whether TF1 OMNI OUT 7 (Floor) has a physical cable attached",
-      "Verify which amp feeds Speakers Switch AMP INPUT (A), whether switch position (1) MAIN is unused, and TF1 MTRX 3 SEND FROM (provisional: ST L/R post-fader -> MTRX 3 -> StageBox OUT 07-08 -> GTD Audio Q-3000); trace StageBox OUT 06 silver Neutrik XLR",
+      "Verify Front Rack CH A/B channel labels on Gemini XGA-4000 (AUX 1 -> monitors, MTRX 3 OUT 06 -> Speakers Switch), whether switch position (1) MAIN is unused, relabel bottom amp (GTD Q-3000 still says 'Rear & Side Speakers'), and confirm TF1 MTRX 3 SEND FROM (ST L/R post-fader)",
       "Verify Blackmagic SDI output assignments/fan-out to TVs",
       "Verify exact sanctuary PTZ camera models, mounting positions, and whether Magewell capture into OBS is an internal PCIe card or external USB HDMI dongle"
     ]
