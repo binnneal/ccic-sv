@@ -456,15 +456,15 @@ test("renaming a host updates software endpoint references", () => {
 test("batch editing patches only specified fields on selected physical groups", () => {
   const result = applyDeviceBatchEdit(setup, ["stage_laptop", "yamaha_tf1"], {
     category: "audio_mixer",
-    zone: "Control Booth"
+    zone: "AV Bench"
   });
   const source = result.devices.find((device) => device.id === "stage_laptop");
   const mixer = result.devices.find((device) => device.id === "yamaha_tf1");
   const unselected = result.devices.find((device) => device.id === "obs_pc");
   assert.equal(source.category, "audio_mixer");
-  assert.equal(source.zone, "Control Booth");
+  assert.equal(source.zone, "AV Bench");
   assert.deepEqual(source.ports, setup.devices.find((device) => device.id === "stage_laptop").ports);
-  assert.equal(mixer.zone, "Control Booth");
+  assert.equal(mixer.zone, "AV Bench");
   assert.deepEqual(unselected, setup.devices.find((device) => device.id === "obs_pc"));
   assert.deepEqual(validateSetupData(result, schema), []);
   assert.throws(() => applyDeviceBatchEdit(setup, ["stage_laptop"], {}), /Choose a device type or zone/);
@@ -768,7 +768,7 @@ test("batch edit supports creating a new device type or renaming an existing typ
   assert.equal(withRename.devices.find((device) => device.id === "stage_laptop").category, "overhead_cam");
   assert.equal(withRename.devices.find((device) => device.id === "stage_laptop").zone, "Sanctuary");
   assert.equal(withRename.devices.find((device) => device.id === "yamaha_tf1").category, "overhead_cam");
-  assert.equal(withRename.devices.find((device) => device.id === "yamaha_tf1").zone, "Control Booth");
+  assert.equal(withRename.devices.find((device) => device.id === "yamaha_tf1").zone, "AV Bench");
   assert.equal(getDeviceCategories(withRename).includes("ptz_camera"), false);
   assert.deepEqual(validateSetupData(withRename, schema), []);
 });
@@ -890,7 +890,7 @@ test("physical floor plan skips logical, software, Inline, and Cloud devices and
   assert.equal(isPhysicalFloorPlanDevice({ id: "inline_x", zone: "Inline", category: "converter" }), false);
   assert.equal(isPhysicalFloorPlanDevice({ id: "cloud_x", zone: "Cloud", category: "network_switch" }), false);
   assert.equal(isPhysicalFloorPlanDevice({ id: "virt_x", zone: "Stage", category: "computer", logicalOnly: true }), false);
-  assert.equal(isPhysicalFloorPlanDevice({ id: "app_x", entityType: "application", zone: "Control Booth" }), false);
+  assert.equal(isPhysicalFloorPlanDevice({ id: "app_x", entityType: "application", zone: "AV Bench" }), false);
   assert.equal(isPhysicalFloorPlanDevice(setup.devices.find((d) => d.id === "yamaha_tio")), true);
   assert.equal(getPhysicalMarkerKind(setup.devices.find((d) => d.id === "sanctuary_tvs")), "display");
   assert.equal(getPhysicalMarkerKind(setup.devices.find((d) => d.id === "stage_display_tv")), "display");

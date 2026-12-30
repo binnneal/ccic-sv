@@ -3459,7 +3459,7 @@ function renderPhysical(workspace) {
           <span class="legend-item"><i class="domain-dot domain-stream"></i>Stream / LAN</span>
           <span class="legend-divider" aria-hidden="true"></span>
           <span class="legend-item"><i class="physical-swatch passive-swatch"></i>Passive</span>
-          <span class="legend-item"><i class="physical-swatch bench-swatch"></i>AV bench</span>
+          <span class="legend-item"><i class="physical-swatch bench-swatch"></i>AV Bench</span>
           <span class="legend-item"><i class="physical-swatch rack-swatch"></i>Rack</span>
         </div>
         <p class="gesture-hint">Scroll or pinch to zoom · Drag to pan · Click a device for immediate wiring · Toggle Move: Unlocked to drag or nudge items · Shift-drag to marquee select</p>

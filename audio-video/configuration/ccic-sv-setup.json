@@ -6,7 +6,7 @@
     "zones": [
       "Stage",
       "Front Rack",
-      "Control Booth",
+      "AV Bench",
       "Sanctuary",
       "Entrance Hall",
       "Streaming Booth",
@@ -57,7 +57,7 @@
     {
       "id": "propresenter_pc",
       "name": "ProPresenter PC",
-      "zone": "Control Booth",
+      "zone": "AV Bench",
       "category": "computer",
       "ports": [
         {
@@ -93,7 +93,7 @@
     {
       "id": "blackmagic_switcher",
       "name": "Blackmagic Switcher",
-      "zone": "Control Booth",
+      "zone": "AV Bench",
       "category": "video_switcher",
       "model": "Blackmagic Smart Videohub 12×12",
       "image": "blackmagic-smart-videohub-12x12.webp",
@@ -292,7 +292,7 @@
     {
       "id": "yamaha_tf1",
       "name": "Yamaha TF1 Mixer",
-      "zone": "Control Booth",
+      "zone": "AV Bench",
       "category": "audio_mixer",
       "model": "Yamaha TF1",
       "image": "yamaha-tf1.webp",
@@ -990,7 +990,7 @@
     {
       "id": "wireless_receivers",
       "name": "Wireless Mic Receivers",
-      "zone": "Control Booth",
+      "zone": "AV Bench",
       "category": "audio_input",
       "quantity": 4,
       "notes": "Wired direct to TF1 rear XLR (not Dante).",
@@ -1255,7 +1255,7 @@
     {
       "id": "camera_switcher",
       "name": "Camera Switcher",
-      "zone": "Control Booth",
+      "zone": "AV Bench",
       "category": "video_switcher",
       "model": "Roland V-1HD",
       "image": "roland-v1hd.webp",
@@ -1296,7 +1296,7 @@
     {
       "id": "camera_controller",
       "name": "PTZ Camera Controller",
-      "zone": "Control Booth",
+      "zone": "AV Bench",
       "category": "camera",
       "model": "HuddleCamHD HC-JOY-G3",
       "image": "huddlecamhd-joystick.webp",
@@ -1315,7 +1315,7 @@
     {
       "id": "obs_pc",
       "name": "Live Streaming PC",
-      "zone": "Control Booth",
+      "zone": "AV Bench",
       "category": "computer",
       "ports": [
         {

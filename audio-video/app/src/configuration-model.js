@@ -79,7 +79,7 @@ export const DEVICE_STARTER_TEMPLATES = [
     id: "computer",
     label: "Computer",
     category: "computer",
-    zone: "Control Booth",
+    zone: "AV Bench",
     ports: [
       { id: "hdmi_out", label: "HDMI Out", direction: "output", medium: "digital", protocol: "HDMI" },
       { id: "ethernet", label: "Ethernet", direction: "bidirectional", medium: "ip", protocol: "Ethernet" }

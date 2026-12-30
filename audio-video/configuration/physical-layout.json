@@ -83,13 +83,13 @@
     },
     {
       "id": "av_bench",
-      "label": "AV bench",
+      "label": "AV Bench",
       "parentId": "seating",
       "x": -11.1,
       "y": -23.2,
       "width": 16,
       "height": 6.6,
-      "zone": "Control Booth"
+      "zone": "AV Bench"
     }
   ],
   "aisles": {
