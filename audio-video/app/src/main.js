@@ -2,6 +2,8 @@ import "./styles.css";
 import { setup as bundledSetup, validateSetup } from "./validation.js";
 import bundledLogicalLayout from "../../configuration/logical-layout.json";
 import bundledPhysicalLayout from "../../configuration/physical-layout.json";
+import bundledNetworkLayout from "../../configuration/network-layout.json";
+import { renderNetworkView } from "./network-view.js";
 import {
   applyZonePlacementUpdates,
   classifyLogicalLanes,
@@ -133,6 +135,9 @@ const state = {
   physicalSidebarTab: "equipment",
   inspectorPortSearch: "",
   inspectorPortFilter: "connected",
+  networkTraffic: new Set((bundledNetworkLayout.trafficTypes ?? []).map((t) => t.id)),
+  selectedNetworkNodeId: null,
+  selectedNetworkLinkId: null,
   showSidePanel: true,
   logicalDetailsOpen: false,
   logicalNeedsFit: true,
@@ -268,7 +273,7 @@ async function initializeApp() {
   }
 
   const initialPage = new URLSearchParams(window.location.search).get("page");
-  if (["physical", "logical", "inventory"].includes(initialPage)) {
+  if (["physical", "logical", "network", "inventory"].includes(initialPage)) {
     state.page = initialPage;
   }
 
@@ -688,12 +693,18 @@ const commentsUi = createCommentsController({
   },
   focusResolvedFeedback: (comment, resolved) => {
     const targetPage = resolved.view === "device" ? "inventory" : resolved.view;
-    if (["physical", "logical", "inventory"].includes(targetPage) && state.page !== targetPage) {
+    if (["physical", "logical", "network", "inventory"].includes(targetPage) && state.page !== targetPage) {
       state.page = targetPage;
       state.logicalNeedsFit = targetPage === "logical";
     }
-    if (targetPage === "physical" || targetPage === "inventory") {
+    if (targetPage === "physical" || targetPage === "network" || targetPage === "inventory") {
       state.showSidePanel = true;
+    }
+    if (targetPage === "network") {
+      state.selectedNetworkLinkId = comment.targetType === "connection" ? comment.targetId : null;
+      state.selectedNetworkNodeId = comment.targetType !== "connection" ? comment.targetId : null;
+      renderApp();
+      return;
     }
     ensureCommentTargetVisible(targetPage, comment, resolved);
     applySelectionForComment(comment, resolved);
@@ -835,6 +846,7 @@ function renderApp() {
           ${[
             ["physical", "Physical"],
             ["logical", "Logical"],
+            ["network", "Network"],
             ["inventory", "Device"]
           ].map(([id, label]) => `
             <button type="button" class="mode-tab ${state.page === id ? "active" : ""}" data-page="${id}" aria-current="${state.page === id ? "page" : "false"}">
@@ -887,6 +899,7 @@ function renderApp() {
     }
   }
   if (state.page === "logical") renderLogical(workspace);
+  if (state.page === "network") renderNetwork(workspace);
   if (state.page === "physical") renderPhysical(workspace);
   workspace.querySelector("[data-action='toggle-side-panel']")?.addEventListener("click", () => {
     if (state.page === "logical") {
@@ -5730,6 +5743,7 @@ function renderConnectionInspector(connection) {
     <div class="inspector-actions">
       <button type="button" class="secondary-button ${state.traceConnectionIds.size > 0 && state.traceDirection === "upstream" && state.traceRootId === connection.id ? "active-toggle" : ""}" data-trace="upstream" aria-pressed="${state.traceConnectionIds.size > 0 && state.traceDirection === "upstream" && state.traceRootId === connection.id}">Trace upstream</button>
       <button type="button" class="secondary-button ${state.traceConnectionIds.size > 0 && state.traceDirection === "downstream" && state.traceRootId === connection.id ? "active-toggle" : ""}" data-trace="downstream" aria-pressed="${state.traceConnectionIds.size > 0 && state.traceDirection === "downstream" && state.traceRootId === connection.id}">Trace downstream</button>
+      <button type="button" class="secondary-button" data-comment-connection="${escapeHtml(connection.id)}">💬 Comment on link</button>
       ${state.traceConnectionIds.size ? `<button type="button" class="text-button" data-action="clear-trace">Clear trace</button>` : ""}
       <button type="button" class="text-button" data-action="clear-selection">Clear selection</button>
     </div>
@@ -5737,6 +5751,19 @@ function renderConnectionInspector(connection) {
 }
 
 function bindInspectorActions(inspector) {
+  inspector.querySelectorAll("[data-comment-connection]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const connId = button.dataset.commentConnection;
+      const conn = setup.connections.find((item) => item.id === connId);
+      if (!conn) return;
+      commentsUi.openCommentComposer({
+        view: "logical",
+        targetType: "connection",
+        targetId: conn.id,
+        snapshot: `${formatEndpointDisplay(conn.from)} → ${formatEndpointDisplay(conn.to)} (${conn.protocol})`
+      });
+    });
+  });
   inspector.querySelectorAll("[data-open-tf1-patch]").forEach((button) => {
     button.addEventListener("click", () => {
       launchTf1PatchSheet(button.dataset.openTf1Patch);
@@ -7832,6 +7859,84 @@ function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[character]);
+}
+
+function renderNetwork(workspace) {
+  renderNetworkView(workspace, {
+    layout: bundledNetworkLayout,
+    activeTraffic: state.networkTraffic,
+    selectedNodeId: state.selectedNetworkNodeId,
+    selectedLinkId: state.selectedNetworkLinkId,
+    showSidePanel: state.showSidePanel,
+    onToggleTraffic: (trafficId, checked) => {
+      if (checked) state.networkTraffic.add(trafficId);
+      else state.networkTraffic.delete(trafficId);
+      renderNetwork(workspace);
+    },
+    onSelectNode: (nodeId) => {
+      if (commentsUi.isCommentMode()) {
+        const node = (bundledNetworkLayout.nodes ?? []).find((n) => n.id === nodeId);
+        commentsUi.openCommentComposer({
+          view: "network",
+          targetType: "device",
+          targetId: nodeId,
+          snapshot: node ? `${node.name} (${node.role})` : nodeId
+        });
+        return;
+      }
+      state.selectedNetworkNodeId = state.selectedNetworkNodeId === nodeId ? null : nodeId;
+      state.selectedNetworkLinkId = null;
+      state.showSidePanel = true;
+      renderApp();
+    },
+    onSelectLink: (linkId) => {
+      if (commentsUi.isCommentMode()) {
+        const link = (bundledNetworkLayout.links ?? []).find((l) => l.id === linkId);
+        commentsUi.openCommentComposer({
+          view: "network",
+          targetType: "connection",
+          targetId: linkId,
+          snapshot: link ? `${link.label} (${link.from} → ${link.to})` : linkId
+        });
+        return;
+      }
+      state.selectedNetworkLinkId = state.selectedNetworkLinkId === linkId ? null : linkId;
+      state.selectedNetworkNodeId = null;
+      state.showSidePanel = true;
+      renderApp();
+    },
+    onCommentNode: (nodeId) => {
+      const node = (bundledNetworkLayout.nodes ?? []).find((n) => n.id === nodeId);
+      commentsUi.openCommentComposer({
+        view: "network",
+        targetType: "device",
+        targetId: nodeId,
+        snapshot: node ? `${node.name} (${node.role})` : nodeId
+      });
+    },
+    onCommentLink: (linkId) => {
+      const link = (bundledNetworkLayout.links ?? []).find((l) => l.id === linkId);
+      commentsUi.openCommentComposer({
+        view: "network",
+        targetType: "connection",
+        targetId: linkId,
+        snapshot: link ? `${link.label} (${link.from} → ${link.to})` : linkId
+      });
+    },
+    onClearSelection: () => {
+      state.selectedNetworkNodeId = null;
+      state.selectedNetworkLinkId = null;
+      renderNetwork(workspace);
+    },
+    onOpenDevice: (entityId) => {
+      state.page = "inventory";
+      selectDevice(entityId);
+      renderApp();
+    },
+    onOpenDante: () => {
+      openTf1PatchModal({ setup, targetId: "dante", onJumpToEntity: jumpToEntityFromPatch });
+    }
+  });
 }
 
 // Must stay last: hosted builds render immediately, so every top-level const has to be initialized first.

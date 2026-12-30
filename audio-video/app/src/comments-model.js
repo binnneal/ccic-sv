@@ -8,7 +8,7 @@ export const DEFAULT_GITHUB_PAGES_URL = `https://${GITHUB_OWNER}.github.io/${GIT
 
 const COMMIT_SHA_RE = /^[0-9a-f]{7,40}$/i;
 const THREAD_ID_RE = /^[1-9][0-9]{0,8}$/;
-const SAFE_PAGE_SET = new Set(["physical", "logical", "inventory"]);
+const SAFE_PAGE_SET = new Set(["physical", "logical", "network", "inventory"]);
 
 export function isValidCommitSha(value) {
   return typeof value === "string" && COMMIT_SHA_RE.test(value.trim());
@@ -175,6 +175,17 @@ export function resolveCommentAnchor(comment, context) {
       }
       return { resolved: false, status: "outdated", view: "physical", reason: `Device "${comment.targetId}" no longer exists.` };
     }
+  }
+
+  if (comment.view === "network") {
+    return {
+      resolved: true,
+      status: "matched",
+      view: "network",
+      point: null,
+      ...(comment.targetType === "connection" ? { connectionId: comment.targetId } : { deviceId: comment.targetId }),
+      label: comment.snapshot || comment.targetId
+    };
   }
 
   if (comment.view === "logical") {

@@ -4,16 +4,18 @@ import { fileURLToPath } from "node:url";
 import { resolvePhysicalLayout, validateLogicalLayout } from "../src/layouts.js";
 import { validateSetupData, validateTf1PatchData } from "../src/validation-core.js";
 import { getLogicalEntities, isPhysicalFloorPlanDevice, isValidDeviceImageName } from "../src/configuration-model.js";
+import { validateNetworkLayout } from "../src/network-view.js";
 
 const deviceImagesDir = fileURLToPath(new URL("../src/assets/devices/", import.meta.url));
 
-const [setupText, schemaText, physicalText, logicalText, tf1PatchText, tf1PatchSchemaText] = await Promise.all([
+const [setupText, schemaText, physicalText, logicalText, tf1PatchText, tf1PatchSchemaText, networkText] = await Promise.all([
   readFile(new URL("../../configuration/ccic-sv-setup.json", import.meta.url), "utf8"),
   readFile(new URL("../../configuration/setup.schema.json", import.meta.url), "utf8"),
   readFile(new URL("../../configuration/physical-layout.json", import.meta.url), "utf8"),
   readFile(new URL("../../configuration/logical-layout.json", import.meta.url), "utf8"),
   readFile(new URL("../../configuration/tf1-patch.json", import.meta.url), "utf8"),
-  readFile(new URL("../../configuration/tf1-patch.schema.json", import.meta.url), "utf8")
+  readFile(new URL("../../configuration/tf1-patch.schema.json", import.meta.url), "utf8"),
+  readFile(new URL("../../configuration/network-layout.json", import.meta.url), "utf8")
 ]);
 
 const setup = JSON.parse(setupText);
@@ -22,9 +24,11 @@ const physicalLayout = JSON.parse(physicalText);
 const logicalLayout = JSON.parse(logicalText);
 const tf1Patch = JSON.parse(tf1PatchText);
 const tf1PatchSchema = JSON.parse(tf1PatchSchemaText);
+const networkLayout = JSON.parse(networkText);
 const errors = validateSetupData(setup, schema);
 errors.push(...validateLogicalLayout(logicalLayout, getLogicalEntities(setup), setup.site.id, setup.connections));
 errors.push(...validateTf1PatchData(tf1Patch, tf1PatchSchema, setup));
+errors.push(...validateNetworkLayout(networkLayout, setup));
 
 for (const [index, device] of (setup.devices ?? []).entries()) {
   if (!device.image) continue;
