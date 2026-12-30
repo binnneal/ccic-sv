@@ -2,10 +2,10 @@
 
 This directory is the home for the church service audio and video team's data-driven system map, configuration source of truth, and operations documentation.
 
-- **Live System Map (GitHub Pages):** <https://binnneal.github.io/ccic-sv/> *(clean, read-only Physical, Logical, and Device views)*
+- **Live System Map (GitHub Pages):** <https://binnneal.github.io/ccic-sv/> *(clean, read-only Physical, Logical, Network, and Device views)*
 - **Live Map Comments (Cloudflare Workers + D1):** <https://ccic-sv-comments.ccic-sv.workers.dev/?comments=open> *(click **💬 Comments ↗** from the map header)*
 
-> **Help fact-check Phase 1:** Open the live map and click **💬 Comments ↗** to view open verification questions directly on the Physical and Logical diagrams (no GitHub account or passcode needed to read). Enter your name and the CCIC-SV team passcode once to reply, pin corrections, or mark verified items resolved.
+> **Help fact-check Phase 1:** Open the live map and click **💬 Comments ↗** to view open verification questions directly on the Physical, Logical, and Network diagrams (no GitHub account or passcode needed to read). Enter your name and the CCIC-SV team passcode once to reply, pin corrections, or mark verified items resolved.
 
 ## 1-Minute Tour
 
